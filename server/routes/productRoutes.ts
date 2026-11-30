@@ -24,7 +24,7 @@ function mapDocToProduct(row: any) {
     minStockAlert: Number(row.minStockAlert) || 5,
     sku: row.sku || row.id,
     qrCode: row.qrCode || '',
-    imageUrl: row.imageUrl || '',
+    imageUrl: '',
     description: row.description || '',
     originalPrice: row.originalPrice !== undefined && row.originalPrice !== null ? Number(row.originalPrice) : undefined,
     discountPercent: row.discountPercent !== undefined && row.discountPercent !== null ? Number(row.discountPercent) : undefined,
@@ -104,7 +104,6 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       minStockAlert,
       sku,
       qrCode,
-      imageUrl,
       description,
       originalPrice,
       discountPercent,
@@ -145,7 +144,6 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const existing = existingSnap.exists ? existingSnap.data() : null;
-    const finalImg = imageUrl && String(imageUrl).trim() ? String(imageUrl).trim() : (existing?.imageUrl || '');
 
     const productDoc = {
       id: prodId,
@@ -160,7 +158,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       minStockAlert: cleanAlert,
       sku: assignedSku,
       qrCode: qrCode || '',
-      imageUrl: finalImg,
+      imageUrl: '',
       description: description || '',
       originalPrice: cleanOriginal ?? null,
       discountPercent: cleanDiscount ?? null,
@@ -248,7 +246,7 @@ router.post('/batch', async (req: AuthenticatedRequest, res: Response) => {
           minStockAlert: parseFloat(p.minStockAlert) || 5,
           sku: assignedSku,
           qrCode: p.qrCode || '',
-          imageUrl: p.imageUrl || '',
+          imageUrl: '',
           description: p.description || '',
           originalPrice: p.originalPrice !== undefined ? parseFloat(p.originalPrice) : null,
           discountPercent: p.discountPercent !== undefined ? parseFloat(p.discountPercent) : null,

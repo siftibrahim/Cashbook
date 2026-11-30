@@ -4,7 +4,6 @@ import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../t
 import { formatMoney, getTodayDateString, formatBanglaDate } from '../utils/storage';
 import { DateWiseReportModal } from './DateWiseReportModal';
 import { InventoryReportModal } from './InventoryReportModal';
-import heroBannerImg from '../assets/images/store_banner_hero_1788852324640.jpg';
 import {
   TopUpIcon,
   DueBookIcon,
@@ -540,16 +539,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 )}
               </div>
             </div>
-          </div>
-
-          {/* Right side retail grocery illustration or Super Admin uploaded image */}
-          <div className="h-full shrink-0 flex items-center pl-2">
-            <img
-              src={currentBanner.imageUrl || heroBannerImg}
-              alt="Promo Banner"
-              className="w-24 xs:w-28 sm:w-36 h-full object-cover rounded-xl shadow-2xs border border-white/95 bg-white"
-              referrerPolicy="no-referrer"
-            />
           </div>
         </section>
       )}

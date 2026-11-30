@@ -1,5 +1,4 @@
 import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../types';
-import { getFallbackProductImage } from './productImages';
 import { safeStorage } from './safeStorage';
 
 export const DEFAULT_STORE: StoreProfile = {
@@ -456,7 +455,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 45,
     minStockAlert: 5,
-    imageUrl: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=600&auto=format&fit=crop&q=80',
     description: 'আমেরিকান অরিজিনাল কার্কল্যান্ড সিগনেচার এক্সট্রা স্ট্রেংথ মিনক্সিডিল টপিক্যাল সলিউশন ৫%। চুল পড়া রোধ ও নতুন চুল গজাতে বিশ্বস্ত।',
     updatedAt: Date.now(),
   },
@@ -474,7 +472,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 60,
     minStockAlert: 10,
-    imageUrl: 'https://images.unsplash.com/photo-1608248597359-54d9c79e6e8e?w=600&auto=format&fit=crop&q=80',
     description: 'কানাডিয়ান ব্র্যান্ড দি অর্ডিনারি অরিজিনাল সিরাম। ত্বকের দাগ দূর করে এবং পোরস ছোট করে ত্বকে আনে সতেজ প্রাকৃতিক উজ্জ্বলতা।',
     updatedAt: Date.now(),
   },
@@ -492,7 +489,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 35,
     minStockAlert: 5,
-    imageUrl: 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=600&auto=format&fit=crop&q=80',
     description: 'নরমাল থেকে শুষ্ক ত্বকের জন্য সেরা ক্লিনজার। সিরামাইড ও হায়ালুরোনিক অ্যাসিড সমৃদ্ধ, ত্বক রাখে সতেজ ও নরম।',
     updatedAt: Date.now(),
   },
@@ -510,7 +506,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 25,
     minStockAlert: 5,
-    imageUrl: 'https://images.unsplash.com/photo-1607345366928-199ea26cfe3e?w=600&auto=format&fit=crop&q=80',
     description: '১০০% খাঁটি সফট কটন আরামদায়ক প্রিমিয়াম পাঞ্জাবি। উৎসব, নামাজ ও দৈনন্দিন ব্যবহারের জন্য নিখুঁত সেলাই ও ফ্যাব্রিক।',
     updatedAt: Date.now(),
   },
@@ -528,7 +523,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 40,
     minStockAlert: 8,
-    imageUrl: 'https://images.unsplash.com/photo-1607006314144-88481358dbb7?w=600&auto=format&fit=crop&q=80',
     description: 'খুশকি দূর করতে এবং চুলের গোড়া শক্ত করতে প্রাকৃতিক টি ট্রি অয়েল ও রোজমেরি নির্জাস সমৃদ্ধ শ্যাম্পু।',
     updatedAt: Date.now(),
   },
@@ -546,7 +540,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 150,
     minStockAlert: 20,
-    imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
     description: 'উন্নত মানের প্রিমিয়াম মিনিকেট চাল, রান্নায় ঝরঝরে ও সুস্বাদু।',
     updatedAt: Date.now(),
   },
@@ -564,7 +557,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     deliveryTime: '১২-২৪ ঘণ্টা',
     stock: 25,
     minStockAlert: 5,
-    imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
     description: '১০০% বিশুদ্ধ পরিশোধিত সয়াবিন তেল, ভিটামিন এ ও ডি সমৃদ্ধ।',
     updatedAt: Date.now(),
   },
@@ -577,7 +569,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     salePrice: 135,
     stock: 60,
     minStockAlert: 10,
-    imageUrl: 'https://images.unsplash.com/photo-1515543904379-3d757afe72e4?w=500&auto=format&fit=crop&q=80',
     description: 'দেশি চিকন মসুর ডাল, দ্রুত সেদ্ধ হয় এবং দারুণ স্বাদ।',
     updatedAt: Date.now(),
   },
@@ -590,7 +581,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     salePrice: 142,
     stock: 80,
     minStockAlert: 15,
-    imageUrl: 'https://images.unsplash.com/photo-1622484216805-4c070b435ee9?w=500&auto=format&fit=crop&q=80',
     description: 'পরিষ্কার ও দানাদার ফ্রেশ রিফাইন্ড হোয়াইট সুগার।',
     updatedAt: Date.now(),
   },
@@ -603,7 +593,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     salePrice: 40,
     stock: 95,
     minStockAlert: 20,
-    imageUrl: 'https://images.unsplash.com/photo-1626197031507-c17099753214?w=500&auto=format&fit=crop&q=80',
     description: 'ভ্যাকুয়াম ইভাপোরেটেড শতভাগ আয়োডিনযুক্ত টেবিল সল্ট।',
     updatedAt: Date.now(),
   },
@@ -616,7 +605,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     salePrice: 110,
     stock: 45,
     minStockAlert: 10,
-    imageUrl: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=500&auto=format&fit=crop&q=80',
     description: 'সিলেটের খাঁটি সতেজ বাগানের কড়া লিকার ও মনমাতানো সুবাসের চা।',
     updatedAt: Date.now(),
   },
@@ -630,16 +618,7 @@ export function loadProducts(userId?: string): Product[] {
     if (!raw) return INITIAL_PRODUCTS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_PRODUCTS;
-    // Ensure all products have images
-    return parsed.map((p: Product) => {
-      if (!p.imageUrl || p.imageUrl.trim() === '') {
-        return {
-          ...p,
-          imageUrl: getFallbackProductImage(p.name, p.category),
-        };
-      }
-      return p;
-    });
+    return parsed.map((p: Product) => ({ ...p, imageUrl: '' }));
   } catch (e) {
     console.error('Error loading products:', e);
     return INITIAL_PRODUCTS;

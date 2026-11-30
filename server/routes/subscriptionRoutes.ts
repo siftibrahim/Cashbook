@@ -93,6 +93,9 @@ router.get('/payment-settings', async (_req, res) => {
 
     const sanitizedSettings = {
       ...rawSettings,
+      ...(rawSettings.banglaQr
+        ? { banglaQr: { ...rawSettings.banglaQr, qrCodeUrl: '' } }
+        : {}),
       paymently: {
         isEnabled: plConfig.isEnabled,
         baseUrl: plConfig.baseUrl,
@@ -431,12 +434,10 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
   const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
   const appBaseUrl = `${protocol}://${host}`;
 
-  let bqrUrl = '';
   let bqrMid = '01306908115';
   let bqrTitle = 'TWING হিসাবি / সুপার এডমিন';
   try {
     const raw = await getSystemConfig<any>('system_payment_settings');
-    if (raw?.banglaQr?.qrCodeUrl) bqrUrl = raw.banglaQr.qrCodeUrl;
     if (raw?.banglaQr?.merchantId) bqrMid = raw.banglaQr.merchantId;
     if (raw?.banglaQr?.accountTitle) bqrTitle = raw.banglaQr.accountTitle;
   } catch {
@@ -499,15 +500,11 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
         <div id="content-bqr" class="tab-content">
           <div class="qr-box">
             <div style="font-weight:900;font-size:12px;color:#004D40;margin-bottom:6px;">🇧🇩 সার্বজনীন বাংলা কিউআর (Bangla QR)</div>
-            ${
-              bqrUrl
-                ? `<img src="${bqrUrl}" alt="Bangla QR" class="qr-img">`
-                : `<div style="width:160px;height:160px;background:#004D40;color:white;margin:0 auto;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;padding:8px;box-sizing:border-box;">
-                    <div style="font-size:24px;margin-bottom:4px;">🇧🇩</div>
-                    <div style="font-weight:bold;">BANGLA QR</div>
-                    <div style="font-family:monospace;font-size:11px;margin-top:4px;">${bqrMid}</div>
-                   </div>`
-            }
+            <div style="width:160px;height:160px;background:#004D40;color:white;margin:0 auto;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;padding:8px;box-sizing:border-box;">
+              <div style="font-size:24px;margin-bottom:4px;">🇧🇩</div>
+              <div style="font-weight:bold;">BANGLA QR</div>
+              <div style="font-family:monospace;font-size:11px;margin-top:4px;">${bqrMid}</div>
+            </div>
             <div style="font-size:11px;color:#475569;margin-top:6px;font-weight:bold;">${bqrTitle}</div>
             <div style="font-size:10px;color:#64748b;font-family:monospace;">মার্চেন্ট আইডি: ${bqrMid}</div>
           </div>
@@ -629,9 +626,9 @@ router.get('/dashboard-banners', async (_req, res) => {
     if (data) {
       const cloned = { ...data };
       if (Array.isArray(cloned.banners)) {
-        cloned.banners = cloned.banners.filter(
-          (b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade'
-        );
+        cloned.banners = cloned.banners
+          .filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade')
+          .map((b: any) => ({ ...b, imageUrl: '' }));
       }
       return res.json({ settings: cloned });
     }

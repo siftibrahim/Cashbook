@@ -528,11 +528,14 @@ router.get('/payment-settings', async (_req: AuthenticatedRequest, res: Response
       isConfigured: true,
     };
 
+    const sanitizedSettings = {
+      ...settings,
+      ...(settings.banglaQr ? { banglaQr: { ...settings.banglaQr, qrCodeUrl: '' } } : {}),
+      paymently: mergedPaymently,
+    };
+
     return res.json({
-      settings: {
-        ...settings,
-        paymently: mergedPaymently,
-      },
+      settings: sanitizedSettings,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -541,7 +544,10 @@ router.get('/payment-settings', async (_req: AuthenticatedRequest, res: Response
 
 router.put('/payment-settings', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const settings = req.body;
+    const settings = { ...req.body };
+    if (settings.banglaQr) {
+      settings.banglaQr = { ...settings.banglaQr, qrCodeUrl: '' };
+    }
     if (settings.paymently) {
       if (settings.paymently.apiKey) {
         settings.paymently.apiKey = normalizePaymentlyKey(settings.paymently.apiKey);
@@ -1677,9 +1683,9 @@ router.get('/dashboard-banners', async (_req: AuthenticatedRequest, res: Respons
     if (data) {
       const cloned = { ...data };
       if (Array.isArray(cloned.banners)) {
-        cloned.banners = cloned.banners.filter(
-          (b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade'
-        );
+        cloned.banners = cloned.banners
+          .filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade')
+          .map((b: any) => ({ ...b, imageUrl: '' }));
       }
       return res.json({ settings: cloned });
     }
@@ -1733,7 +1739,10 @@ router.post('/dashboard-banners', async (req: AuthenticatedRequest, res: Respons
       return res.status(400).json({ error: 'ব্যানার সেটিংস পাওয়া যায়নি' });
     }
     const now = Date.now();
-    const updatedSettings = { ...settings, updatedAt: now };
+    const cleanedBanners = Array.isArray(settings.banners)
+      ? settings.banners.map((b: any) => ({ ...b, imageUrl: '' }))
+      : [];
+    const updatedSettings = { ...settings, banners: cleanedBanners, updatedAt: now };
 
     await setSystemConfig('dashboard_banner_settings', updatedSettings, req.user?.email || 'admin');
 

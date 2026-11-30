@@ -14,6 +14,7 @@ import {
   ChevronRight,
   MessageSquare,
   QrCode,
+  Store,
 } from 'lucide-react';
 import {
   subscribeSyncStatus,
@@ -88,13 +89,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             onClick={onOpenSettings}
             title="দোকান প্রোফাইল ও সেটিংস খুলুন"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shrink-0 border border-emerald-400/40 shadow-xs cursor-pointer active:scale-95 transition bg-[#002B23]"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shrink-0 border border-emerald-400/40 shadow-xs cursor-pointer active:scale-95 transition bg-[#002B23] flex items-center justify-center"
           >
-            <img
-              src={store.logoUrl || '/icon-192.png'}
-              alt={store.name || 'TWING Hisabi'}
-              className="w-full h-full object-cover"
-            />
+            {store.logoUrl ? (
+              <img
+                src={store.logoUrl}
+                alt={store.name || 'দোকান প্রোফাইল'}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Store className="w-4.5 h-4.5 text-emerald-300" />
+            )}
           </button>
 
           {/* Store Name & Phone (Plain text, smaller, vertically centered, no extra capsule/card) */}
@@ -226,11 +231,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="flex items-center justify-between pb-4 border-b border-emerald-500/20">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-2xl p-0.5 bg-gradient-to-br from-emerald-400 to-teal-600 shadow-md ring-1 ring-white/20 shrink-0">
-                    <img
-                      src="/icon-192.png"
-                      alt={store.name}
-                      className="w-full h-full object-cover rounded-[14px]"
-                    />
+                    {store.logoUrl ? (
+                      <img
+                        src={store.logoUrl}
+                        alt={store.name || 'দোকান প্রোফাইল'}
+                        className="w-full h-full object-cover rounded-[14px]"
+                      />
+                    ) : (
+                      <div className="w-full h-full rounded-[14px] bg-[#002B23] flex items-center justify-center text-emerald-300">
+                        <Store className="w-5 h-5" />
+                      </div>
+                    )}
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm font-black text-white truncate max-w-[170px]">

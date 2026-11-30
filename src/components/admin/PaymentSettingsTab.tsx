@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import {
   SystemPaymentSettings,
@@ -26,8 +26,6 @@ import {
   Eye,
   EyeOff,
   Download,
-  Upload,
-  Image as ImageIcon,
 } from 'lucide-react';
 
 interface PaymentSettingsTabProps {
@@ -109,7 +107,6 @@ export const PaymentSettingsTab: React.FC<PaymentSettingsTabProps> = ({
   const [banglaQrDataUrl, setBanglaQrDataUrl] = useState<string>('');
   const [showQrPayload, setShowQrPayload] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const qrFileInputRef = useRef<HTMLInputElement>(null);
 
   // Generate dynamic QR code whenever Bangla QR properties change
   useEffect(() => {
@@ -161,7 +158,7 @@ export const PaymentSettingsTab: React.FC<PaymentSettingsTabProps> = ({
   };
 
   const handleDownloadBanglaQr = () => {
-    const targetUrl = formData.banglaQr?.qrCodeUrl || banglaQrDataUrl;
+    const targetUrl = banglaQrDataUrl;
     if (!targetUrl) {
       onShowToast('❌ ডাউনলোড করার মতো কিউআর কোড পাওয়া যায়নি');
       return;
@@ -173,37 +170,6 @@ export const PaymentSettingsTab: React.FC<PaymentSettingsTabProps> = ({
     link.click();
     document.body.removeChild(link);
     onShowToast('✅ বাংলা কিউআর কোড সফলভাবে ডাউনলোড হয়েছে');
-  };
-
-  const handleBanglaQrImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onShowToast('❌ শুধুমাত্র ছবি ফাইল (PNG, JPG, WEBP) আপলোড করা যাবে');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      onShowToast('⚠️ ছবির সাইজ সর্বোচ্চ ৫ মেগাবাইট হতে হবে');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      setFormData((prev) => ({
-        ...prev,
-        banglaQr: {
-          ...(prev.banglaQr || {
-            isEnabled: true,
-            accountTitle: 'TWING হিসাবি / সুপার এডমিন',
-            merchantId: '01306908115',
-            bankOrMfsName: 'মিউচুয়াল ট্রাস্ট ব্যাংক / বিকাশ বাংলা কিউআর',
-          }),
-          qrCodeUrl: result,
-        },
-      }));
-      onShowToast('✅ অফিশিয়াল বাংলা কিউআর ইমেজ সফলভাবে আপলোড হয়েছে');
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleUpdatePaymently = (field: string, value: any) => {
@@ -264,7 +230,16 @@ export const PaymentSettingsTab: React.FC<PaymentSettingsTabProps> = ({
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await onSaveSettings(formData);
+      const cleanedFormData: SystemPaymentSettings = {
+        ...formData,
+        banglaQr: formData.banglaQr
+          ? {
+              ...formData.banglaQr,
+              qrCodeUrl: '',
+            }
+          : undefined,
+      };
+      await onSaveSettings(cleanedFormData);
       onShowToast('✅ সকল পেমেন্ট গেটওয়ে ও চ্যানেল সেটিংস সফলভাবে ক্লাউডে সংরক্ষিত হয়েছে!');
     } catch (err: any) {
       onShowToast(`❌ সংরক্ষণ ব্যর্থ হয়েছে: ${err.message || 'ত্রুটি'}`);
@@ -951,75 +926,6 @@ export const PaymentSettingsTab: React.FC<PaymentSettingsTabProps> = ({
                 </div>
               </div>
 
-              {/* QR Image Source & Upload Card */}
-              <div className="p-5 sm:p-6 rounded-3xl bg-[#0D1424] border border-slate-800 shadow-xl space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-emerald-400" />
-                    <h4 className="text-sm font-black text-white">কিউআর কোড ছবির উৎস ও আপলোড</h4>
-                  </div>
-                  {formData.banglaQr?.qrCodeUrl && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                      কাস্টম ছবি সক্রিয়
-                    </span>
-                  )}
-                </div>
-
-                <div className="space-y-3.5">
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    সিস্টেম স্বয়ংক্রিয়ভাবে আপনার মার্চেন্ট আইডি দিয়ে হাই-রেজ্যুলুশন বাংলা কিউআর কোড প্রস্তুত করে। তবে আপনার ব্যাংক বা এমএফএস থেকে প্রদান করা অফিসিয়াল স্টিকার বা কার্ডের ছবি থাকলে তা সরাসরি আপলোড করতে পারেন।
-                  </p>
-
-                  <div className="flex flex-col sm:flex-row items-center gap-3">
-                    {/* Hidden file input */}
-                    <input
-                      type="file"
-                      ref={qrFileInputRef}
-                      onChange={handleBanglaQrImageUpload}
-                      accept="image/*"
-                      className="hidden"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => qrFileInputRef.current?.click()}
-                      className="w-full sm:w-auto px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2 cursor-pointer shadow-md"
-                    >
-                      <Upload className="w-4 h-4 text-emerald-400" />
-                      <span>অফিসিয়াল কিউআর স্টিকার আপলোড করুন</span>
-                    </button>
-
-                    {formData.banglaQr?.qrCodeUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleUpdateBanglaQr('qrCodeUrl', '');
-                          onShowToast('🔄 অটো-জেনারেটেড কিউআর কোডে ফিরে যাওয়া হয়েছে');
-                        }}
-                        className="w-full sm:w-auto px-3.5 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-2xl text-xs font-bold border border-rose-500/30 transition flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>আপলোড ছবি মুছুন</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Or Image URL Input */}
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-400 block mb-1">
-                      অথবা সরাসরি ছবির ওয়েব লিঙ্ক (URL) পেস্ট করুন:
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.banglaQr?.qrCodeUrl || ''}
-                      onChange={(e) => handleUpdateBanglaQr('qrCodeUrl', e.target.value)}
-                      placeholder="https://.../my_official_bangla_qr.png"
-                      className="w-full bg-slate-900 border border-slate-700/80 rounded-2xl px-4 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500 shadow-inner"
-                    />
-                  </div>
-                </div>
-              </div>
-
               {/* Instructions Card */}
               <div className="p-5 sm:p-6 rounded-3xl bg-[#0D1424] border border-slate-800 shadow-xl space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-800">
@@ -1065,13 +971,7 @@ export const PaymentSettingsTab: React.FC<PaymentSettingsTabProps> = ({
                   {/* QR Display Area */}
                   <div className="p-6 flex flex-col items-center justify-center bg-slate-50/90 border-b border-slate-200">
                     <div className="bg-white p-3 rounded-3xl shadow-xl border-2 border-emerald-200/80 relative group max-w-[260px] w-full flex items-center justify-center">
-                      {formData.banglaQr?.qrCodeUrl ? (
-                        <img
-                          src={formData.banglaQr.qrCodeUrl}
-                          alt="Bangla QR"
-                          className="w-full h-auto object-contain rounded-2xl max-h-[240px]"
-                        />
-                      ) : banglaQrDataUrl ? (
+                      {banglaQrDataUrl ? (
                         <img
                           src={banglaQrDataUrl}
                           alt="Generated Bangla QR"

@@ -9,7 +9,6 @@ import {
   saveDashboardBanners,
   INITIAL_DASHBOARD_BANNER_SETTINGS,
 } from '../../services/adminService';
-import defaultHeroBannerImg from '../../assets/images/store_banner_hero_1788852324640.jpg';
 import {
   Sparkles,
   Save,
@@ -18,14 +17,12 @@ import {
   Trash2,
   Edit3,
   ExternalLink,
-  Upload,
   RefreshCw,
   Eye,
   Store,
   ArrowUpRight,
   Sliders,
   Check,
-  Image as ImageIcon,
   ChevronDown,
   ChevronUp,
   CreditCard,
@@ -40,35 +37,6 @@ interface DashboardBannersTabProps {
   onShowToast: (msg: string) => void;
   currentUserEmail?: string;
 }
-
-// Preset banner illustrations/images for quick 1-click selection
-const PRESET_BANNER_IMAGES = [
-  {
-    id: 'preset_default',
-    title: 'রিটেল দোকান ও কাস্টমার (ডিফল্ট)',
-    url: defaultHeroBannerImg,
-  },
-  {
-    id: 'preset_pos',
-    title: 'পিওএস প্রিন্টার ও সুপার শপ',
-    url: 'https://images.unsplash.com/photo-1556740758-90de374c12ad?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    id: 'preset_grocery',
-    title: 'মুদি ও ডিপার্টমেন্টাল স্টোর',
-    url: 'https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    id: 'preset_offer',
-    title: 'ধামাকা সেল ও ডিসকাউন্ট',
-    url: 'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    id: 'preset_mobile_app',
-    title: 'স্মার্টফোন ও ডিজিটাল পেমেন্ট',
-    url: 'https://images.unsplash.com/photo-1563013544-824ae1b704d3?auto=format&fit=crop&w=600&q=80',
-  },
-];
 
 // Gradient mapping for previews and frontend
 export const BANNER_GRADIENTS: Record<string, { bg: string; border: string; text: string; sub: string; dotActive: string; dotInactive: string }> = {
@@ -248,54 +216,7 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
     onShowToast('🗑️ ব্যানারটি মুছে ফেলা হয়েছে। পরিবর্তন সংরক্ষণে সেভ বাটনে ক্লিক করুন।');
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, bannerId: string) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 2 * 1024 * 1024) {
-      onShowToast('⚠️ ছবির সাইজ সর্বোচ্চ ২ মেগাবাইট হতে হবে');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = (uploadEvent) => {
-      const img = new Image();
-      img.onload = () => {
-        // Compress using canvas to ensure fast load and low payload
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 800;
-        const MAX_HEIGHT = 450;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height *= MAX_WIDTH / width;
-            width = MAX_WIDTH;
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width *= MAX_HEIGHT / height;
-            height = MAX_HEIGHT;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-
-        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-        handleUpdateBannerItem(bannerId, { imageUrl: compressedDataUrl });
-        onShowToast('✅ ব্যানার ছবি সফলভাবে আপলোড হয়েছে!');
-      };
-      img.src = uploadEvent.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-  };
-
   const currentTheme = BANNER_GRADIENTS[currentPreviewBanner.bgGradient || 'teal'] || BANNER_GRADIENTS.teal;
-  const displayImage = currentPreviewBanner.imageUrl || defaultHeroBannerImg;
 
   return (
     <div className="space-y-6 font-sans max-w-5xl mx-auto pb-16">
@@ -316,7 +237,7 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
             </div>
             <p className="text-xs text-slate-400 mt-1 max-w-xl">
               এখানে কোনো ইউজারের দোকানের নাম থাকবে না—এই ব্যানারের সম্পূর্ণ নিয়ন্ত্রণ আপনার হাতে।
-              আপনি ছবি, শিরোনাম, সাব-টাইটেল ও লিংক বাটন দিয়ে বিভিন্ন অফার প্রমোট করতে পারবেন।
+              আপনি শিরোনাম, সাব-টাইটেল ও লিংক বাটন দিয়ে বিভিন্ন অফার প্রমোট করতে পারবেন।
             </p>
           </div>
         </div>
@@ -410,15 +331,6 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
                 </div>
               </div>
 
-              {/* Right side illustration matching screenshot */}
-              <div className="h-full shrink-0 flex items-center pl-2">
-                <img
-                  src={displayImage}
-                  alt="Banner Promo"
-                  className="w-24 xs:w-28 sm:w-32 h-full object-cover rounded-xl shadow-2xs border border-white/95 bg-white"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
             </section>
           </div>
         </div>
@@ -513,7 +425,6 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
           {settings.banners.map((banner, index) => {
             const isEditing = editingBannerId === banner.id;
             const theme = BANNER_GRADIENTS[banner.bgGradient || 'teal'] || BANNER_GRADIENTS.teal;
-            const bannerImg = banner.imageUrl || defaultHeroBannerImg;
 
             return (
               <div
@@ -527,12 +438,9 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
                 {/* Header Summary Row */}
                 <div className="p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <img
-                      src={bannerImg}
-                      alt={banner.title}
-                      className="w-16 h-10 object-cover rounded-xl border border-slate-700 shrink-0 bg-slate-800"
-                      referrerPolicy="no-referrer"
-                    />
+                    <div className={`w-10 h-10 rounded-xl border border-slate-700 shrink-0 flex items-center justify-center ${theme.bg}`}>
+                      <Store className="w-4 h-4 text-[#064e3b]" />
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-black text-slate-200 truncate">
@@ -728,80 +636,6 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
                               }
                               className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-40"
                             />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Image Source & Upload */}
-                      <div className="sm:col-span-2 space-y-2.5 p-3.5 bg-slate-900/80 rounded-2xl border border-slate-800">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs font-black text-slate-200 flex items-center gap-1.5">
-                            <ImageIcon className="w-4 h-4 text-teal-400" />
-                            <span>ব্যানারের ছবি পরিবর্তন (ডান পাশের ইলাস্ট্রেশন/ছবি)</span>
-                          </label>
-                          {banner.imageUrl && (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateBannerItem(banner.id, { imageUrl: '' })}
-                              className="text-[10px] text-teal-400 hover:underline cursor-pointer"
-                            >
-                              ডিফল্ট ছবিতে রিসেট করুন
-                            </button>
-                          )}
-                        </div>
-
-                        {/* File Upload & URL Inputs */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                          {/* File input */}
-                          <div>
-                            <label className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-750 border border-slate-700 hover:border-teal-500 rounded-xl text-xs font-bold text-slate-200 cursor-pointer transition">
-                              <Upload className="w-4 h-4 text-teal-400" />
-                              <span>ডিভাইস থেকে ছবি আপলোড করুন</span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => handleFileUpload(e, banner.id)}
-                              />
-                            </label>
-                          </div>
-
-                          {/* URL input */}
-                          <div>
-                            <input
-                              type="url"
-                              value={banner.imageUrl || ''}
-                              onChange={(e) => handleUpdateBannerItem(banner.id, { imageUrl: e.target.value })}
-                              placeholder="অথবা সরাসরি ছবির URL পেস্ট করুন..."
-                              className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Quick Presets Gallery */}
-                        <div className="space-y-1.5 pt-1">
-                          <span className="text-[11px] font-bold text-slate-400 block">
-                            প্রিসেট গ্যালারি থেকে ১-ক্লিকে ছবি নির্বাচন করুন:
-                          </span>
-                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                            {PRESET_BANNER_IMAGES.map((preset) => (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                onClick={() => handleUpdateBannerItem(banner.id, { imageUrl: preset.url === defaultHeroBannerImg ? '' : preset.url })}
-                                className="p-1.5 rounded-xl border border-slate-700 hover:border-teal-400 bg-slate-800/80 flex flex-col items-center gap-1 cursor-pointer transition group"
-                              >
-                                <img
-                                  src={preset.url}
-                                  alt={preset.title}
-                                  className="w-full h-12 object-cover rounded-lg bg-slate-900"
-                                  referrerPolicy="no-referrer"
-                                />
-                                <span className="text-[9.5px] font-bold text-slate-300 group-hover:text-teal-300 truncate w-full text-center">
-                                  {preset.title}
-                                </span>
-                              </button>
-                            ))}
                           </div>
                         </div>
                       </div>
