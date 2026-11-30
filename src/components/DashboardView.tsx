@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Customer, Transaction, StoreProfile, DailyExpense, Product, OnlineStoreConfig } from '../types';
+import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../types';
 import { formatMoney, getTodayDateString, formatBanglaDate } from '../utils/storage';
 import { DateWiseReportModal } from './DateWiseReportModal';
 import { InventoryReportModal } from './InventoryReportModal';
@@ -11,15 +11,14 @@ import {
   CashBookIcon,
   AccountsBookIcon,
   BillPayIcon,
-  OnlineStoreIcon,
   SaleCoinsIcon,
   SalesPrinterIcon,
   CustomerDirectoryIcon,
   StockCalculationIcon,
   ReportAnalyticsIcon,
   ShopSettingsIcon,
-  CentralMarketplaceIcon,
 } from './ServiceIcons';
+import { AdCard } from './ads/AdCard';
 import {
   Store,
   UserPlus,
@@ -65,19 +64,12 @@ interface DashboardViewProps {
   onOpenReport: () => void;
   onOpenInventoryReport?: () => void;
   onOpenSalesHistory?: () => void;
-  onOpenSubscription?: () => void;
   onOpenSettings?: () => void;
-  onOpenOnlineStore?: () => void;
-  onOpenMarketplace?: () => void;
-  onlineStoreConfig?: OnlineStoreConfig;
   onOpenNewProduct?: () => void;
   onOpenSms?: () => void;
   smsBalance?: number;
   pendingSmsPurchaseInfo?: { hasPending: boolean; record?: any; latestConfirmed?: any };
   onRefreshSmsStatus?: () => void | Promise<any>;
-  isSubscriptionSystemEnabled?: boolean;
-  pendingPaymentInfo?: { hasPending: boolean; record?: any };
-  onRefreshSubscriptionStatus?: () => void | Promise<any>;
   onSelectCustomer: (customerId: string) => void;
 }
 
@@ -94,21 +86,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenInventoryReport,
   onOpenSalesHistory,
   onOpenSettings,
-  onOpenOnlineStore,
-  onOpenMarketplace,
-  onlineStoreConfig,
   onOpenSms,
-  onOpenSubscription,
 }) => {
-  const isOnlineStoreAllowed = onlineStoreConfig?.isStoreAllowedByAdmin === true && onlineStoreConfig?.adminStoreStatus === 'active';
-  const isOnlineStorePending = onlineStoreConfig?.adminStoreStatus === 'requested';
-  const onlineStoreBadge = isOnlineStorePending ? 'পেন্ডিং' : isOnlineStoreAllowed ? 'সক্রিয়' : 'অনুমতি';
-  const onlineStoreBadgeClass = isOnlineStorePending
-    ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
-    : isOnlineStoreAllowed
-    ? 'bg-emerald-500 text-white font-bold'
-    : 'bg-rose-500 text-white font-bold';
-
   const today = getTodayDateString();
   const [isDateReportModalOpen, setIsDateReportModalOpen] = useState(false);
   const [isInventoryReportOpen, setIsInventoryReportOpen] = useState(false);
@@ -141,19 +120,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return () => clearInterval(interval);
   }, [dashboardBanners?.autoPlay, dashboardBanners?.intervalSeconds, activeBanners.length]);
 
+  const openExternalUrlSafely = (url: string) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handleBannerAction = (banner: DashboardBannerItem) => {
     if (!banner.actionType || banner.actionType === 'none') {
       if (banner.actionUrl) {
-        window.open(banner.actionUrl, '_blank', 'noopener,noreferrer');
+        openExternalUrlSafely(banner.actionUrl);
       }
       return;
     }
     if (banner.actionType === 'url' && banner.actionUrl) {
-      window.open(banner.actionUrl, '_blank', 'noopener,noreferrer');
+      openExternalUrlSafely(banner.actionUrl);
     } else if (banner.actionType === 'tel' && banner.actionUrl) {
       window.location.href = banner.actionUrl.startsWith('tel:') ? banner.actionUrl : `tel:${banner.actionUrl}`;
-    } else if (banner.actionType === 'subscription') {
-      if (onOpenSubscription) onOpenSubscription();
     } else if (banner.actionType === 'sms') {
       if (onOpenSms) onOpenSms();
     } else if (banner.actionType === 'support') {
@@ -391,7 +378,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [safeTransactions, expenses, startDate, endDate]);
 
-  // 12 Service Items matching the uploaded screenshot
+  // Service Items
   const serviceItems = [
     {
       id: 'top_up',
@@ -422,22 +409,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       title: 'বিল পে',
       icon: BillPayIcon,
       action: onOpenCashbook,
-    },
-    {
-      id: 'online_store',
-      title: 'অনলাইন স্টোর',
-      icon: OnlineStoreIcon,
-      action: onOpenOnlineStore ? onOpenOnlineStore : () => onNavigateToTab('inventory'),
-      badge: onlineStoreBadge,
-      badgeClass: onlineStoreBadgeClass,
-    },
-    {
-      id: 'marketplace',
-      title: 'মার্কেটপ্লেস',
-      icon: CentralMarketplaceIcon,
-      action: onOpenMarketplace ? onOpenMarketplace : () => {},
-      badge: 'সোশ্যাল ও শপ',
-      badgeClass: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black animate-pulse shadow-xs',
     },
     {
       id: 'pos_sale',
@@ -1051,7 +1022,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </h3>
           </div>
           <span className="text-[10.5px] font-bold text-[#064e3b] bg-[#e4f7f1] px-2.5 py-0.5 rounded-full border border-[#b8edd9]">
-            ১২টি সেবা
+            {serviceItems.length}টি সেবা
           </span>
         </div>
 
@@ -1071,13 +1042,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 transition={{ type: 'spring', stiffness: 450, damping: 22 }}
                 className="relative flex flex-col items-center justify-center p-3 sm:p-4 text-center cursor-pointer transition-colors duration-150 hover:bg-[#f7faf8] active:bg-[#edf5f1] border-r border-b border-slate-100"
               >
-                {item.badge && (
+                {(item as any).badge && (
                   <span
                     className={`absolute top-2 right-2 text-[9.5px] font-black px-1.5 py-0.5 rounded-full shadow-2xs leading-none z-10 ${
                       (item as any).badgeClass || 'bg-amber-400 text-slate-950'
                     }`}
                   >
-                    {item.badge}
+                    {(item as any).badge}
                   </span>
                 )}
 
@@ -1095,6 +1066,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </div>
       </section>
+
+      {/* Google AdSense Dashboard Card Placement (if enabled by Super Admin) */}
+      <AdCard />
 
       {/* Date-wise Detailed Business Report Modal */}
       <DateWiseReportModal

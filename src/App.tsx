@@ -10,8 +10,6 @@ import {
   InvoiceItem,
   Product,
   NavTab,
-  OnlineStoreConfig,
-  OnlineOrder,
 } from './types';
 import {
   loadCustomers,
@@ -24,10 +22,6 @@ import {
   saveDailyExpenses,
   loadProducts,
   saveProducts,
-  loadOnlineStoreConfig,
-  saveOnlineStoreConfig,
-  loadOnlineOrders,
-  saveOnlineOrders,
   getTodayDateString,
   getCurrentTimeString,
   DEFAULT_STORE,
@@ -43,7 +37,6 @@ import {
   storeApi,
   productApi,
   notificationApi,
-  subscriptionApi,
   userSmsApi,
 } from './services/apiService';
 import {
@@ -89,18 +82,11 @@ import { AdminLoginModal } from './components/admin/AdminLoginModal';
 import { AnnouncementDisplay } from './components/AnnouncementDisplay';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { UserSupportModal } from './components/support/UserSupportModal';
-import { UserSubscriptionModal } from './components/UserSubscriptionModal';
-import { SubscriptionLockScreen } from './components/SubscriptionLockScreen';
 import { UserNotificationModal } from './components/UserNotificationModal';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { UserSmsModal } from './components/sms/UserSmsModal';
 import { QrGeneratorModal } from './components/qr/QrGeneratorModal';
 import { ProductScannerModal } from './components/scanner/ProductScannerModal';
-import { OnlineStoreModal } from './components/OnlineStoreModal';
-import { OnlineStorefrontModal } from './components/OnlineStorefrontModal';
-import { PublicStorefrontPage } from './components/PublicStorefrontPage';
-import { CentralMarketplacePage } from './components/marketplace/CentralMarketplacePage';
-import { detectPublicStoreContext } from './utils/storefrontDetector';
 import { AdBanner } from './components/ads/AdBanner';
 import {
   subscribeToUserSupportMessages,
@@ -180,41 +166,6 @@ export const App: React.FC = () => {
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [isAdminLoginModalOpen, setIsAdminLoginModalOpen] = useState(false);
   const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
-  const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
-  const [isOnlineStoreModalOpen, setIsOnlineStoreModalOpen] = useState(false);
-  const [isMarketplaceViewOpen, setIsMarketplaceViewOpen] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const hash = window.location.hash;
-      const path = window.location.pathname;
-      const host = window.location.hostname;
-      return (
-        host.startsWith('centralmarketplace.') ||
-        host === 'centralmarketplace.twinghisabi.site' ||
-        host === 'marketplace.twinghisabi.site' ||
-        path === '/marketplace' ||
-        path.startsWith('/marketplace/') ||
-        path === '/centralmarketplace' ||
-        path.startsWith('/centralmarketplace/') ||
-        hash === '#marketplace' ||
-        params.get('marketplace') === '1' ||
-        params.get('central') === '1' ||
-        params.get('market') === '1'
-      );
-    }
-    return false;
-  });
-  const [publicStoreContext, setPublicStoreContext] = useState(() => detectPublicStoreContext());
-  const [isMerchantAdminViewForced, setIsMerchantAdminViewForced] = useState(false);
-  const [isOnlineStorefrontOpen, setIsOnlineStorefrontOpen] = useState(false);
-  const [onlineStoreConfig, setOnlineStoreConfig] = useState<OnlineStoreConfig>(() => {
-    const user = getStoredUser();
-    return loadOnlineStoreConfig(user?.id, store?.name, store?.phone);
-  });
-  const [onlineOrders, setOnlineOrders] = useState<OnlineOrder[]>(() => {
-    const user = getStoredUser();
-    return loadOnlineOrders(user?.id);
-  });
   const [isUserSmsModalOpen, setIsUserSmsModalOpen] = useState(false);
   const [smsPrefillPhone, setSmsPrefillPhone] = useState('');
   const [smsPrefillMessage, setSmsPrefillMessage] = useState('');
@@ -366,16 +317,13 @@ export const App: React.FC = () => {
     const user = getStoredUser();
     const userId = uid || user?.id || 'guest';
     try {
-      const [storeData, custList, txMap, expList, prodList, subStatus, smsData, remoteStoreConfig, remoteOrders] = await Promise.all([
+      const [storeData, custList, txMap, expList, prodList, smsData] = await Promise.all([
         storeApi.getProfile().catch(() => null),
         customerApi.getAll().catch(() => []),
         transactionApi.getAll().catch(() => ({ map: {} })),
         expenseApi.getAll().catch(() => []),
         productApi.getAll().catch(() => []),
-        subscriptionApi.getMyStatus().catch(() => null),
         userSmsApi.getBalance().catch(() => ({ balance: 0, totalSent: 0, hasPendingPurchase: false, pendingPurchase: null, latestConfirmed: null })),
-        storeApi.getOnlineConfig().catch(() => null),
-        storeApi.getOrders().catch(() => []),
       ]);
 
       if (smsData) {
@@ -384,25 +332,6 @@ export const App: React.FC = () => {
           hasPending: Boolean(smsData.hasPendingPurchase),
           record: smsData.pendingPurchase || null,
           latestConfirmed: smsData.latestConfirmed || null,
-        });
-      }
-
-      if (subStatus) {
-        if (typeof subStatus.isSubscriptionSystemEnabled === 'boolean') {
-          setIsSubscriptionSystemEnabled(subStatus.isSubscriptionSystemEnabled);
-          localStorage.setItem('twing_subscription_system_enabled', String(subStatus.isSubscriptionSystemEnabled));
-        }
-        if (subStatus.subscriptionExpiresAt) {
-          setStore((prev) => ({
-            ...prev,
-            subscriptionExpiresAt: subStatus.subscriptionExpiresAt,
-            subscriptionPlan: subStatus.subscriptionPlan || (prev as any)?.subscriptionPlan,
-            subscriptionStatus: subStatus.subscriptionStatus || (prev as any)?.subscriptionStatus,
-          }));
-        }
-        setPendingPaymentInfo({
-          hasPending: Boolean(subStatus.hasPendingPayment),
-          record: subStatus.pendingPayment || null,
         });
       }
 
@@ -423,10 +352,10 @@ export const App: React.FC = () => {
           ...DEFAULT_STORE,
           ...(storeData || {}),
           name: userShopName,
-          owner: (storeData?.owner && storeData.owner !== 'দোকান মালিক' && storeData.owner !== 'মালিক')
+          owner: (storeData?.owner && storeData?.owner !== 'দোকান মালিক' && storeData?.owner !== 'মালিক')
             ? storeData.owner
             : (userName || 'মালিক'),
-          phone: (storeData?.phone && storeData.phone !== '০১XXXXXXXXX' && storeData.phone !== '০১৭০০০০০০০০')
+          phone: (storeData?.phone && storeData?.phone !== '০১XXXXXXXXX' && storeData?.phone !== '০১৭০০০০০০০০')
             ? storeData.phone
             : (userPhone || '০১৭০০০০০০০০'),
         };
@@ -452,22 +381,6 @@ export const App: React.FC = () => {
       const loadedProds = Array.isArray(prodList) ? prodList : [];
       setProducts(loadedProds);
       saveProducts(loadedProds, userId);
-
-      if (remoteStoreConfig && remoteStoreConfig.storeSlug) {
-        setOnlineStoreConfig(remoteStoreConfig);
-        saveOnlineStoreConfig(remoteStoreConfig, userId);
-      } else {
-        const loadedStoreConfig = loadOnlineStoreConfig(userId, userShopName || storeData?.name, userPhone || storeData?.phone);
-        setOnlineStoreConfig(loadedStoreConfig);
-      }
-
-      if (Array.isArray(remoteOrders) && remoteOrders.length > 0) {
-        setOnlineOrders(remoteOrders);
-        saveOnlineOrders(remoteOrders, userId);
-      } else {
-        const loadedOnlineOrders = loadOnlineOrders(userId);
-        setOnlineOrders(loadedOnlineOrders);
-      }
 
       setIsCloudSynced(true);
     } catch (err) {
@@ -566,16 +479,7 @@ export const App: React.FC = () => {
     return () => clearTimeout(safetyTimer);
   }, []);
 
-  // Sync public storefront detection on browser history / back / forward
-  useEffect(() => {
-    const handlePopState = () => {
-      setPublicStoreContext(detectPublicStoreContext());
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Listen for Paymently callback URL parameters on return
+  // Listen for Paymently callback URL parameters on return (SMS packages)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -587,65 +491,21 @@ export const App: React.FC = () => {
         const plan = params.get('plan');
         const message = params.get('message');
 
-        const type = params.get('type');
-        const orderId = params.get('order_id');
-
         if (paymentStatus === 'success') {
-          if (type === 'marketplace') {
-            showToast(`🎉 আপনার সেন্ট্রাল মার্কেটপ্লেস অর্ডার (${orderId || ''}) এর পেমেন্ট সফল হয়েছে!`);
-          } else {
-            showToast(
-              `🎉 পেমেন্ট সফল হয়েছে! আপনার ${plan || 'সাবস্ক্রিপশন'} প্যাকেজ (৳${amount || ''}) সফলভাবে সক্রিয় করা হয়েছে। TrxID: ${trxId || invoiceId}`
-            );
-            const currentUser = getStoredUser();
-            if (currentUser?.id) {
-              loadUserAccountData(currentUser.id);
-            }
+          showToast(
+            `🎉 পেমেন্ট সফল হয়েছে! আপনার ${plan || 'এসএমএস প্যাকেজ'} (৳${amount || ''}) সফলভাবে যুক্ত হয়েছে। TrxID: ${trxId || invoiceId}`
+          );
+          handleRefreshSmsStatus();
+          const currentUser = getStoredUser();
+          if (currentUser?.id) {
+            loadUserAccountData(currentUser.id);
           }
         } else if (paymentStatus === 'pending') {
-          showToast(`⏳ ${message || 'পেমেন্ট প্রসেসিং হচ্ছে। অনুমোদিত হলে স্বয়ংক্রিয়ভাবে সক্রিয় হবে।'}`);
+          showToast(`⏳ ${message || 'পেমেন্ট প্রসেসিং হচ্ছে। অনুমোদিত হলে স্বয়ংক্রিয়ভাবে ব্যালেন্স যোগ হবে।'}`);
         } else if (paymentStatus === 'cancelled') {
-          if (type === 'marketplace' && orderId) {
-            import('./services/marketplaceService').then(({ marketplaceApi }) => {
-              marketplaceApi.cancelOrder(orderId, 'পেমেন্ট গেটওয়েতে গ্রাহক পেমেন্ট বাতিল করেছেন').catch(() => {});
-            });
-            try {
-              const raw = localStorage.getItem('twing_mkt_customer_orders_v1');
-              if (raw) {
-                const list = JSON.parse(raw);
-                const updated = list.map((o: any) =>
-                  o.id === orderId || o.orderNumber === orderId
-                    ? { ...o, overallStatus: 'cancelled', paymentStatus: 'cancelled' }
-                    : o
-                );
-                localStorage.setItem('twing_mkt_customer_orders_v1', JSON.stringify(updated));
-              }
-            } catch {}
-            showToast('⚠️ পেমেন্ট বাতিল করা হয়েছে এবং সেন্ট্রাল মার্কেটপ্লেস অর্ডারটি বাতিল করা হয়েছে। স্টক পুনরুদ্ধার করা হয়েছে।');
-          } else {
-            showToast('⚠️ পেমেন্ট বাতিল করা হয়েছে। আপনি যেকোনো সময় পুনরায় চেষ্টা করতে পারেন।');
-          }
+          showToast('⚠️ পেমেন্ট বাতিল করা হয়েছে। আপনি যেকোনো সময় পুনরায় চেষ্টা করতে পারেন।');
         } else if (paymentStatus === 'failed') {
-          if (type === 'marketplace' && orderId) {
-            import('./services/marketplaceService').then(({ marketplaceApi }) => {
-              marketplaceApi.cancelOrder(orderId, 'পেমেন্ট গেটওয়েতে পেমেন্ট ব্যর্থ হয়েছে').catch(() => {});
-            });
-            try {
-              const raw = localStorage.getItem('twing_mkt_customer_orders_v1');
-              if (raw) {
-                const list = JSON.parse(raw);
-                const updated = list.map((o: any) =>
-                  o.id === orderId || o.orderNumber === orderId
-                    ? { ...o, overallStatus: 'cancelled', paymentStatus: 'cancelled' }
-                    : o
-                );
-                localStorage.setItem('twing_mkt_customer_orders_v1', JSON.stringify(updated));
-              }
-            } catch {}
-            showToast(`❌ ${message || 'পেমেন্ট ব্যর্থ হয়েছে এবং অর্ডারটি বাতিল করা হয়েছে।'}`);
-          } else {
-            showToast(`❌ ${message || 'পেমেন্ট সম্পন্ন হয়নি বা ব্যর্থ হয়েছে।'}`);
-          }
+          showToast(`❌ ${message || 'পেমেন্ট সম্পন্ন হয়নি বা ব্যর্থ হয়েছে।'}`);
         }
 
         // Clean query parameters from address bar without reloading
@@ -784,16 +644,11 @@ export const App: React.FC = () => {
     fetchNotifs();
     const notifInterval = setInterval(fetchNotifs, 8000);
 
-    // Initial subscription status check and periodic refresh
-    handleRefreshSubscriptionStatus();
-    const subCheckInterval = setInterval(handleRefreshSubscriptionStatus, 15000);
-
     return () => {
       unsubSupport();
       unsubAnnouncements();
       unsubAppConfig();
       clearInterval(notifInterval);
-      clearInterval(subCheckInterval);
     };
   }, [isLoggedIn, currentUserId]);
 
@@ -841,7 +696,6 @@ export const App: React.FC = () => {
     }
 
     setIsLoggedIn(true);
-    setIsMarketplaceViewOpen(false);
     setActiveTab('dashboard');
     if (roleName === 'staff' || user?.role === 'staff' || user?.role === 'manager' || (Array.isArray(user?.permissions) && user.permissions.length > 0)) {
       setUserRole('স্টাফ অ্যাকাউন্ট');
@@ -891,7 +745,6 @@ export const App: React.FC = () => {
       console.warn('SignOut error:', err);
     }
     setIsLoggedIn(false);
-    setIsMarketplaceViewOpen(false);
     localStorage.removeItem('ibrahim_is_logged_in');
     localStorage.removeItem('ibrahim_user_role');
     setCustomers([]);
@@ -905,7 +758,6 @@ export const App: React.FC = () => {
     setIsSettingsModalOpen(false);
     setIsAdminLoginModalOpen(false);
     setIsSupportModalOpen(false);
-    setIsSubscriptionModalOpen(false);
     setIsNotificationModalOpen(false);
     setIsAnalyticsModalOpen(false);
     setIsCashbookModalOpen(false);
@@ -917,8 +769,6 @@ export const App: React.FC = () => {
     setIsTagadaModalOpen(false);
     setIsReportModalOpen(false);
     setIsBackupModalOpen(false);
-    setIsOnlineStoreModalOpen(false);
-    setIsOnlineStorefrontOpen(false);
     setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
     showToast('✅ সফলভাবে লগআউট করা হয়েছে!');
   };
@@ -935,9 +785,6 @@ export const App: React.FC = () => {
   };
 
   const currentUser = getStoredUser();
-  const isSuperAdmin = userRole === 'প্রধান সুপার অ্যাডমিন' || isSuperAdminUser(currentUser);
-  const isStaffMember = userRole === 'স্টাফ অ্যাকাউন্ট' || currentUser?.role === 'staff' || currentUser?.role === 'manager';
-  const userSubExpiry = (store as any)?.subscriptionExpiresAt || (currentUser as any)?.subscriptionExpiresAt;
 
   const [userSmsBalance, setUserSmsBalance] = useState<number>(0);
   const [pendingSmsPurchaseInfo, setPendingSmsPurchaseInfo] = useState<{
@@ -945,25 +792,9 @@ export const App: React.FC = () => {
     record?: any;
     latestConfirmed?: any;
   }>({ hasPending: false });
-  const [isSubscriptionSystemEnabled, setIsSubscriptionSystemEnabled] = useState<boolean>(() => {
-    return localStorage.getItem('twing_subscription_system_enabled') !== 'false';
-  });
   const [scannedProductForPos, setScannedProductForPos] = useState<Product | null>(null);
   const [initialSkuForInventory, setInitialSkuForInventory] = useState<string | null>(null);
   const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
-
-  const isSubscriptionExpired = Boolean(
-    isSubscriptionSystemEnabled &&
-    !isSuperAdmin &&
-    !isStaffMember &&
-    userSubExpiry &&
-    Number(userSubExpiry) < Date.now()
-  );
-
-  const [pendingPaymentInfo, setPendingPaymentInfo] = useState<{
-    hasPending: boolean;
-    record: any;
-  }>({ hasPending: false, record: null });
 
   const handleRefreshSmsStatus = async () => {
     try {
@@ -980,61 +811,6 @@ export const App: React.FC = () => {
       console.warn('SMS status refresh error:', e);
     }
   };
-
-  const handleRefreshSubscriptionStatus = async () => {
-    try {
-      const statusData: any = await subscriptionApi.getMyStatus();
-      if (statusData) {
-        if (typeof statusData.isSubscriptionSystemEnabled === 'boolean') {
-          setIsSubscriptionSystemEnabled(statusData.isSubscriptionSystemEnabled);
-          localStorage.setItem('twing_subscription_system_enabled', String(statusData.isSubscriptionSystemEnabled));
-        }
-        if (statusData.subscriptionExpiresAt) {
-          setStore((prev) => ({
-            ...prev,
-            subscriptionExpiresAt: statusData.subscriptionExpiresAt,
-            subscriptionPlan: statusData.subscriptionPlan || (prev as any)?.subscriptionPlan,
-            subscriptionStatus: statusData.subscriptionStatus || (prev as any)?.subscriptionStatus,
-          }));
-          
-          const curU = getStoredUser();
-          if (curU) {
-            setStoredUser({
-              ...curU,
-              subscriptionExpiresAt: statusData.subscriptionExpiresAt,
-              subscriptionPlan: statusData.subscriptionPlan || curU.subscriptionPlan,
-              subscriptionStatus: statusData.subscriptionStatus || curU.subscriptionStatus,
-            });
-          }
-        }
-        setPendingPaymentInfo({
-          hasPending: Boolean(statusData.hasPendingPayment),
-          record: statusData.pendingPayment || null,
-        });
-      }
-      await handleRefreshSmsStatus();
-    } catch (err) {
-      console.warn('Status refresh error:', err);
-    }
-  };
-
-  // Immediate listener for Super Admin master switch changes (via window event)
-  useEffect(() => {
-    const handleSettingsUpdated = (e: any) => {
-      if (e?.detail && typeof e.detail.isSubscriptionSystemEnabled === 'boolean') {
-        setIsSubscriptionSystemEnabled(e.detail.isSubscriptionSystemEnabled);
-        localStorage.setItem('twing_subscription_system_enabled', String(e.detail.isSubscriptionSystemEnabled));
-      }
-      handleRefreshSubscriptionStatus();
-    };
-
-    window.addEventListener('twing_payment_settings_updated', handleSettingsUpdated);
-    window.addEventListener('twing_subscription_updated', handleRefreshSubscriptionStatus);
-    return () => {
-      window.removeEventListener('twing_payment_settings_updated', handleSettingsUpdated);
-      window.removeEventListener('twing_subscription_updated', handleRefreshSubscriptionStatus);
-    };
-  }, []);
 
   const activeCustomer = customers.find((c) => c.id === activeCustomerId) || null;
   const activeTxList = activeCustomerId ? transactions[activeCustomerId] || [] : [];
@@ -1632,177 +1408,7 @@ export const App: React.FC = () => {
     showToast('দোকানের সেটিংস ক্লাউডে সংরক্ষিত হয়েছে!');
   };
 
-  // Online Store & E-commerce Handlers
-  const handleUpdateOnlineStoreConfig = (newConfig: OnlineStoreConfig) => {
-    const user = getStoredUser();
-    setOnlineStoreConfig(newConfig);
-    saveOnlineStoreConfig(newConfig, user?.id);
-    showToast('অনলাইন স্টোর সেটিংস সংরক্ষিত হয়েছে!');
-  };
-
-  const handleUpdateOnlineOrders = (newOrders: OnlineOrder[]) => {
-    const user = getStoredUser();
-    setOnlineOrders(newOrders);
-    saveOnlineOrders(newOrders, user?.id);
-  };
-
-  const handlePlaceOnlineOrder = (order: OnlineOrder) => {
-    const newOrders = [order, ...onlineOrders];
-    handleUpdateOnlineOrders(newOrders);
-    playSaleTone();
-    showToast(`🛍️ নতুন অনলাইন অর্ডার #${order.orderNumber} সফলভাবে গ্রহণ করা হয়েছে!`);
-  };
-
-  const handleConvertOnlineOrderToSale = async (order: OnlineOrder) => {
-    const now = Date.now();
-    const user = getStoredUser();
-    let targetCust = customers.find(
-      (c) => c.phone && order.customerPhone && normalizePhoneNumber(c.phone) === normalizePhoneNumber(order.customerPhone)
-    );
-
-    if (!targetCust) {
-      targetCust = {
-        id: `cust_${now}`,
-        name: order.customerName,
-        phone: order.customerPhone,
-        address: order.customerAddress,
-        category: 'regular',
-        balance: 0,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const updatedCusts = [targetCust, ...customers];
-      setCustomers(updatedCusts);
-      saveCustomers(updatedCusts, user?.id);
-      await saveCustomerToCloud(targetCust);
-    }
-
-    const prevBalance = targetCust.balance || 0;
-    const balanceAfter = order.paymentMethod === 'cod' ? prevBalance + order.totalAmount : prevBalance;
-
-    const newTx: Transaction = {
-      id: `tx_${now}`,
-      customerId: targetCust.id,
-      type: 'sale',
-      amount: order.totalAmount,
-      balanceAfter,
-      prevBalance,
-      receiptNo: order.orderNumber,
-      subtotal: order.subtotal,
-      date: getTodayDateString(),
-      time: getCurrentTimeString(),
-      description: `অনলাইন অর্ডার #${order.orderNumber}`,
-      paymentMethod:
-        order.paymentMethod === 'cod'
-          ? 'cash'
-          : order.paymentMethod === 'bkash'
-          ? 'bkash'
-          : order.paymentMethod === 'nagad'
-          ? 'nagad'
-          : order.paymentMethod === 'rocket'
-          ? 'rocket'
-          : order.paymentMethod === 'bank'
-          ? 'bank'
-          : 'other',
-      items: order.items.map((it, idx) => ({
-        id: it.id || it.productId || `item_${idx}_${now}`,
-        name: it.productName,
-        price: it.unitPrice,
-        quantity: it.quantity,
-        total: it.total,
-        unit: it.unit || 'টি',
-      })),
-      discount: order.discountAmount || 0,
-      paidAmount: order.paymentMethod === 'cod' ? 0 : order.totalAmount,
-      dueAmount: order.paymentMethod === 'cod' ? order.totalAmount : 0,
-      deliveryCharge: order.deliveryCharge,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    // Deduct stock from inventory for items in this online order
-    let anyStockChanged = false;
-    const updatedProducts = products.map((prod) => {
-      const matchedItem = order.items.find(
-        (it) => it.productId === prod.id || it.productName.trim().toLowerCase() === prod.name.trim().toLowerCase()
-      );
-      if (matchedItem && typeof prod.stock === 'number') {
-        anyStockChanged = true;
-        const newStock = Math.max(0, prod.stock - matchedItem.quantity);
-        const updatedProd = { ...prod, stock: newStock, updatedAt: now };
-        saveProductToCloud(updatedProd).catch(() => null);
-        return updatedProd;
-      }
-      return prod;
-    });
-
-    if (anyStockChanged) {
-      setProducts(updatedProducts);
-      saveProducts(updatedProducts, user?.id);
-    }
-
-    const targetCustTxs = transactions[targetCust.id] || [];
-    const updatedTxs = { ...transactions, [targetCust.id]: [newTx, ...targetCustTxs] };
-    setTransactions(updatedTxs);
-    saveTransactions(updatedTxs, user?.id);
-    await saveTransactionToCloud(newTx);
-
-    if (order.paymentMethod === 'cod') {
-      const updatedCust = {
-        ...targetCust,
-        balance: (targetCust.balance || 0) + order.totalAmount,
-        updatedAt: now,
-      };
-      const updatedCustList = customers.map((c) => (c.id === targetCust!.id ? updatedCust : c));
-      setCustomers(updatedCustList);
-      saveCustomers(updatedCustList, user?.id);
-      await saveCustomerToCloud(updatedCust);
-    }
-
-    const updatedOrders = onlineOrders.map((o) =>
-      o.id === order.id ? { ...o, orderStatus: 'confirmed' as const, updatedAt: now } : o
-    );
-    handleUpdateOnlineOrders(updatedOrders);
-
-    playSaleTone();
-    triggerConfettiCelebration();
-    showToast(`✅ অর্ডার #${order.orderNumber} মূল বিক্রির খাতায় সফলভাবে এন্ট্রি হয়েছে!`);
-    setIsOnlineStoreModalOpen(false);
-  };
-
-  // 1. If this session is visiting a public vendor storefront (subdomain or ?shop=) and hasn't forced merchant login:
-  if (publicStoreContext.isPublicStore && !isMerchantAdminViewForced) {
-    return (
-      <PublicStorefrontPage
-        identifier={publicStoreContext.storeIdentifier}
-        onMerchantLogin={() => {
-          setIsMerchantAdminViewForced(true);
-        }}
-      />
-    );
-  }
-
-  // 2. Central Marketplace Mode: Dedicated for Central Marketplace users (Buyers & Sellers)
-  // TWING Hisabi merchant login interface MUST NOT appear here!
-  // Only Central Marketplace's own Login & Registration interface is displayed.
-  // No one can enter Central Marketplace without logging in or registering first!
-  const isMarketplaceActive = (isMarketplaceViewOpen || publicStoreContext.isCentralMarketplace) && !isMerchantAdminViewForced;
-  if (isMarketplaceActive) {
-    return (
-      <CentralMarketplacePage
-        onBackToDashboard={() => {
-          setIsMarketplaceViewOpen(false);
-          setIsMerchantAdminViewForced(true);
-        }}
-        onMerchantLogin={() => {
-          setIsMarketplaceViewOpen(false);
-          setIsMerchantAdminViewForced(true);
-        }}
-      />
-    );
-  }
-
-  // 3. Unauthenticated TWING Hisabi Merchant: Show TWING Hisabi AuthScreen
+  // Unauthenticated TWING Hisabi Merchant: Show TWING Hisabi AuthScreen
   if (!isLoggedIn) {
     return (
       <div className="w-full h-full min-h-[100dvh] flex flex-col items-center justify-start p-0 text-slate-100 font-sans antialiased overflow-y-auto smooth-scroll-container selection:bg-teal-500 selection:text-white bg-[#030712]">
@@ -1833,10 +1439,6 @@ export const App: React.FC = () => {
             handleLoginSuccess(adminEmail, session?.role === 'staff' ? 'staff' : 'admin');
             setAdminSession(session || { role: 'super_admin', email: adminEmail });
             setIsAdminPanelOpen(true);
-          }}
-          onOpenMarketplace={() => {
-            setIsMerchantAdminViewForced(false);
-            setIsMarketplaceViewOpen(true);
           }}
         />
       </div>
@@ -1895,18 +1497,11 @@ export const App: React.FC = () => {
               store={store}
               onLogout={triggerLogoutConfirm}
               onOpenSettings={() => setIsSettingsModalOpen(true)}
-              onOpenOnlineStore={() => setIsOnlineStoreModalOpen(true)}
-              onOpenMarketplace={() => {
-                setIsMerchantAdminViewForced(false);
-                setIsMarketplaceViewOpen(true);
-              }}
               onOpenNotifications={() => setIsNotificationModalOpen(true)}
-              onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
               onOpenPermissions={() => setIsPermissionsModalOpen(true)}
               onOpenSms={() => handleOpenSms()}
               onOpenQrCode={() => setIsQrModalOpen(true)}
               unreadNotificationsCount={unreadNotificationsCount}
-              isSubscriptionSystemEnabled={isSubscriptionSystemEnabled}
               smsBalance={userSmsBalance}
             />
 
@@ -1918,18 +1513,8 @@ export const App: React.FC = () => {
               {/* Top Ad Banner (if enabled by Super Admin) */}
               <AdBanner />
 
-              {/* View Switching or Subscription Lock Screen */}
-              {isSubscriptionExpired ? (
-                <SubscriptionLockScreen
-                  store={store}
-                  hasPendingPayment={pendingPaymentInfo.hasPending}
-                  pendingPayment={pendingPaymentInfo.record}
-                  onOpenRenewModal={() => setIsSubscriptionModalOpen(true)}
-                  onRefreshStatus={handleRefreshSubscriptionStatus}
-                  onLogout={triggerLogoutConfirm}
-                  onOpenSupport={() => setIsSupportModalOpen(true)}
-                />
-              ) : activeCustomerId && activeCustomer ? (
+              {/* View Switching */}
+              {activeCustomerId && activeCustomer ? (
                 <motion.div
                   key={`customer-${activeCustomerId}`}
                   initial={{ opacity: 0, x: 20 }}
@@ -2011,23 +1596,13 @@ export const App: React.FC = () => {
                           onOpenCashbook={() => setIsCashbookModalOpen(true)}
                           onOpenReport={() => setIsReportModalOpen(true)}
                           onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
-                          onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
                           onOpenSettings={() => setIsSettingsModalOpen(true)}
-                          onOpenOnlineStore={() => setIsOnlineStoreModalOpen(true)}
-                          onOpenMarketplace={() => {
-                            setIsMerchantAdminViewForced(false);
-                            setIsMarketplaceViewOpen(true);
-                          }}
-                          onlineStoreConfig={onlineStoreConfig}
                           expenses={expenses}
                           products={products}
                           onOpenSms={() => handleOpenSms()}
                           smsBalance={userSmsBalance}
                           pendingSmsPurchaseInfo={pendingSmsPurchaseInfo}
                           onRefreshSmsStatus={handleRefreshSmsStatus}
-                          isSubscriptionSystemEnabled={isSubscriptionSystemEnabled}
-                          pendingPaymentInfo={pendingPaymentInfo}
-                          onRefreshSubscriptionStatus={handleRefreshSubscriptionStatus}
                           onSelectCustomer={(id) => setActiveCustomerId(id)}
                         />
                       )}
@@ -2135,6 +1710,9 @@ export const App: React.FC = () => {
                 </main>
               )}
 
+              {/* Footer Google AdSense Banner (if enabled by Super Admin) */}
+              <AdBanner placement="footer" />
+
               {/* Bottom Navigation Bar */}
               <BottomNav
                 activeTab={activeTab}
@@ -2144,9 +1722,6 @@ export const App: React.FC = () => {
                     setIsCashbookModalOpen(false);
                     setIsReportModalOpen(false);
                     setIsAnalyticsModalOpen(false);
-                    setIsOnlineStoreModalOpen(false);
-                    setIsMarketplaceViewOpen(false);
-                    setIsOnlineStorefrontOpen(false);
                     setIsSalesHistoryModalOpen(false);
                     setIsSettingsModalOpen(false);
                     setIsNotificationModalOpen(false);
@@ -2266,7 +1841,6 @@ export const App: React.FC = () => {
           }
         }}
         onOpenSupport={() => setIsSupportModalOpen(true)}
-        onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
         onOpenPermissions={() => setIsPermissionsModalOpen(true)}
       />
 
@@ -2377,16 +1951,7 @@ export const App: React.FC = () => {
           await deleteAdminNotification(id);
           setUserNotifications((prev) => prev.filter((n) => n.id !== id));
         }}
-        onOpenSubscription={() => setIsSubscriptionModalOpen(true)}
         onOpenSupport={() => setIsSupportModalOpen(true)}
-      />
-
-      {/* User Subscription & Plan Renewal Modal */}
-      <UserSubscriptionModal
-        isOpen={isSubscriptionModalOpen}
-        store={store}
-        onClose={() => setIsSubscriptionModalOpen(false)}
-        onShowToast={showToast}
       />
 
       {/* User SMS Recharge & Packages Modal */}
@@ -2452,49 +2017,6 @@ export const App: React.FC = () => {
         }}
         onShowToast={showToast}
         isFirstInstall={isFirstInstallPrompt}
-      />
-
-      {/* Online E-commerce Store & Custom Domain Management Modal */}
-      <OnlineStoreModal
-        isOpen={isOnlineStoreModalOpen}
-        onClose={() => setIsOnlineStoreModalOpen(false)}
-        config={onlineStoreConfig}
-        onUpdateConfig={handleUpdateOnlineStoreConfig}
-        products={products}
-        orders={onlineOrders}
-        onUpdateOrders={handleUpdateOnlineOrders}
-        store={store}
-        onOpenStorefront={() => {
-          if (!onlineStoreConfig?.isStoreAllowedByAdmin || onlineStoreConfig?.adminStoreStatus !== 'active') {
-            showToast('⚠️ সুপার অ্যাডমিনের অনুমতি ছাড়া অনলাইন স্টোর বা ওয়েবসাইটে প্রবেশ করা যাবে না।');
-            return;
-          }
-          setIsOnlineStorefrontOpen(true);
-        }}
-        onOpenMarketplace={() => {
-          setIsMerchantAdminViewForced(false);
-          setIsOnlineStoreModalOpen(false);
-          setIsMarketplaceViewOpen(true);
-        }}
-        onNavigateToTab={(tab) => {
-          setIsOnlineStoreModalOpen(false);
-          setActiveTab(tab);
-        }}
-        onConvertOrderToSale={handleConvertOnlineOrderToSale}
-        onShowToast={showToast}
-        onOpenSubscriptionModal={() => {
-          setIsOnlineStoreModalOpen(false);
-          setIsSubscriptionModalOpen(true);
-        }}
-      />
-
-      {/* Live Interactive E-commerce Storefront Website */}
-      <OnlineStorefrontModal
-        isOpen={isOnlineStorefrontOpen}
-        onClose={() => setIsOnlineStorefrontOpen(false)}
-        config={onlineStoreConfig}
-        products={products}
-        onPlaceOrder={handlePlaceOnlineOrder}
       />
 
       {/* Complete Admin / Staff Management Console */}

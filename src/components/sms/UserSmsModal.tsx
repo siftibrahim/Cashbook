@@ -490,7 +490,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                       আপনার বর্তমান প্যাকেজে এখনও {balance}টি SMS অবশিষ্ট রয়েছে!
                     </p>
                     <p className="text-slate-400 leading-relaxed">
-                      হুবহু সাবস্ক্রিপশন নিয়মানুযায়ী একটি প্যাকেজ চলাকালীন অন্য প্যাকেজ নেওয়া যায় না। বর্তমান প্যাকেজের সকল SMS শেষ (০ টি) হওয়ার পরই কেবল পরবর্তী নতুন প্যাকেজ কিনতে পারবেন।
+                      নিয়মানুযায়ী একটি SMS প্যাকেজ চলাকালীন অন্য প্যাকেজ নেওয়া যায় না। বর্তমান প্যাকেজের সকল SMS শেষ (০ টি) হওয়ার পরই কেবল পরবর্তী নতুন প্যাকেজ কিনতে পারবেন।
                     </p>
                   </div>
                 </div>
@@ -666,7 +666,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
                   <div>
                     <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                      পেমেন্ট মাধ্যম বেছে নিন (সাবস্ক্রিপশনের একই গেটওয়ে):
+                      পেমেন্ট মাধ্যম বেছে নিন:
                     </label>
                     <div className="grid grid-cols-4 gap-2">
                       {(['bkash', 'nagad', 'rocket', 'bank'] as const).map((m) => (

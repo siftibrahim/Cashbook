@@ -1,6 +1,4 @@
 import { getDbPool, inMemoryStore } from '../db';
-import { SubscriptionEngine } from './subscriptionEngine';
-import { DEFAULT_PLANS } from '../../src/services/adminService';
 
 export interface PaymentlyConfig {
   baseUrl: string;
@@ -163,124 +161,7 @@ export class PaymentlyService {
 
     const pool = getDbPool();
     const now = Date.now();
-    const isMarketplacePurchase = params.type === 'marketplace' || !!params.orderId;
-    const isSmsPurchase = !isMarketplacePurchase && (params.type === 'sms' || (!params.planId && !!params.packageId));
-
-    // ================== MARKETPLACE ORDER FLOW ==================
-    if (isMarketplacePurchase) {
-      const orderId = params.orderId || ('mkt_ord_' + now + '_' + Math.random().toString(36).substring(2, 7));
-      const paymentId = 'pay_mkt_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
-      const amount = Number(params.amount) || 0;
-      if (amount <= 0) {
-        throw new Error('অবৈধ অর্ডারের পরিমাণ।');
-      }
-
-      const appBaseUrl = (params.appBaseUrl || 'http://localhost:3000').replace(/\/+$/, '');
-
-      // Check Sandbox mode
-      if (config.isSandbox || !config.apiKey) {
-        console.log('🧪 [Gateway] Sandbox Marketplace checkout initiated:', paymentId);
-        const simulatedPaymentUrl = `${appBaseUrl}/api/subscription/paymently/sandbox-checkout?payment_id=${paymentId}&type=marketplace&order_id=${encodeURIComponent(orderId)}&amount=${amount}&plan_name=${encodeURIComponent('সেন্ট্রাল মার্কেটপ্লেস অর্ডার')}`;
-        return {
-          success: true,
-          paymentUrl: simulatedPaymentUrl,
-          paymentId,
-          orderId,
-          isSandbox: true,
-          isMarketplace: true,
-        };
-      }
-
-      const callbackUrl = `${appBaseUrl}/api/subscription/paymently/callback?payment_id=${paymentId}&type=marketplace&order_id=${encodeURIComponent(orderId)}`;
-      const cancelUrl = `${appBaseUrl}/api/subscription/paymently/callback?status=cancelled&payment_id=${paymentId}&type=marketplace&order_id=${encodeURIComponent(orderId)}`;
-
-      const requestBody = {
-        full_name: params.userName || 'Marketplace Customer',
-        email: params.userEmail || `${(params.userPhone || '01700000000').replace(/\D/g, '')}@twing.com`,
-        amount: amount.toString(),
-        metadata: {
-          type: 'marketplace',
-          purchase_type: 'marketplace',
-          order_id: orderId,
-          master_order_id: orderId,
-          order_number: params.orderNumber || '',
-          user_id: params.userId || 'guest',
-          payment_id: paymentId,
-          customer_phone: params.userPhone || '',
-          customer_address: params.customerAddress || '',
-        },
-        redirect_url: callbackUrl,
-        cancel_url: cancelUrl,
-        return_type: 'GET',
-      };
-
-      const primaryUrl = `${config.baseUrl}/checkout`;
-      const secondaryUrl = `${config.baseUrl}/checkout-v2`;
-      let responseData: any = null;
-      let responseStatus = 0;
-
-      try {
-        const cleanKey = (config.apiKey || '').trim();
-        const authHeaders: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${cleanKey}`,
-          'X-PAYMENT-API-KEY': cleanKey,
-          'X-API-KEY': cleanKey,
-        };
-
-        let apiRes = await fetch(primaryUrl, {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify(requestBody),
-        });
-        responseStatus = apiRes.status;
-
-        if (responseStatus === 404) {
-          apiRes = await fetch(secondaryUrl, {
-            method: 'POST',
-            headers: authHeaders,
-            body: JSON.stringify(requestBody),
-          });
-          responseStatus = apiRes.status;
-        }
-
-        responseData = await apiRes.json().catch(() => null);
-
-        if (responseStatus === 401 || (responseData?.message && responseData.message.toLowerCase().includes('api key'))) {
-          const simulatedPaymentUrl = `${appBaseUrl}/api/subscription/paymently/sandbox-checkout?payment_id=${paymentId}&type=marketplace&order_id=${encodeURIComponent(orderId)}&amount=${amount}&plan_name=${encodeURIComponent('সেন্ট্রাল মার্কেটপ্লেস অর্ডার')}&notice=invalid_api_key`;
-          return {
-            success: true,
-            paymentUrl: simulatedPaymentUrl,
-            paymentId,
-            orderId,
-            isSandbox: true,
-            isMarketplace: true,
-          };
-        }
-
-        if (!apiRes.ok || !responseData) {
-          const errMsg = responseData?.message || responseData?.error || `HTTP ${responseStatus}`;
-          throw new Error(`পেমেন্ট গেটওয়ে সাড়া দেয়নি (${errMsg})।`);
-        }
-      } catch (fetchErr: any) {
-        throw new Error(fetchErr.message || 'পেমেন্ট সার্ভারে যোগাযোগ করতে সমস্যা হয়েছে');
-      }
-
-      const checkoutUrl = responseData.payment_url || responseData.checkout_url || responseData.url;
-      if (!checkoutUrl) {
-        throw new Error('পেমেন্ট গেটওয়ে থেকে পেমেন্ট লিংক পাওয়া যায়নি।');
-      }
-
-      return {
-        success: true,
-        paymentUrl: checkoutUrl,
-        paymentId,
-        orderId,
-        isSandbox: false,
-        isMarketplace: true,
-      };
-    }
+    const isSmsPurchase = params.type === 'sms' || (!params.planId && !!params.packageId);
 
     // ================== SMS PACKAGE FLOW ==================
     if (isSmsPurchase) {
@@ -467,203 +348,7 @@ export class PaymentlyService {
       };
     }
 
-    // ================== SUBSCRIPTION PACKAGE FLOW ==================
-    const planId = params.planId || params.packageId || '';
-    let plan = DEFAULT_PLANS.find((p) => p.id === planId);
-    let bonusDays = 0;
-
-    if (pool) {
-      try {
-        const setRes = await pool.query(
-          "SELECT data FROM system_config WHERE id = 'system_payment_settings'"
-        );
-        if (setRes.rows.length > 0) {
-          const settings = setRes.rows[0].data;
-          if (settings.customPlans && Array.isArray(settings.customPlans)) {
-            const foundCustom = settings.customPlans.find((p: any) => p.id === planId);
-            if (foundCustom) plan = foundCustom;
-          }
-          if (settings.bonusConfig?.isBonusEnabled !== false) {
-            bonusDays = Number(settings.bonusConfig?.bonusDays) || 0;
-          }
-        }
-      } catch (err) {
-        console.warn('⚠️ [Paymently] Error loading custom plans:', err);
-      }
-    } else {
-      const settings = inMemoryStore.system_config?.['system_payment_settings'];
-      if (settings?.customPlans) {
-        const found = settings.customPlans.find((p: any) => p.id === planId);
-        if (found) plan = found;
-      }
-      if (settings?.bonusConfig?.isBonusEnabled !== false) {
-        bonusDays = Number(settings?.bonusConfig?.bonusDays) || 0;
-      }
-    }
-
-    if (!plan || plan.price <= 0) {
-      throw new Error('অবৈধ সাবস্ক্রিপশন প্যাকেজ নির্বাচন করা হয়েছে।');
-    }
-
-    const paymentId = 'pay_pl_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
-
-    // Pre-create pending record in payments table for full traceability
-    if (pool) {
-      await pool.query(
-        `INSERT INTO payments (
-          id, user_id, user_name, user_phone, sender_phone, shop_name,
-          plan_id, plan_name, duration_days, bonus_days, amount,
-          payment_method, payment_mode, trx_id, status, gateway_metadata, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
-        [
-          paymentId,
-          params.userId,
-          params.userName || 'গ্রাহক',
-          params.userPhone || '',
-          params.userPhone || '',
-          params.shopName || '',
-          plan.id,
-          plan.nameBn || plan.name,
-          plan.durationDays,
-          bonusDays,
-          plan.price,
-          'paymently',
-          'automated_gateway',
-          'PL_INIT_' + now,
-          'initiated',
-          JSON.stringify({
-            checkoutInitiatedAt: now,
-            planId: plan.id,
-            planPrice: plan.price,
-          }),
-          now,
-        ]
-      );
-    } else {
-      if (!inMemoryStore.payments) inMemoryStore.payments = [];
-      inMemoryStore.payments.push({
-        id: paymentId,
-        userId: params.userId,
-        userName: params.userName || 'গ্রাহক',
-        userPhone: params.userPhone || '',
-        senderPhone: params.userPhone || '',
-        shopName: params.shopName || '',
-        planId: plan.id,
-        planName: plan.nameBn || plan.name,
-        durationDays: plan.durationDays,
-        bonusDays,
-        amount: plan.price,
-        paymentMethod: 'paymently',
-        paymentMode: 'automated_gateway',
-        trxId: 'PL_INIT_' + now,
-        status: 'initiated',
-        gatewayMetadata: {
-          checkoutInitiatedAt: now,
-          planId: plan.id,
-          planPrice: plan.price,
-        },
-        createdAt: now,
-      } as any);
-    }
-
-    // Check Sandbox Simulation Mode
-    if (config.isSandbox || !config.apiKey) {
-      console.log('🧪 [Gateway] Sandbox subscription checkout initiated:', paymentId);
-      const simulatedPaymentUrl = `${params.appBaseUrl}/api/subscription/paymently/sandbox-checkout?payment_id=${paymentId}&amount=${plan.price}&plan_name=${encodeURIComponent(plan.nameBn || plan.name)}`;
-      return {
-        success: true,
-        paymentUrl: simulatedPaymentUrl,
-        paymentId,
-        isSandbox: true,
-      };
-    }
-
-    // Call Gateway Checkout API
-    const callbackUrl = `${params.appBaseUrl}/api/subscription/paymently/callback?payment_id=${paymentId}`;
-    const cancelUrl = `${params.appBaseUrl}/api/subscription/paymently/callback?status=cancelled&payment_id=${paymentId}`;
-
-    const requestBody = {
-      full_name: params.userName || params.shopName || 'TWING Hisabi User',
-      email: params.userEmail || `${(params.userPhone || '01700000000').replace(/\D/g, '')}@twing.com`,
-      amount: plan.price.toString(),
-      metadata: {
-        type: 'subscription',
-        user_id: params.userId,
-        plan_id: plan.id,
-        plan_name: plan.nameBn || plan.name,
-        duration_days: plan.durationDays,
-        bonus_days: bonusDays,
-        payment_id: paymentId,
-      },
-      redirect_url: callbackUrl,
-      cancel_url: cancelUrl,
-      return_type: 'GET',
-    };
-
-    const primaryUrl = `${config.baseUrl}/checkout`;
-    const secondaryUrl = `${config.baseUrl}/checkout-v2`;
-    let responseData: any = null;
-    let responseStatus = 0;
-
-    try {
-      const cleanKey = (config.apiKey || '').trim();
-      const authHeaders: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${cleanKey}`,
-        'X-PAYMENT-API-KEY': cleanKey,
-        'X-API-KEY': cleanKey,
-      };
-
-      let apiRes = await fetch(primaryUrl, {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify(requestBody),
-      });
-
-      responseStatus = apiRes.status;
-      if (responseStatus === 404) {
-        apiRes = await fetch(secondaryUrl, {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify(requestBody),
-        });
-        responseStatus = apiRes.status;
-      }
-
-      responseData = await apiRes.json().catch(() => null);
-
-      if (responseStatus === 401 || (responseData?.message && responseData.message.toLowerCase().includes('api key'))) {
-        const simulatedPaymentUrl = `${params.appBaseUrl}/api/subscription/paymently/sandbox-checkout?payment_id=${paymentId}&amount=${plan.price}&plan_name=${encodeURIComponent(plan.nameBn || plan.name)}&notice=invalid_api_key`;
-        return {
-          success: true,
-          paymentUrl: simulatedPaymentUrl,
-          paymentId,
-          isSandbox: true,
-          isFallback: true,
-          warning: 'পেমেন্ট গেটওয়ে API Key অকার্যকর থাকায় সুরক্ষিত টেস্ট স্যান্ডবক্স মোডে ওপেন হয়েছে।',
-        };
-      }
-
-      if (!apiRes.ok || !responseData) {
-        const errMsg = responseData?.message || responseData?.error || `HTTP ${responseStatus}`;
-        throw new Error(`পেমেন্ট গেটওয়ে সাড়া দেয়নি (${errMsg})। অনুগ্রহ করে API Key ও Base URL সঠিক আছে কিনা যাচাই করুন।`);
-      }
-    } catch (fetchErr: any) {
-      throw new Error(fetchErr.message || 'পেমেন্ট সার্ভারে যোগাযোগ করতে সমস্যা হয়েছে');
-    }
-
-    const checkoutUrl = responseData.payment_url || responseData.checkout_url || responseData.url;
-    if (!checkoutUrl) {
-      throw new Error('পেমেন্ট গেটওয়ে থেকে পেমেন্ট লিংক পাওয়া যায়নি।');
-    }
-
-    return {
-      success: true,
-      paymentUrl: checkoutUrl,
-      paymentId,
-      isSandbox: false,
-    };
+    throw new Error('অ্যাপে কোনো সাবস্ক্রিপশন ফি নেই। শুধুমাত্র SMS প্যাকেজ কেনার জন্য পেমেন্ট করা যাবে।');
   }
 
   /**
@@ -737,19 +422,13 @@ export class PaymentlyService {
 
     // 2. Handle Sandbox Simulation Verification
     if (cleanInvoiceId.startsWith('SIM_INV_') || config.isSandbox) {
-      console.log('🧪 [Gateway Sandbox] Verifying simulated invoice:', cleanInvoiceId);
-      const isSms = options?.expectedPaymentId?.startsWith('pay_sms_') || options?.expectedPaymentId?.startsWith('sms_');
-      let simAmount = isSms ? 50 : 99;
+      console.log('🧪 [Gateway Sandbox] Verifying simulated SMS invoice:', cleanInvoiceId);
+      let simAmount = 50;
       if (pool && options?.expectedPaymentId) {
         try {
-          if (isSms) {
-            const s = await pool.query('SELECT amount, sms_count, user_id FROM sms_purchases WHERE id = $1', [options.expectedPaymentId]);
-            if (s.rows.length > 0) simAmount = parseFloat(s.rows[0].amount) || simAmount;
-          } else {
-            const p = await pool.query('SELECT amount FROM payments WHERE id = $1', [options.expectedPaymentId]);
-            if (p.rows.length > 0) simAmount = parseFloat(p.rows[0].amount) || simAmount;
-          }
-        } catch (e) {}
+          const s = await pool.query('SELECT amount, sms_count, user_id FROM sms_purchases WHERE id = $1', [options.expectedPaymentId]);
+          if (s.rows.length > 0) simAmount = parseFloat(s.rows[0].amount) || simAmount;
+        } catch {}
       }
 
       return await this.finalizeApprovedPayment({
@@ -764,8 +443,8 @@ export class PaymentlyService {
           simulated: true,
           invoiceId: cleanInvoiceId,
           metadata: {
-            type: isSms ? 'sms' : 'subscription',
-            purchase_type: isSms ? 'sms' : 'subscription',
+            type: 'sms',
+            purchase_type: 'sms',
           },
         },
       });
@@ -901,100 +580,12 @@ export class PaymentlyService {
     const pool = getDbPool();
     const now = Date.now();
 
-    const isMarketplacePurchase =
-      params.rawGatewayData?.metadata?.type === 'marketplace' ||
-      params.rawGatewayData?.metadata?.purchase_type === 'marketplace' ||
-      (params.expectedPaymentId && (params.expectedPaymentId.startsWith('pay_mkt_') || params.expectedPaymentId.startsWith('mkt_ord_')));
-
     const isSmsPurchase =
-      !isMarketplacePurchase &&
-      (params.rawGatewayData?.metadata?.type === 'sms' ||
+      params.rawGatewayData?.metadata?.type === 'sms' ||
       params.rawGatewayData?.metadata?.purchase_type === 'sms' ||
-      (params.expectedPaymentId && (params.expectedPaymentId.startsWith('pay_sms_') || params.expectedPaymentId.startsWith('sms_'))));
+      (params.expectedPaymentId && (params.expectedPaymentId.startsWith('pay_sms_') || params.expectedPaymentId.startsWith('sms_')));
 
     let targetUserId = params.expectedUserId || params.rawGatewayData?.metadata?.user_id;
-
-    // ==========================================
-    // MARKETPLACE ORDER FINALIZATION
-    // ==========================================
-    if (isMarketplacePurchase) {
-      const orderId =
-        params.rawGatewayData?.metadata?.order_id ||
-        params.rawGatewayData?.metadata?.master_order_id ||
-        params.expectedPaymentId;
-
-      console.log(`🛍️ [PaymentGateway] Finalizing Marketplace order payment:`, orderId || params.invoiceId);
-
-      if (pool && orderId) {
-        try {
-          await pool.query(
-            `UPDATE marketplace_master_orders SET
-              payment_status = 'paid',
-              payment_trx_id = $1,
-              overall_status = 'confirmed',
-              admin_approval_status = 'approved',
-              is_admin_approved = true,
-              updated_at = $2
-            WHERE id = $3 OR id = $4 OR order_number = $3`,
-            [params.trxId, now, orderId, `mkt_ord_${orderId}`]
-          );
-
-          await pool.query(
-            `UPDATE online_orders SET
-              payment_status = 'paid',
-              order_status = 'confirmed',
-              trx_id = $1,
-              payment_amount = total_amount,
-              admin_approval_status = 'approved',
-              is_admin_approved = true,
-              is_hidden_from_vendor = false,
-              updated_at = $2
-            WHERE master_order_id = $3 OR master_order_id = $4`,
-            [params.trxId, now, orderId, `mkt_ord_${orderId}`]
-          );
-        } catch (mktDbErr) {
-          console.warn('⚠️ [PaymentGateway] Error updating marketplace order in DB:', mktDbErr);
-        }
-      } else if (orderId) {
-        if (inMemoryStore.marketplace_master_orders) {
-          const mo = inMemoryStore.marketplace_master_orders.find(
-            (o: any) => o.id === orderId || o.id === `mkt_ord_${orderId}` || o.orderNumber === orderId
-          );
-          if (mo) {
-            mo.paymentStatus = 'paid';
-            mo.paymentTrxId = params.trxId;
-            mo.overallStatus = 'confirmed';
-            mo.adminApprovalStatus = 'approved';
-            mo.isAdminApproved = true;
-            mo.updatedAt = now;
-          }
-        }
-        if (inMemoryStore.online_orders) {
-          inMemoryStore.online_orders.forEach((o: any) => {
-            if (o.masterOrderId === orderId || o.masterOrderId === `mkt_ord_${orderId}`) {
-              o.paymentStatus = 'paid';
-              o.orderStatus = 'confirmed';
-              o.trxId = params.trxId;
-              o.paymentAmount = o.totalAmount;
-              o.adminApprovalStatus = 'approved';
-              o.isAdminApproved = true;
-              o.isHiddenFromVendor = false;
-              o.updatedAt = now;
-            }
-          });
-        }
-      }
-
-      return {
-        success: true,
-        status: 'approved',
-        message: '🎉 আপনার সেন্ট্রাল মার্কেটপ্লেস অর্ডার পেমেন্ট সফল ও কনফার্ম হয়েছে!',
-        invoiceId: params.invoiceId,
-        trxId: params.trxId,
-        amount: params.amount,
-        paymentMethod: params.paymentMethod,
-      };
-    }
 
     // ==========================================
     // SMS PURCHASE FINALIZATION
@@ -1099,160 +690,10 @@ export class PaymentlyService {
       };
     }
 
-    // ==========================================
-    // SUBSCRIPTION PURCHASE FINALIZATION
-    // ==========================================
-    let targetPayment: any = null;
-
-    if (pool) {
-      // Find existing payment row
-      if (params.expectedPaymentId) {
-        const res = await pool.query('SELECT * FROM payments WHERE id = $1', [params.expectedPaymentId]);
-        if (res.rows.length > 0) targetPayment = res.rows[0];
-      }
-
-      if (!targetPayment && targetUserId) {
-        const res = await pool.query(
-          "SELECT * FROM payments WHERE user_id = $1 AND status IN ('initiated', 'pending') ORDER BY created_at DESC LIMIT 1",
-          [targetUserId]
-        );
-        if (res.rows.length > 0) targetPayment = res.rows[0];
-      }
-
-      if (targetPayment) {
-        targetUserId = targetPayment.user_id;
-
-        await pool.query(
-          `UPDATE payments SET
-            status = 'approved',
-            trx_id = $1,
-            paymently_invoice_id = $2,
-            sender_number = COALESCE($3, sender_number),
-            payment_method = $4,
-            approved_at = $5,
-            amount = COALESCE($6, amount),
-            gateway_metadata = $7,
-            admin_notes = $8
-          WHERE id = $9`,
-          [
-            params.trxId,
-            params.invoiceId,
-            params.senderNumber || 'Paymently Online',
-            params.paymentMethod,
-            now,
-            params.amount > 0 ? params.amount : targetPayment.amount,
-            JSON.stringify(params.rawGatewayData),
-            `Paymently অনলাইন পেমেন্ট সফলভাবে যাচাইকৃত (Invoice: ${params.invoiceId}, Trx: ${params.trxId})`,
-            targetPayment.id,
-          ]
-        );
-      } else if (targetUserId) {
-        // Payment record didn't exist, create approved one directly
-        const newPaymentId = 'pay_pl_' + now + '_' + Math.random().toString(36).substring(2, 6);
-        const uRes = await pool.query('SELECT name, shop_name, phone FROM users WHERE id = $1', [targetUserId]);
-        const uData = uRes.rows[0] || {};
-
-        await pool.query(
-          `INSERT INTO payments (
-            id, user_id, user_name, user_phone, sender_number, shop_name,
-            plan_id, plan_name, duration_days, bonus_days, amount,
-            payment_method, payment_mode, trx_id, paymently_invoice_id,
-            status, approved_at, gateway_metadata, admin_notes, created_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
-          [
-            newPaymentId,
-            targetUserId,
-            uData.name || 'গ্রাহক',
-            uData.phone || '',
-            params.senderNumber || 'Paymently',
-            uData.shop_name || '',
-            params.planId || 'pro_monthly',
-            params.planName || 'মাসিক প্রো প্যাকেজ',
-            params.durationDays || 30,
-            params.bonusDays || 0,
-            params.amount || 99,
-            params.paymentMethod,
-            'automated_gateway',
-            params.trxId,
-            params.invoiceId,
-            'approved',
-            now,
-            JSON.stringify(params.rawGatewayData),
-            `Paymently স্বয়ংক্রিয় অনলাইন পেমেন্ট (Invoice: ${params.invoiceId})`,
-            now,
-          ]
-        );
-      }
-    } else {
-      // In-Memory store handling
-      let p = inMemoryStore.payments.find((x) => x.id === params.expectedPaymentId);
-      if (!p && targetUserId) {
-        p = inMemoryStore.payments.find((x) => x.userId === targetUserId && (x.status === 'initiated' || x.status === 'pending'));
-      }
-
-      if (p) {
-        p.status = 'approved';
-        p.trxId = params.trxId;
-        (p as any).paymentlyInvoiceId = params.invoiceId;
-        p.approvedAt = now;
-        p.paymentMethod = params.paymentMethod as any;
-        p.adminNotes = `Paymently ভেরিফাইড (Invoice: ${params.invoiceId})`;
-        targetUserId = p.userId;
-        targetPayment = p;
-      }
-    }
-
-    // If we have a user ID, recalculate and activate their subscription!
-    if (targetUserId) {
-      console.log(`[Paymently] Synchronizing subscription for user: ${targetUserId}`);
-      const synced = await SubscriptionEngine.recalculateAndSyncUserSubscription(targetUserId);
-
-      // Targeted Notification to User
-      const planDisplayName = targetPayment?.plan_name || targetPayment?.planName || params.planName || 'প্রো সাবস্ক্রিপশন';
-      const formattedDate = new Date(synced.subscriptionExpiresAt).toLocaleDateString('bn-BD');
-
-      await SubscriptionEngine.createUserNotification({
-        userId: targetUserId,
-        title: '🎉 আপনার সাবস্ক্রিপশন সফলভাবে সক্রিয় হয়েছে!',
-        message: `Paymently-এর মাধ্যমে আপনার ৳${params.amount} পেমেন্ট (TrxID: ${params.trxId}) সফলভাবে গৃহীত হয়েছে। আপনার ${planDisplayName} সক্রিয় হয়েছে (মেয়াদ: ${formattedDate} পর্যন্ত)।`,
-        type: 'payment_receipt',
-        priority: 'urgent',
-      });
-
-      // Targeted Notification to Admin
-      if (pool) {
-        await pool.query(
-          `INSERT INTO notifications (id, title, message, type, target, priority, is_read, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            'notif_adm_' + now,
-            '💳 নতুন সফল Paymently পেমেন্ট!',
-            `গ্রাহক ৳${params.amount} পেমেন্ট করেছেন (মেথড: ${params.paymentMethod}, Trx: ${params.trxId}, Invoice: ${params.invoiceId})। সাবস্ক্রিপশন স্বয়ংক্রিয়ভাবে সক্রিয় করা হয়েছে।`,
-            'admin_payment',
-            'all',
-            'high',
-            false,
-            now,
-          ]
-        );
-      }
-
-      return {
-        success: true,
-        status: 'approved',
-        message: 'পেমেন্ট সফলভাবে যাচাই হয়েছে এবং আপনার সাবস্ক্রিপশন চালু হয়েছে!',
-        invoiceId: params.invoiceId,
-        trxId: params.trxId,
-        amount: params.amount,
-        paymentMethod: params.paymentMethod,
-        planName: planDisplayName,
-      };
-    }
-
     return {
       success: true,
       status: 'approved',
-      message: 'পেমেন্ট সফল হয়েছে।',
+      message: 'পেমেন্ট সফলভাবে যাচাই হয়েছে।',
       invoiceId: params.invoiceId,
       trxId: params.trxId,
       amount: params.amount,

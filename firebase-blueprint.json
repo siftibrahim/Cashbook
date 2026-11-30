@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Shop owner, staff, or super admin account in TwingHisabi",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "shopName": { "type": "string" },
+        "businessType": { "type": "string" },
+        "address": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "staff", "super_admin"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "pending"] },
+        "smsBalance": { "type": "number" },
+        "subscriptionPlan": { "type": "string" },
+        "subscriptionStatus": { "type": "string" },
+        "subscriptionExpiresAt": { "type": "number" },
+        "registeredAt": { "type": "number" },
+        "lastActiveAt": { "type": "number" },
+        "notes": { "type": "string" }
+      },
+      "required": ["id", "name", "role", "status"]
+    },
+    "StoreProfile": {
+      "title": "StoreProfile",
+      "description": "Shop profile, MFS numbers, Tagada template, and printer settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "owner": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "currency": { "type": "string" },
+        "taxRate": { "type": "number" },
+        "invoiceFooter": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "enableSmsAlerts": { "type": "boolean" },
+        "bkashNumber": { "type": "string" },
+        "nagadNumber": { "type": "string" },
+        "rocketNumber": { "type": "string" },
+        "tagadaTemplate": { "type": "string" },
+        "printPaperSize": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "name"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Shop customer with due balance and credit limit",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "balance": { "type": "number" },
+        "creditLimit": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "name", "balance"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Credit/Due/Collection/Sale ledger entry linked to a customer and store owner",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "type": { "type": "string" },
+        "amount": { "type": "number" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "description": { "type": "string" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "customerId", "type", "amount"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Daily cashbook expense or cash inflow entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "title", "amount"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Inventory product item with buy/sell price and stock quantity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "barcode": { "type": "string" },
+        "category": { "type": "string" },
+        "buyPrice": { "type": "number" },
+        "sellPrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "unit": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "name", "sellPrice"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment request or receipt record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhone": { "type": "string" },
+        "shopName": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "trxId": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "amount", "status"]
+    },
+    "SmsLog": {
+      "title": "SmsLog",
+      "description": "Outbound SMS delivery record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "message": { "type": "string" },
+        "smsType": { "type": "string" },
+        "status": { "type": "string" },
+        "costSms": { "type": "number" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "customerPhone", "message", "status"]
+    },
+    "SmsPurchase": {
+      "title": "SmsPurchase",
+      "description": "User SMS bundle purchase order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhone": { "type": "string" },
+        "shopName": { "type": "string" },
+        "smsCount": { "type": "number" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "trxId": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "smsCount", "amount", "status"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Targeted or broadcast notification from admin/system",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string" },
+        "target": { "type": "string" },
+        "targetUserId": { "type": "string" },
+        "priority": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "title", "message", "target", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global announcement banner",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "title", "message", "isActive"]
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "Admin panel staff account with granular RBAC permissions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "role": { "type": "string" },
+        "status": { "type": "string" },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "name", "email", "role", "status"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Live support thread message between shopkeeper and admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "sender": { "type": "string", "enum": ["user", "admin"] },
+        "text": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "sender", "text", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Application configuration documents (AdSense, SMS packages, Gateway, Banners, App update)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "data": { "type": "object" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["id"]
+    },
+    "AdminActivityLog": {
+      "title": "AdminActivityLog",
+      "description": "Audit log of admin mutations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetEntity": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "adminEmail", "action", "timestamp"]
+    },
+    "PasswordResetOtp": {
+      "title": "PasswordResetOtp",
+      "description": "Short-lived OTP verification record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "otp": { "type": "string" },
+        "expiresAt": { "type": "number" },
+        "used": { "type": "boolean" }
+      },
+      "required": ["id", "otp", "expiresAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Uploaded store logo or profile photo stored safely in Firestore",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "dataBase64": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "mimeType", "dataBase64"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "User accounts" },
+    "/store_profiles/{userId}": { "schema": { "$ref": "#/entities/StoreProfile" }, "description": "Store profiles" },
+    "/customers/{customerId}": { "schema": { "$ref": "#/entities/Customer" }, "description": "Shop customers" },
+    "/transactions/{txId}": { "schema": { "$ref": "#/entities/Transaction" }, "description": "Due/payment transactions" },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Daily expenses" },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Inventory products" },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Payments" },
+    "/sms_logs/{logId}": { "schema": { "$ref": "#/entities/SmsLog" }, "description": "SMS send history" },
+    "/sms_purchases/{purchaseId}": { "schema": { "$ref": "#/entities/SmsPurchase" }, "description": "SMS package orders" },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User & system notifications" },
+    "/user_notification_reads/{readId}": { "schema": { "type": "object" }, "description": "Per-user notification read states" },
+    "/user_notification_dismissed/{dismissId}": { "schema": { "type": "object" }, "description": "Per-user dismissed notifications" },
+    "/announcements/{annId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Global announcements" },
+    "/staff/{staffId}": { "schema": { "$ref": "#/entities/Staff" }, "description": "Admin staff accounts" },
+    "/support_messages/{msgId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Support chat messages" },
+    "/system_config/{configId}": { "schema": { "$ref": "#/entities/SystemConfig" }, "description": "System configuration documents" },
+    "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit logs" },
+    "/password_reset_otps/{otpId}": { "schema": { "$ref": "#/entities/PasswordResetOtp" }, "description": "OTP verification codes" },
+    "/media_storage/{mediaId}": { "schema": { "$ref": "#/entities/MediaItem" }, "description": "Uploaded shop/profile media" }
+  }
+}

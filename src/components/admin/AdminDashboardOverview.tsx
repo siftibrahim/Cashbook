@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   AppUser,
-  PaymentRecord,
   AdminNotification,
   Announcement,
   AdminActivityLog,
@@ -15,31 +14,23 @@ import {
   UserX,
   Store,
   Clock,
-  Zap,
   AlertTriangle,
   Wallet,
-  CreditCard,
+  MessageSquare,
   Headphones,
   Bell,
   Megaphone,
-  DownloadCloud,
   ChevronRight,
-  ArrowUpRight,
-  CheckCircle2,
-  XCircle,
   UserCog,
   Shield,
   Plus,
-  ArrowRight,
-  Sparkles,
-  ShieldAlert,
   Database,
 } from 'lucide-react';
 import { formatMoney } from '../../utils/storage';
 
 interface AdminDashboardOverviewProps {
   users: AppUser[];
-  payments: PaymentRecord[];
+  smsPurchases?: any[];
   notifications: AdminNotification[];
   announcements: Announcement[];
   logs: AdminActivityLog[];
@@ -47,42 +38,27 @@ interface AdminDashboardOverviewProps {
   supportThreads?: SupportThread[];
   isSuperAdmin?: boolean;
   onNavigateTab: (tab: AdminTab) => void;
-  onApprovePayment: (paymentId: string) => void;
-  onRejectPayment: (paymentId: string) => void;
 }
 
 export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
   users,
-  payments,
-  notifications,
-  announcements,
+  smsPurchases = [],
   logs,
   staffList = [],
   supportThreads = [],
   isSuperAdmin = true,
   onNavigateTab,
-  onApprovePayment,
-  onRejectPayment,
 }) => {
   const totalUsers = users.length;
   const activeUsers = users.filter((u) => u.status === 'active').length;
-  const expiredUsers = users.filter((u) => u.status === 'expired').length;
   const suspendedUsers = users.filter((u) => u.status === 'suspended').length;
   const totalShops = users.filter((u) => u.shopName).length;
 
-  const now = Date.now();
-  const activeSubscriptions = users.filter(
-    (u) => u.subscriptionExpiresAt > now && u.status === 'active'
-  ).length;
-  const expiredSubscriptions = users.filter(
-    (u) => u.subscriptionExpiresAt <= now || u.status === 'expired'
-  ).length;
+  const pendingSmsPurchases = smsPurchases.filter((p) => p.status === 'pending');
+  const approvedSmsPurchases = smsPurchases.filter((p) => p.status === 'approved');
+  const totalSmsSoldCount = approvedSmsPurchases.reduce((acc, p) => acc + (Number(p.smsCount) || 0), 0);
+  const totalSmsRevenue = approvedSmsPurchases.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
 
-  const approvedPayments = payments.filter((p) => p.status === 'approved');
-  const pendingPayments = payments.filter((p) => p.status === 'pending');
-  const totalRevenue = approvedPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
-
-  const activeStaffCount = staffList.filter((s) => s.status === 'active').length;
   const unreadSupportCount = supportThreads.reduce(
     (acc, t) => acc + (t.unreadAdminCount || 0),
     0
@@ -90,8 +66,8 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
 
   return (
     <div className="space-y-6 text-slate-100 font-sans pb-12">
-      {/* ⚠️ Urgent Pending Payment Alert Banner */}
-      {pendingPayments.length > 0 && (
+      {/* ⚠️ Urgent Pending SMS Purchase Alert Banner */}
+      {pendingSmsPurchases.length > 0 && (
         <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-950/70 via-amber-900/40 to-slate-900 border border-amber-500/40 rounded-3xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xl backdrop-blur-md animate-in fade-in">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center font-bold shrink-0 shadow-lg shadow-amber-500/10">
@@ -100,29 +76,29 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-sm font-black text-amber-200">
-                  {pendingPayments.length} টি নতুন সাবস্ক্রিপশন পেমেন্ট অনুমোদনের অপেক্ষায়!
+                  {pendingSmsPurchases.length} টি নতুন SMS প্যাকেজ পেমেন্ট অনুমোদনের অপেক্ষায়!
                 </h4>
                 <span className="px-2 py-0.5 bg-amber-500/30 text-amber-300 text-[10px] font-black rounded-full border border-amber-500/30">
                   জরুরী
                 </span>
               </div>
               <p className="text-xs text-amber-300/80 mt-0.5">
-                বিকাশ/নগদ স্টেটমেন্ট মিলিয়ে সরাসরি অনুমোদন অথবা বাতিল করুন।
+                বিকাশ/নগদ/ব্যাংক স্টেটমেন্ট মিলিয়ে SMS ব্যালেন্স অনুমোদন অথবা বাতিল করুন।
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab('payments')}
+            onClick={() => onNavigateTab('sms_purchases')}
             className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:scale-95 text-slate-950 text-xs font-black rounded-xl transition flex items-center gap-1.5 shadow-md shadow-amber-500/20 cursor-pointer shrink-0"
           >
-            <span>পেমেন্ট পেইজে যান</span>
+            <span>SMS রিকোয়েস্ট পেইজে যান</span>
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* 📊 8 Modern Sleek Metric KPI Cards (Matching screenshot precisely) */}
+      {/* 📊 8 Modern Sleek Metric KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: মোট User */}
         <div
@@ -155,24 +131,24 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
               {activeUsers}
             </span>
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-400">সক্রিয় সাবস্ক্রিপশনসহ ইউজার</p>
+          <p className="text-[11px] sm:text-xs text-slate-400">বিনামূল্যে সক্রিয় ইউজার</p>
         </div>
 
-        {/* Card 3: Expired User */}
+        {/* Card 3: SMS পেমেন্ট পেন্ডিং */}
         <div
-          onClick={() => onNavigateTab('expired')}
+          onClick={() => onNavigateTab('sms_purchases')}
           className="bg-[#101A2D] hover:bg-[#15233D] p-4 sm:p-5 rounded-3xl border border-slate-800/90 shadow-lg hover:border-amber-500/40 transition-all cursor-pointer group flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs sm:text-sm font-bold text-amber-400">Expired User</span>
-            <Clock className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 group-hover:scale-110 transition-transform" />
+            <span className="text-xs sm:text-sm font-bold text-amber-400">SMS পেমেন্ট পেন্ডিং</span>
+            <MessageSquare className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 group-hover:scale-110 transition-transform" />
           </div>
           <div className="my-3">
             <span className="text-2xl sm:text-4xl font-black text-amber-400 tracking-tight">
-              {expiredUsers}
+              {pendingSmsPurchases.length}
             </span>
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-400">মেয়াদোত্তীর্ণ ইউজার</p>
+          <p className="text-[11px] sm:text-xs text-slate-400">অনুমোদনের অপেক্ষায়</p>
         </div>
 
         {/* Card 4: Suspended User */}
@@ -209,55 +185,55 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
           <p className="text-[11px] sm:text-xs text-slate-400">রেজিস্টার্ড মোট দোকান</p>
         </div>
 
-        {/* Card 6: Active Subscription */}
+        {/* Card 6: মোট SMS বিক্রি */}
         <div
-          onClick={() => onNavigateTab('subscriptions')}
+          onClick={() => onNavigateTab('sms_purchases')}
           className="bg-[#101A2D] hover:bg-[#15233D] p-4 sm:p-5 rounded-3xl border border-slate-800/90 shadow-lg hover:border-teal-500/40 transition-all cursor-pointer group flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs sm:text-sm font-bold text-teal-400">Active Subscription</span>
-            <Zap className="w-5 h-5 sm:w-6 sm:h-6 text-teal-400 group-hover:scale-110 transition-transform" />
+            <span className="text-xs sm:text-sm font-bold text-teal-400">মোট SMS বিক্রি</span>
+            <MessageSquare className="w-5 h-5 sm:w-6 sm:h-6 text-teal-400 group-hover:scale-110 transition-transform" />
           </div>
           <div className="my-3">
             <span className="text-2xl sm:text-4xl font-black text-teal-400 tracking-tight">
-              {activeSubscriptions}
+              {totalSmsSoldCount}
             </span>
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-400">চলতি সক্রিয় প্যাকেজ</p>
+          <p className="text-[11px] sm:text-xs text-slate-400">অনুমোদিত SMS সংখ্যা</p>
         </div>
 
-        {/* Card 7: Expired Subscription */}
+        {/* Card 7: সাপোর্ট আনরিড */}
         <div
-          onClick={() => onNavigateTab('expired')}
-          className="bg-[#101A2D] hover:bg-[#15233D] p-4 sm:p-5 rounded-3xl border border-slate-800/90 shadow-lg hover:border-amber-500/40 transition-all cursor-pointer group flex flex-col justify-between"
+          onClick={() => onNavigateTab('support')}
+          className="bg-[#101A2D] hover:bg-[#15233D] p-4 sm:p-5 rounded-3xl border border-slate-800/90 shadow-lg hover:border-purple-500/40 transition-all cursor-pointer group flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs sm:text-sm font-bold text-amber-400">Expired Subscription</span>
-            <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 group-hover:scale-110 transition-transform" />
+            <span className="text-xs sm:text-sm font-bold text-purple-400">সাপোর্ট আনরিড</span>
+            <Headphones className="w-5 h-5 sm:w-6 sm:h-6 text-purple-400 group-hover:scale-110 transition-transform" />
           </div>
           <div className="my-3">
-            <span className="text-2xl sm:text-4xl font-black text-amber-400 tracking-tight">
-              {expiredSubscriptions}
+            <span className="text-2xl sm:text-4xl font-black text-purple-400 tracking-tight">
+              {unreadSupportCount}
             </span>
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-400">নবায়ন প্রয়োজন</p>
+          <p className="text-[11px] sm:text-xs text-slate-400">গ্রাহক সহায়তা বার্তা</p>
         </div>
 
-        {/* Card 8: মোট Revenue */}
+        {/* Card 8: মোট SMS রাজস্ব */}
         <div
-          onClick={() => onNavigateTab('payments')}
+          onClick={() => onNavigateTab('sms_purchases')}
           className="bg-[#101A2D] hover:bg-[#15233D] p-4 sm:p-5 rounded-3xl border border-slate-800/90 shadow-lg hover:border-emerald-500/40 transition-all cursor-pointer group flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs sm:text-sm font-bold text-emerald-400">মোট Revenue</span>
+            <span className="text-xs sm:text-sm font-bold text-emerald-400">মোট SMS রাজস্ব</span>
             <Wallet className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400 group-hover:scale-110 transition-transform" />
           </div>
           <div className="my-3">
             <span className="text-2xl sm:text-4xl font-black text-emerald-400 tracking-tight">
-              ৳ {formatMoney(totalRevenue)}
+              ৳ {formatMoney(totalSmsRevenue)}
             </span>
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-400">অনুমোদিত পেমেন্ট</p>
+          <p className="text-[11px] sm:text-xs text-slate-400">অনুমোদিত SMS পেমেন্ট</p>
         </div>
       </div>
 
@@ -381,12 +357,12 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
 
           <button
             type="button"
-            onClick={() => onNavigateTab('payments')}
+            onClick={() => onNavigateTab('sms_purchases')}
             className="p-4 bg-slate-900/90 hover:bg-[#15233D] border border-slate-800 hover:border-amber-500/40 rounded-2xl text-left transition group cursor-pointer"
           >
-            <CreditCard className="w-5 h-5 text-amber-400 mb-2 group-hover:scale-110 transition-transform" />
-            <span className="block text-xs font-bold text-white">পেমেন্ট রিকোয়েস্ট</span>
-            <span className="text-[11px] text-amber-400 font-semibold">{pendingPayments.length} টি পেন্ডিং</span>
+            <MessageSquare className="w-5 h-5 text-amber-400 mb-2 group-hover:scale-110 transition-transform" />
+            <span className="block text-xs font-bold text-white">SMS পেমেন্ট রিকোয়েস্ট</span>
+            <span className="text-[11px] text-amber-400 font-semibold">{pendingSmsPurchases.length} টি পেন্ডিং</span>
           </button>
 
           <button
@@ -436,45 +412,46 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
 
       {/* Two Columns: Recent Payments & Activity Audit Stream */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* 💳 Recent / Pending Payments Box */}
+        {/* 💬 Recent SMS Purchase Requests Box */}
         <div className="bg-[#101A2D] p-5 rounded-3xl border border-slate-800/90 shadow-lg flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-amber-500/20 border border-amber-500/30 text-amber-400 flex items-center justify-center font-bold">
-                  <CreditCard className="w-4 h-4" />
+                  <MessageSquare className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-white">সাম্প্রতিক পেমেন্ট রিকোয়েস্ট</h3>
-                  <p className="text-[11px] text-slate-400">বিকাশ/নগদ/রকেট ট্রানজেকশন</p>
+                  <h3 className="text-sm font-black text-white">সাম্প্রতিক SMS পেমেন্ট রিকোয়েস্ট</h3>
+                  <p className="text-[11px] text-slate-400">বিকাশ/নগদ/রকেট/ব্যাংক ও Paymently</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTab('payments')}
+                onClick={() => onNavigateTab('sms_purchases')}
                 className="text-xs font-bold text-indigo-400 hover:text-indigo-300 transition cursor-pointer flex items-center gap-1"
               >
-                <span>সব দেখুন ({payments.length})</span>
+                <span>সব দেখুন ({smsPurchases.length})</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {payments.length === 0 ? (
-              <div className="text-center py-10 text-xs text-slate-500">কোনো পেমেন্ট রেকর্ড পাওয়া যায়নি</div>
+            {smsPurchases.length === 0 ? (
+              <div className="text-center py-10 text-xs text-slate-500">কোনো SMS পেমেন্ট রেকর্ড পাওয়া যায়নি</div>
             ) : (
               <div className="space-y-2.5">
-                {payments.slice(0, 4).map((pay) => (
+                {smsPurchases.slice(0, 4).map((pay) => (
                   <div
                     key={pay.id}
-                    className={`p-3 rounded-2xl border transition flex items-center justify-between gap-3 text-xs ${
+                    onClick={() => onNavigateTab('sms_purchases')}
+                    className={`p-3 rounded-2xl border transition flex items-center justify-between gap-3 text-xs cursor-pointer ${
                       pay.status === 'pending'
-                        ? 'bg-amber-950/30 border-amber-500/40'
-                        : 'bg-slate-900/60 border-slate-800'
+                        ? 'bg-amber-950/30 border-amber-500/40 hover:border-amber-400'
+                        : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-black text-white truncate">{pay.shopName}</span>
+                        <span className="font-black text-white truncate">{pay.shopName || pay.userName || 'দোকানদার'}</span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             pay.status === 'approved'
@@ -492,47 +469,29 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap items-center gap-2">
-                        <span>
-                          মেথড: <b className="text-slate-200 uppercase">{pay.paymentMethod}</b>
-                        </span>
+                        <span className="text-teal-300 font-bold">{pay.packageName || `${pay.smsCount || 0} টি SMS`}</span>
                         <span>•</span>
                         <span>
-                          TrxID: <b className="font-mono text-indigo-300">{pay.trxId}</b>
+                          মেথড: <b className="text-slate-200 uppercase">{pay.paymentMethod || 'N/A'}</b>
                         </span>
-                        <span>•</span>
-                        <span>{pay.senderPhone}</span>
+                        {pay.trxId && (
+                          <>
+                            <span>•</span>
+                            <span>
+                              TrxID: <b className="font-mono text-indigo-300">{pay.trxId}</b>
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
                       <div className="font-black text-white text-sm sm:text-base">
-                        ৳{formatMoney(pay.amount)}
+                        ৳{formatMoney(pay.amount || 0)}
                       </div>
-                      {pay.status === 'pending' ? (
-                        <div className="flex items-center gap-1 mt-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onApprovePayment(pay.id)}
-                            title="অনুমোদন করুন"
-                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[11px] font-bold rounded-lg transition flex items-center gap-1 cursor-pointer shadow-xs"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>অনুমোদন</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRejectPayment(pay.id)}
-                            title="বাতিল করুন"
-                            className="p-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 rounded-lg transition cursor-pointer border border-rose-500/30"
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[10px] text-slate-500 block mt-1">
-                          {new Date(pay.createdAt).toLocaleDateString('bn-BD')}
-                        </span>
-                      )}
+                      <span className="text-[10px] text-slate-500 block mt-1">
+                        {new Date(pay.createdAt || Date.now()).toLocaleDateString('bn-BD')}
+                      </span>
                     </div>
                   </div>
                 ))}

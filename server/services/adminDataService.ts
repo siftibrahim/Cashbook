@@ -32,9 +32,9 @@ export function normalizeUser(raw: any): any {
     address: raw.address || '',
     role: raw.role || 'user',
     status: raw.status || 'active',
-    subscriptionPlan: raw.subscriptionPlan || raw.subscription_plan || 'ফ্রি ট্রায়াল (১৪ দিন)',
-    subscriptionStatus: raw.subscriptionStatus || raw.subscription_status || 'trial',
-    subscriptionExpiresAt: Number(raw.subscriptionExpiresAt || raw.subscription_expires_at) || (Date.now() + 14 * 86400000),
+    subscriptionPlan: raw.subscriptionPlan || raw.subscription_plan || 'ফ্রি আনলিমিটেড',
+    subscriptionStatus: raw.subscriptionStatus || raw.subscription_status || 'active',
+    subscriptionExpiresAt: Number(raw.subscriptionExpiresAt || raw.subscription_expires_at) || (Date.now() + 36500 * 86400000),
     registeredAt: Number(raw.registeredAt || raw.registered_at) || Date.now(),
     lastActiveAt: Number(raw.lastActiveAt || raw.last_active_at) || Date.now(),
   };

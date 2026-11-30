@@ -63,91 +63,7 @@ export function isSuperAdminUser(user?: { role?: string; email?: string; phone?:
   return false;
 }
 
-export const DEFAULT_PLANS: SubscriptionPlan[] = [
-  {
-    id: 'trial',
-    name: 'Free Trial',
-    nameBn: 'ফ্রি ট্রায়াল (১৪ দিন)',
-    price: 0,
-    durationDays: 14,
-    features: [
-      'সীমাহীন বাকি ও জমা হিসাব',
-      'ডিজিটাল ক্যাশমেমো ও ভাউচার',
-      'এসএমএস ও হোয়াটসঅ্যাপ তাগাদা',
-      'অফলাইন ও ক্লাউড ব্যাকআপ',
-      '১৪ দিনের জন্য সম্পূর্ণ ফ্রি',
-    ],
-    isPopular: false,
-    isEnabled: true,
-  },
-  {
-    id: 'plan_1m',
-    name: '1 Month Starter',
-    nameBn: '১ মাসের স্টার্টার প্যাক',
-    price: 50,
-    durationDays: 30,
-    features: [
-      'সকল প্রিমিয়াম ফিচার আনলক',
-      'সীমাহীন কাস্টমার ও ট্রানজেকশন',
-      'থার্মাল পিওএস প্রিন্ট ও কিউআর মেমো',
-      'স্বয়ংক্রিয় ক্লাউড ব্যাকআপ ও সিঙ্ক',
-      '২৪/৭ কাস্টমার হেল্পডেস্ক',
-    ],
-    isPopular: false,
-    isEnabled: true,
-  },
-  {
-    id: 'plan_2m',
-    name: '2 Months Value',
-    nameBn: '২ মাসের জনপ্রিয় প্যাক',
-    price: 100,
-    durationDays: 60,
-    badge: 'জনপ্রিয়',
-    features: [
-      'সকল প্রিমিয়াম সুবিধা অন্তর্ভুক্ত',
-      'আনলিমিটেড পিওএস ক্যাশমেমো',
-      'রিয়েলটাইম মাল্টি-ডিভাইস সিঙ্ক',
-      'অগ্রাধিকার কাস্টমার সাপোর্ট',
-      'সম্পূর্ণ ডাটা সিকিউরিটি',
-    ],
-    isPopular: true,
-    isEnabled: true,
-  },
-  {
-    id: 'plan_4m',
-    name: '4 Months Saver',
-    nameBn: '৪ মাসের সেভিংস প্যাক',
-    price: 200,
-    durationDays: 120,
-    badge: 'সাশ্রয়ী',
-    features: [
-      'টানা ৪ মাস নিশ্চিন্ত ব্যবহার',
-      'আনলিমিটেড ইনভেন্টরি ও প্রোডাক্ট যোগ',
-      'পিডিএফ খতিয়ান ও হিসাব ডাউনলোড',
-      'ভিআইপি কাস্টমার সাপোর্ট',
-    ],
-    isPopular: false,
-    isEnabled: true,
-  },
-  {
-    id: 'plan_1y',
-    name: '1 Year Mega Saver',
-    nameBn: '১ বছরের মেগা প্যাক',
-    price: 500,
-    originalPrice: 600,
-    durationDays: 365,
-    badge: 'সেরা অফার',
-    features: [
-      'বছরে সবচেয়ে বড় মূল্যছাড়',
-      'পূর্ণ ৩৬৫ দিন প্রিমিয়াম এক্সেস',
-      'ফ্রি বিজনেস গ্রোথ অ্যানালিটিক্স',
-      'লাইফটাইম ক্লাউড ব্যাকআপ হিস্ট্রি',
-      'ডেডিকেটেড ভিআইপি ফোন সাপোর্ট',
-    ],
-    isPopular: false,
-    isEnabled: true,
-  },
-];
+export const DEFAULT_PLANS: SubscriptionPlan[] = [];
 
 const STORAGE_KEYS = {
   USERS: 'admin_users_cache_v2',
@@ -188,19 +104,7 @@ export const INITIAL_DASHBOARD_BANNER_SETTINGS: DashboardBannerSettings = {
 
 export const INITIAL_PAYMENT_SETTINGS: SystemPaymentSettings = {
   id: 'system_payment_settings',
-  // Dynamic Free Trial Settings
-  trialConfig: {
-    isTrialEnabled: true,
-    trialDays: 14,
-    trialPlanName: 'ফ্রি ট্রায়াল (১৪ দিন)',
-  },
-  // Dynamic Bonus Days Settings
-  bonusConfig: {
-    isBonusEnabled: true,
-    bonusDays: 7,
-    bonusTitle: 'স্পেশাল বোনাস অফার (+৭ দিন ফ্রি)',
-    bonusDescription: 'যেকোনো পেইড সাবস্ক্রিপশন প্যাকেজ রিনিউ বা কিনলেই সাথে আরও অতিরিক্ত ৭ দিন সম্পূর্ণ ফ্রি মেয়াদ যুক্ত হবে।',
-  },
+  isSubscriptionSystemEnabled: false,
   bkash: {
     isEnabled: true,
     personal: {
@@ -300,7 +204,6 @@ export const INITIAL_PAYMENT_SETTINGS: SystemPaymentSettings = {
     isConfigured: true,
     isSandbox: false,
   },
-  customPlans: DEFAULT_PLANS,
   updatedAt: Date.now(),
   updatedBy: 'admin@twing.com',
 };
@@ -700,7 +603,7 @@ export async function approvePayment(paymentId: string, adminNotes?: string, act
   notifyPaymentSubscribers(updated);
 
   try {
-    await adminApi.approvePayment(paymentId, adminNotes, activateOnlineStore);
+    await adminApi.approvePayment(paymentId, adminNotes);
   } catch (err) {
     console.error('Failed to approve payment on backend:', err);
   }

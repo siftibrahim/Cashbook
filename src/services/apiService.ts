@@ -3,7 +3,7 @@
  * Replaces Firebase with Node.js Express + Neon PostgreSQL Backend
  */
 
-import { Customer, Transaction, StoreProfile, DailyExpense, TagadaTemplate, OnlineOrder, OnlineStoreConfig, Product } from '../types';
+import { Customer, Transaction, StoreProfile, DailyExpense, TagadaTemplate } from '../types';
 import {
   AppUser,
   PaymentRecord,
@@ -15,7 +15,6 @@ import {
   SupportMessage,
   SupportThread,
   StaffMember,
-  AdminSession,
 } from '../types/adminTypes';
 import {
   DEFAULT_STORE,
@@ -27,15 +26,12 @@ import {
   saveDailyExpenses,
   loadStoreProfile,
   saveStoreProfile,
-  loadOnlineOrders,
-  saveOnlineOrders,
 } from '../utils/storage';
 import {
   saveOfflineCredential,
   verifyOfflinePinLogin,
 } from './offlineAuthService';
 import { safeStorage } from '../utils/safeStorage';
-import { StoreChatMessage, StoreChatThread } from '../utils/storeChatStorage';
 
 const getEnvApiUrl = (): string => {
   try {
@@ -290,9 +286,9 @@ export const authApi = {
           address: params.address || 'বাংলাদেশ',
           role: 'user',
           status: 'active',
-          subscriptionPlan: 'ফ্রি ট্রায়াল (১৪ দিন)',
-          subscriptionStatus: 'trial',
-          subscriptionExpiresAt: Date.now() + 14 * 86400000,
+          subscriptionPlan: 'ফ্রি আনলিমিটেড',
+          subscriptionStatus: 'active',
+          subscriptionExpiresAt: Date.now() + 36500 * 86400000,
           registeredAt: Date.now(),
           lastActiveAt: Date.now(),
           password: params.password || params.pin,
@@ -904,397 +900,6 @@ export const storeApi = {
       saveDailyExpenses(expenses);
     }
   },
-
-  async getOrders(): Promise<OnlineOrder[]> {
-    try {
-      const res = await apiRequest<{ orders: OnlineOrder[] }>('/store/orders');
-      if (res && Array.isArray(res.orders)) {
-        saveOnlineOrders(res.orders);
-        return res.orders;
-      }
-    } catch (err) {
-      console.warn('API getOrders fallback to local storage:', err);
-    }
-    return loadOnlineOrders();
-  },
-
-  async placeOrder(order: OnlineOrder, vendorId?: string, storeSlug?: string): Promise<OnlineOrder> {
-    try {
-      const res = await apiRequest<{ message: string; order: OnlineOrder }>('/store/orders', {
-        method: 'POST',
-        body: JSON.stringify({ ...order, vendorId, storeSlug }),
-      });
-      if (res && res.order) {
-        return res.order;
-      }
-    } catch (err) {
-      console.warn('API placeOrder fallback to local storage:', err);
-    }
-    return order;
-  },
-
-  async updatePaymentStatus(
-    orderId: string,
-    action: 'accept' | 'partial' | 'cod_collect' | 'reject' | 'refund' | 'reset' | 'update_info',
-    rejectReason?: string,
-    extraData?: {
-      paidAmount?: number;
-      dueAmount?: number;
-      discountAmount?: number;
-      paymentMethod?: string;
-      paymentStatus?: string;
-      trxId?: string;
-      senderPhone?: string;
-      notes?: string;
-    }
-  ): Promise<OnlineOrder | null> {
-    try {
-      const res = await apiRequest<{ message: string; order: OnlineOrder }>(`/store/orders/${encodeURIComponent(orderId)}/payment`, {
-        method: 'PUT',
-        body: JSON.stringify({ action, rejectReason, ...(extraData || {}) }),
-      });
-      return res?.order || null;
-    } catch (err) {
-      console.error('API updatePaymentStatus error:', err);
-      throw err;
-    }
-  },
-
-  async updateOrderStatus(
-    orderId: string,
-    orderStatus: OnlineOrder['orderStatus'],
-    courierInfo?: {
-      courierName?: string;
-      courierTrackingCode?: string;
-      deliveryManName?: string;
-      deliveryManPhone?: string;
-      estimatedDeliveryDate?: string;
-      deliveryNote?: string;
-      vendorNote?: string;
-      markCodPaid?: boolean;
-    }
-  ): Promise<OnlineOrder | null> {
-    try {
-      const res = await apiRequest<{ order: OnlineOrder; message?: string }>(`/store/orders/${encodeURIComponent(orderId)}/status`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          orderStatus,
-          courierName: courierInfo?.courierName,
-          courierTrackingCode: courierInfo?.courierTrackingCode,
-          deliveryManName: courierInfo?.deliveryManName,
-          deliveryManPhone: courierInfo?.deliveryManPhone,
-          estimatedDeliveryDate: courierInfo?.estimatedDeliveryDate,
-          deliveryNote: courierInfo?.deliveryNote,
-          vendorNote: courierInfo?.vendorNote,
-          markCodPaid: courierInfo?.markCodPaid,
-        }),
-      });
-      return res?.order || null;
-    } catch (err) {
-      console.error('API updateOrderStatus error:', err);
-      throw err;
-    }
-  },
-
-  async updateOnlineOrderStatus(
-    orderId: string,
-    orderStatus: OnlineOrder['orderStatus']
-  ): Promise<OnlineOrder | null> {
-    return this.updateOrderStatus(orderId, orderStatus);
-  },
-
-  async fullUpdateOrder(orderId: string, payload: Partial<OnlineOrder> & { sendSmsToCustomer?: boolean }): Promise<{ success: boolean; message: string; order: OnlineOrder }> {
-    return apiRequest<{ success: boolean; message: string; order: OnlineOrder }>(
-      `/store/orders/${encodeURIComponent(orderId)}/full-update`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      }
-    );
-  },
-
-  async syncOrderStockAndLedger(
-    orderId: string,
-    options?: { syncStock?: boolean; syncLedger?: boolean }
-  ): Promise<{ success: boolean; message: string; order: OnlineOrder }> {
-    return apiRequest<{ success: boolean; message: string; order: OnlineOrder }>(
-      `/store/orders/${encodeURIComponent(orderId)}/sync-stock-ledger`,
-      {
-        method: 'POST',
-        body: JSON.stringify(options || { syncStock: true, syncLedger: true }),
-      }
-    );
-  },
-
-  async submitOrderTrackPayment(
-    orderNumber: string,
-    payload: { paymentMethod: string; trxId: string; senderPhone?: string; paidAmount?: number }
-  ): Promise<{ success: boolean; message: string; order: OnlineOrder }> {
-    return apiRequest<{ success: boolean; message: string; order: OnlineOrder }>(
-      `/store/orders/track/${encodeURIComponent(orderNumber)}/submit-payment`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
-  },
-
-  async trackOrder(orderNumber: string): Promise<OnlineOrder | null> {
-    try {
-      const res = await apiRequest<{ order: OnlineOrder }>(`/store/orders/track/${encodeURIComponent(orderNumber)}`);
-      return res?.order || null;
-    } catch {
-      return null;
-    }
-  },
-
-  async cancelOrder(orderNumber: string, reason?: string): Promise<{ success: boolean; message: string; order?: OnlineOrder }> {
-    return apiRequest<{ success: boolean; message: string; order?: OnlineOrder }>(
-      `/store/orders/track/${encodeURIComponent(orderNumber)}/cancel`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      }
-    );
-  },
-
-  async deleteOrder(orderId: string): Promise<boolean> {
-    try {
-      await apiRequest(`/store/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE' });
-      return true;
-    } catch (err) {
-      console.error('API deleteOrder error:', err);
-      return false;
-    }
-  },
-
-  async getOnlineConfig(): Promise<OnlineStoreConfig | null> {
-    try {
-      const res = await apiRequest<{ config: OnlineStoreConfig }>('/store/online-config');
-      return res?.config || null;
-    } catch (err) {
-      console.warn('Failed to fetch online-config:', err);
-      return null;
-    }
-  },
-
-  async requestOnlineStoreActivation(note?: string): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await apiRequest<{ message: string; onlineStoreStatus: string }>('/store/request-activation', {
-        method: 'POST',
-        body: JSON.stringify({ note }),
-      });
-      return { success: true, message: res.message };
-    } catch (err: any) {
-      console.error('Failed to request online store activation:', err);
-      return { success: false, message: err.message || 'অনলাইন স্টোর চালুর আবেদন ব্যর্থ হয়েছে' };
-    }
-  },
-
-  async cancelOnlineStoreActivation(): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await apiRequest<{ message: string; onlineStoreStatus: string }>('/store/cancel-request', {
-        method: 'POST',
-      });
-      return { success: true, message: res.message };
-    } catch (err: any) {
-      console.error('Failed to cancel online store request:', err);
-      return { success: false, message: err.message || 'আবেদন প্রত্যাহার ব্যর্থ হয়েছে' };
-    }
-  },
-
-  async saveOnlineConfig(config: OnlineStoreConfig): Promise<OnlineStoreConfig> {
-    try {
-      const res = await apiRequest<{ message: string; config: OnlineStoreConfig }>('/store/online-config', {
-        method: 'PUT',
-        body: JSON.stringify(config),
-      });
-      return res?.config || config;
-    } catch (err) {
-      console.error('Failed to save online-config:', err);
-      throw err;
-    }
-  },
-
-  async verifyCustomDomain(domain: string): Promise<{ success: boolean; message: string; domain: string }> {
-    return apiRequest<{ success: boolean; message: string; domain: string }>('/store/verify-domain', {
-      method: 'POST',
-      body: JSON.stringify({ domain }),
-    });
-  },
-
-  async disconnectCustomDomain(): Promise<void> {
-    await apiRequest('/store/custom-domain', { method: 'DELETE' });
-  },
-
-  async getChatThreads(): Promise<StoreChatThread[]> {
-    try {
-      const res = await apiRequest<{ threads: StoreChatThread[] }>('/store/chat/threads');
-      return res?.threads || [];
-    } catch (err) {
-      console.warn('Failed to fetch store chat threads:', err);
-      return [];
-    }
-  },
-
-  async sendChatReply(threadId: string, text: string, storeName?: string): Promise<{ success: boolean; message?: StoreChatMessage }> {
-    return apiRequest<{ success: boolean; message?: StoreChatMessage }>('/store/chat/reply', {
-      method: 'POST',
-      body: JSON.stringify({ threadId, text, storeName }),
-    });
-  },
-
-  async markChatRead(threadId: string): Promise<boolean> {
-    try {
-      await apiRequest('/store/chat/mark-read', {
-        method: 'POST',
-        body: JSON.stringify({ threadId }),
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  },
-
-  async deleteChatThread(threadId: string): Promise<boolean> {
-    try {
-      await apiRequest(`/store/chat/threads/${encodeURIComponent(threadId)}`, {
-        method: 'DELETE',
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  },
-};
-
-// ---------------- PUBLIC CUSTOMER STOREFRONT API ----------------
-export const publicStoreApi = {
-  async resolveStore(identifier?: string): Promise<{ found: boolean; store: OnlineStoreConfig; vendorId: string } | null> {
-    try {
-      const params = new URLSearchParams();
-      if (identifier) params.set('slug', identifier);
-      const queryString = params.toString() ? `?${params.toString()}` : '';
-      const res = await apiRequest<{ found: boolean; store: OnlineStoreConfig; vendorId: string }>(
-        `/public/store/resolve${queryString}`
-      );
-      return res;
-    } catch (err) {
-      console.warn('Public resolveStore error:', err);
-      return null;
-    }
-  },
-
-  async getProducts(identifier: string): Promise<Product[]> {
-    try {
-      const res = await apiRequest<{ products: Product[] }>(
-        `/public/store/${encodeURIComponent(identifier)}/products`
-      );
-      return res?.products || [];
-    } catch (err) {
-      console.warn('Public getProducts error:', err);
-      return [];
-    }
-  },
-
-  async getProduct(identifier: string, productId: string): Promise<Product | null> {
-    try {
-      const res = await apiRequest<{ product: Product }>(
-        `/public/store/${encodeURIComponent(identifier)}/products/${encodeURIComponent(productId)}`
-      );
-      return res?.product || null;
-    } catch (err) {
-      console.warn('Public getProduct error:', err);
-      return null;
-    }
-  },
-
-  async placeOrder(identifier: string, orderData: any): Promise<{ success: boolean; message: string; order: OnlineOrder }> {
-    return apiRequest<{ success: boolean; message: string; order: OnlineOrder }>(
-      `/public/store/${encodeURIComponent(identifier)}/orders`,
-      {
-        method: 'POST',
-        body: JSON.stringify(orderData),
-      }
-    );
-  },
-
-  async trackOrder(identifier: string, orderNumber: string): Promise<OnlineOrder | null> {
-    try {
-      const res = await apiRequest<{ order: OnlineOrder; orders?: OnlineOrder[] }>(
-        `/public/store/${encodeURIComponent(identifier)}/orders/track/${encodeURIComponent(orderNumber)}`
-      );
-      return res?.order || (res?.orders?.[0]) || null;
-    } catch {
-      return null;
-    }
-  },
-
-  async cancelOrder(identifier: string, orderId: string, reason?: string): Promise<{ success: boolean; message: string }> {
-    try {
-      return await apiRequest<{ success: boolean; message: string }>(
-        `/public/store/${encodeURIComponent(identifier)}/orders/${encodeURIComponent(orderId)}/cancel`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ reason }),
-        }
-      );
-    } catch {
-      return await apiRequest<{ success: boolean; message: string }>(
-        `/public/store/orders/${encodeURIComponent(orderId)}/cancel`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ reason }),
-        }
-      );
-    }
-  },
-
-  async batchTrackOrders(identifier: string, orderNumbers?: string[], phone?: string): Promise<OnlineOrder[]> {
-    try {
-      const res = await apiRequest<{ orders: OnlineOrder[] }>(
-        `/public/store/${encodeURIComponent(identifier)}/orders/batch-track`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ orderNumbers, phone }),
-        }
-      );
-      return res?.orders || [];
-    } catch (err) {
-      console.warn('batchTrackOrders error:', err);
-      return [];
-    }
-  },
-
-  async sendChatMessage(
-    identifier: string,
-    threadId: string,
-    customerName: string,
-    customerPhone: string,
-    text: string
-  ): Promise<{ success: boolean; message: StoreChatMessage }> {
-    return apiRequest<{ success: boolean; message: StoreChatMessage }>(
-      `/public/store/${encodeURIComponent(identifier)}/chat/messages`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ threadId, customerName, customerPhone, text }),
-      }
-    );
-  },
-
-  async getChatMessages(
-    identifier: string,
-    threadId: string,
-    customerPhone?: string
-  ): Promise<{ messages: StoreChatMessage[] }> {
-    const params = new URLSearchParams();
-    if (threadId) params.set('threadId', threadId);
-    if (customerPhone) params.set('customerPhone', customerPhone);
-    const queryString = params.toString() ? `?${params.toString()}` : '';
-    return apiRequest<{ messages: StoreChatMessage[] }>(
-      `/public/store/${encodeURIComponent(identifier)}/chat/messages${queryString}`
-    );
-  },
 };
 
 // ---------------- PRODUCTS & INVENTORY API ----------------
@@ -1345,32 +950,7 @@ export const subscriptionApi = {
       const res = await apiRequest<{ plans: any[] }>('/subscription/plans');
       return res.plans || [];
     } catch {
-      return [
-        {
-          id: 'trial_14',
-          name: 'ফ্রি ট্রায়াল (১৪ দিন)',
-          durationDays: 14,
-          price: 0,
-          isPopular: false,
-          features: ['সীমাহীন কাস্টমার খাতা', 'ডিজিটাল ক্যাশ মেমো ও রশিদ', 'দৈনিক আয়-ব্যয় ট্র্যাকিং'],
-        },
-        {
-          id: 'pro_monthly',
-          name: 'মাসিক প্রো মেম্বারশিপ',
-          durationDays: 30,
-          price: 99,
-          isPopular: true,
-          features: ['আনলিমিটেড কাস্টমার ও বাকি হিসাব', 'ক্লাউড ব্যাকআপ ও মাল্টি-ডিভাইস সিঙ্ক', 'এসএমএস তাগাদা ও ডিজিটাল ক্যাশ মেমো', '২৪/৭ প্রিমিয়াম কাস্টমার সাপোর্ট'],
-        },
-        {
-          id: 'pro_yearly',
-          name: 'বাৎসরিক ভিআইপি প্যাক',
-          durationDays: 365,
-          price: 999,
-          isPopular: false,
-          features: ['আজীবন নির্ভরযোগ্য ক্লাউড ব্যাকআপ', 'আনলিমিটেড ফ্রি এসএমএস অ্যালার্ট', 'ভিআইপি সাপোর্ট ও ফাস্ট ট্র্যাকিং', 'অটোমেটিক দৈনিক ব্যাকআপ এক্সপোর্ট'],
-        },
-      ];
+      return [];
     }
   },
 
@@ -1381,13 +961,13 @@ export const subscriptionApi = {
     } catch {
       return {
         id: 'system_payment_settings',
+        isSubscriptionSystemEnabled: false,
         bkash: { isEnabled: true, personal: { number: '01306908115', accountType: 'personal', instructions: 'বিকাশ সেন্ড মানি করুন' } },
         nagad: { isEnabled: true, personal: { number: '01306908115', accountType: 'personal', instructions: 'নগদ সেন্ড মানি করুন' } },
         rocket: { isEnabled: true, personal: { number: '01306908115-8', accountType: 'personal', instructions: 'রকেট সেন্ড মানি করুন' } },
         upay: { isEnabled: true, personal: { number: '01306908115', accountType: 'personal', instructions: 'উপায় সেন্ড মানি করুন' } },
         bankTransfer: { isEnabled: true, accounts: [] },
         gateways: [],
-        customPlans: [],
         updatedAt: Date.now(),
       };
     }
@@ -1405,17 +985,14 @@ export const subscriptionApi = {
     try {
       return await apiRequest('/subscription/my-status');
     } catch {
-      const u = getStoredUser();
-      const expiresAt = u?.subscriptionExpiresAt || u?.subscription_expires_at || Date.now() + 14 * 86400000;
-      const msRemaining = Math.max(0, expiresAt - Date.now());
-      const daysRemaining = Math.ceil(msRemaining / (1000 * 60 * 60 * 24));
+      const expiresAt = Date.now() + 36500 * 86400000;
       return {
         subscriptionExpiresAt: expiresAt,
-        isExpired: msRemaining <= 0,
-        daysRemaining,
-        msRemaining,
+        isExpired: false,
+        daysRemaining: 36500,
+        msRemaining: 36500 * 86400000,
         hasPendingPayment: false,
-        status: msRemaining > 0 ? 'active' : 'expired',
+        status: 'active',
       };
     }
   },
@@ -1717,82 +1294,13 @@ export const adminApi = {
     }
   },
 
-  async approvePayment(paymentId: string, adminNotes?: string, activateOnlineStore?: boolean): Promise<void> {
+  async approvePayment(paymentId: string, adminNotes?: string): Promise<void> {
     try {
       await apiRequest(`/admin/payments/${paymentId}/approve`, {
         method: 'POST',
-        body: JSON.stringify({ adminNotes, activateOnlineStore }),
+        body: JSON.stringify({ adminNotes }),
       });
     } catch {}
-  },
-
-  async toggleOnlineStore(userId: string, isAllowed: boolean, note?: string): Promise<{ success: boolean; message: string; isOnlineStoreAllowed: boolean; onlineStoreStatus: string }> {
-    try {
-      const res = await apiRequest<{ message: string; isOnlineStoreAllowed: boolean; onlineStoreStatus: string }>(`/admin/users/${userId}/toggle-online-store`, {
-        method: 'POST',
-        body: JSON.stringify({ isAllowed, note }),
-      });
-      return { success: true, ...res };
-    } catch (err: any) {
-      console.error('Failed to toggle online store:', err);
-      throw err;
-    }
-  },
-
-  async approveStoreRequest(userId: string): Promise<{ success: boolean; message: string; isOnlineStoreAllowed: boolean; onlineStoreStatus: string }> {
-    try {
-      const res = await apiRequest<{ message: string; isOnlineStoreAllowed: boolean; onlineStoreStatus: string }>(`/admin/users/${userId}/approve-store-request`, {
-        method: 'POST',
-      });
-      return { success: true, ...res };
-    } catch (err: any) {
-      console.error('Failed to approve online store request:', err);
-      throw err;
-    }
-  },
-
-  async rejectStoreRequest(userId: string, reason?: string): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await apiRequest<{ message: string }>(`/admin/users/${userId}/reject-store-request`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
-      return { success: true, message: res.message };
-    } catch (err: any) {
-      console.error('Failed to reject online store request:', err);
-      throw err;
-    }
-  },
-
-  async getOnlineStoreRequests(): Promise<any[]> {
-    try {
-      const res = await apiRequest<{ requests: any[] }>('/admin/online-store-requests');
-      return res.requests || [];
-    } catch {
-      return [];
-    }
-  },
-
-  async getOnlineStores(): Promise<any[]> {
-    try {
-      const res = await apiRequest<{ stores: any[] }>('/admin/online-stores');
-      return res.stores || [];
-    } catch {
-      return [];
-    }
-  },
-
-  async updateOnlineStore(userId: string, data: { storeSlug?: string; customDomain?: string; customDomainVerified?: boolean }): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(`/admin/online-stores/${userId}/update`, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      });
-      return res;
-    } catch (err: any) {
-      console.error('Failed to update online store:', err);
-      throw err;
-    }
   },
 
   async rejectPayment(paymentId: string, rejectedReason?: string): Promise<void> {
@@ -2181,12 +1689,18 @@ export const adminApi = {
       return res.settings;
     } catch {
       return {
-        isAdsEnabled: true,
-        adProvider: 'admob',
+        isAdsEnabled: false,
+        adProvider: 'google_adsense',
+        adsensePublisherId: '',
+        bannerAdSlotId: '',
+        cardAdSlotId: '',
+        footerAdSlotId: '',
+        adFormat: 'auto',
+        enableAutoAds: true,
+        adTestMode: false,
         bannerAdEnabled: true,
         dashboardCardAdEnabled: true,
         footerBannerAdEnabled: true,
-        customAds: [],
       };
     }
   },
@@ -2416,12 +1930,18 @@ export const publicAdApi = {
       return res.settings;
     } catch {
       return {
-        isAdsEnabled: true,
-        adProvider: 'admob',
+        isAdsEnabled: false,
+        adProvider: 'google_adsense',
+        adsensePublisherId: '',
+        bannerAdSlotId: '',
+        cardAdSlotId: '',
+        footerAdSlotId: '',
+        adFormat: 'auto',
+        enableAutoAds: true,
+        adTestMode: false,
         bannerAdEnabled: true,
         dashboardCardAdEnabled: true,
         footerBannerAdEnabled: true,
-        customAds: [],
       };
     }
   },
@@ -2450,6 +1970,7 @@ export const googleDriveApi = {
     driveEmail?: string;
     folderName?: string;
     serviceAccountKeyJson?: string;
+    driveWebhookUrl?: string;
     autoSyncMinutes?: number;
   }): Promise<{
     success: boolean;

@@ -322,42 +322,9 @@ router.post('/register', async (req, res) => {
     const passwordHash = await bcrypt.hash(rawPass, 10);
     const userId = 'usr_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
 
-    // Fetch dynamic trial configuration from database/system_config
-    let isTrialEnabled = true;
-    let trialDays = 14;
-    let initialPlanName = 'ফ্রি ট্রায়াল (১৪ দিন)';
-
-    if (pool) {
-      try {
-        const cfgRes = await pool.query("SELECT data FROM system_config WHERE id = 'system_payment_settings' LIMIT 1");
-        if (cfgRes.rows.length > 0 && cfgRes.rows[0].data) {
-          const cfg = typeof cfgRes.rows[0].data === 'string' ? JSON.parse(cfgRes.rows[0].data) : cfgRes.rows[0].data;
-          if (cfg?.trialConfig) {
-            isTrialEnabled = cfg.trialConfig.isTrialEnabled !== false;
-            trialDays = isTrialEnabled ? (parseInt(cfg.trialConfig.trialDays, 10) || 14) : 0;
-            if (isTrialEnabled) {
-              initialPlanName = cfg.trialConfig.trialPlanName || `ফ্রি ট্রায়াল (${trialDays} দিন)`;
-            } else {
-              initialPlanName = 'ফ্রি একাউন্ট (সাবস্ক্রিপশন প্রয়োজন)';
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('Error reading trial config during register:', e);
-      }
-    } else if (inMemoryStore.system_config['system_payment_settings']?.trialConfig) {
-      const cfg = inMemoryStore.system_config['system_payment_settings'].trialConfig;
-      isTrialEnabled = cfg.isTrialEnabled !== false;
-      trialDays = isTrialEnabled ? (parseInt(cfg.trialDays, 10) || 14) : 0;
-      if (isTrialEnabled) {
-        initialPlanName = cfg.trialPlanName || `ফ্রি ট্রায়াল (${trialDays} দিন)`;
-      } else {
-        initialPlanName = 'ফ্রি একাউন্ট (সাবস্ক্রিপশন প্রয়োজন)';
-      }
-    }
-
-    const subscriptionExpiresAt = isTrialEnabled ? (now + trialDays * 86400000) : (now - 1000);
-    const initialStatus = isTrialEnabled ? 'trial' : 'expired';
+    const initialPlanName = 'ফ্রি আনলিমিটেড';
+    const subscriptionExpiresAt = now + 36500 * 86400000;
+    const initialStatus = 'active';
 
     // Check existing phone or email in memory first
     const existsMem = inMemoryStore.users.find(u => normalizePhone(u.phone) === cleanPhone || (cleanEmail && u.email?.toLowerCase() === cleanEmail));
@@ -471,9 +438,7 @@ router.post('/register', async (req, res) => {
     });
 
     return res.status(201).json({
-      message: isTrialEnabled
-        ? `🎉 আপনার দোকান সফলভাবে খোলা হয়েছে! আপনি ${trialDays} দিনের ফ্রি ট্রায়াল পেয়েছেন।`
-        : '🎉 আপনার দোকান সফলভাবে খোলা হয়েছে! অ্যাপ ব্যবহার শুরু করতে সাবস্ক্রিপশন প্ল্যান নির্বাচন করুন।',
+      message: '🎉 আপনার দোকান সফলভাবে খোলা হয়েছে! কোনো সাবস্ক্রিপশন ছাড়াই সম্পূর্ণ ফ্রি ব্যবহার করুন।',
       token,
       user: {
         id: userId,
@@ -673,28 +638,6 @@ router.post('/login', async (req, res) => {
           (rawIdentifier.length > 2 && uName === rawIdLower)
         );
       });
-    }
-
-    // Bridge with Central Marketplace users if account exists there
-    if (!user && inMemoryStore.marketplace_users) {
-      const mktUser = inMemoryStore.marketplace_users.find((u: any) => {
-        const uPhone = normalizePhone(u.phone || '');
-        const uUsername = (u.username || '').toLowerCase().replace(/^@/, '');
-        return (cleanPhone && uPhone === cleanPhone) || (clean10 && uPhone.endsWith(clean10)) || uUsername === rawIdentifier.toLowerCase().replace(/^@/, '');
-      });
-      if (mktUser) {
-        user = {
-          id: mktUser.id,
-          name: mktUser.name,
-          phone: mktUser.phone || cleanPhone,
-          email: mktUser.email || `${cleanPhone}@twing.com`,
-          shop_name: mktUser.name ? `${mktUser.name}-এর স্টোর` : 'মাই শপ',
-          password_hash: mktUser.password_hash,
-          role: 'user',
-          status: 'active',
-          registered_at: mktUser.createdAt || Date.now(),
-        };
-      }
     }
 
     let isUserMatch = false;
@@ -2141,9 +2084,9 @@ router.post('/reset-password-with-otp', async (req, res) => {
         password: cleanNewPassword,
         role: updatedDbUser.role || 'user',
         status: updatedDbUser.status || 'active',
-        subscriptionPlan: updatedDbUser.subscription_plan || 'ফ্রি ট্রায়াল (১৪ দিন)',
-        subscriptionStatus: updatedDbUser.subscription_status || 'trial',
-        subscriptionExpiresAt: Number(updatedDbUser.subscription_expires_at) || (Date.now() + 14 * 86400000),
+        subscriptionPlan: updatedDbUser.subscription_plan || 'ফ্রি আনলিমিটেড',
+        subscriptionStatus: updatedDbUser.subscription_status || 'active',
+        subscriptionExpiresAt: Number(updatedDbUser.subscription_expires_at) || (Date.now() + 36500 * 86400000),
         registered_at: Number(updatedDbUser.registered_at) || Date.now(),
         last_active_at: Date.now(),
       } as any);

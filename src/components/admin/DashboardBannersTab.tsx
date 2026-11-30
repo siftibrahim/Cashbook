@@ -691,7 +691,6 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
                             >
                               <option value="none">কোনো লিংক বাটন নেই (সাধারণ ব্যানার)</option>
                               <option value="url">🌐 কাস্টম ওয়েব লিংক (ওয়েবসাইট / অফার পেজ)</option>
-                              <option value="subscription">💳 সাবস্ক্রিপশন প্যাকেজ মডাল ওপেন</option>
                               <option value="sms">💬 এসএমএস রিচার্জ অপশন ওপেন</option>
                               <option value="support">🎧 কাস্টমার সাপোর্ট চ্যাট ওপেন</option>
                               <option value="tel">📞 সরাসরি ফোনে যোগাযোগ (Call)</option>
@@ -717,7 +716,7 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
                             </label>
                             <input
                               type={banner.actionType === 'tel' ? 'tel' : 'url'}
-                              disabled={banner.actionType === 'none' || banner.actionType === 'subscription' || banner.actionType === 'sms' || banner.actionType === 'support'}
+                              disabled={banner.actionType === 'none' || banner.actionType === 'sms' || banner.actionType === 'support'}
                               value={banner.actionUrl || ''}
                               onChange={(e) => handleUpdateBannerItem(banner.id, { actionUrl: e.target.value })}
                               placeholder={

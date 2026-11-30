@@ -23,11 +23,6 @@ export interface AppUser {
   notes?: string;
   deviceInfo?: string;
   appVersion?: string;
-  isOnlineStoreAllowed?: boolean;
-  onlineStoreStatus?: 'active' | 'disabled' | 'requested';
-  onlineStoreRequestedAt?: number;
-  onlineStoreNote?: string;
-  storeSlug?: string;
 }
 
 export interface SubscriptionPlan {
@@ -193,13 +188,11 @@ export interface PaymentRecord {
 
 export type NotificationType =
   | 'general'
-  | 'subscription_warning'
-  | 'subscription_expired'
   | 'update'
   | 'payment_receipt'
   | 'security';
 
-export type NotificationTarget = 'all' | 'active' | 'expired' | 'specific';
+export type NotificationTarget = 'all' | 'active' | 'specific';
 export type PriorityLevel = 'low' | 'normal' | 'high' | 'urgent';
 
 export interface AdminNotification {
@@ -287,13 +280,6 @@ export type StaffPermission =
   | 'users_suspend'
   | 'users_delete'
   | 'shop_manage'
-  | 'online_store_manage'
-  | 'marketplace_manage'
-  | 'subscriptions_view'
-  | 'subscriptions_extend'
-  | 'payments_view'
-  | 'payments_approve_reject'
-  | 'payments_add_manual'
   | 'sms_purchases_manage'
   | 'payment_settings_manage'
   | 'sms_gateway_manage'
@@ -324,34 +310,17 @@ export const ALL_STAFF_PERMISSION_CATEGORIES: StaffPermissionCategory[] = [
   {
     categoryName: 'ইউজার ম্যানেজমেন্ট ও দোকান নিয়ন্ত্রণ',
     permissions: [
-      { key: 'users_view', label: 'ইউজারদের তালিকা ও প্রোফাইল দেখা', description: 'সকল রেজিস্ট্রার্ড ইউজারদের তালিকা, দোকান ও স্টোর প্রোফাইল দেখতে পারবে' },
-      { key: 'users_edit', label: 'ইউজার তথ্য এডিট ও সংশোধন', description: 'ইউজারের ফোন, নাম ও সাবস্ক্রিপশন তথ্য পরিবর্তন করতে পারবে' },
+      { key: 'users_view', label: 'ইউজারদের তালিকা ও প্রোফাইল দেখা', description: 'সকল রেজিস্ট্রার্ড ইউজারদের তালিকা ও দোকান প্রোফাইল দেখতে পারবে' },
+      { key: 'users_edit', label: 'ইউজার তথ্য এডিট ও সংশোধন', description: 'ইউজারের ফোন, নাম ও দোকানের তথ্য পরিবর্তন করতে পারবে' },
       { key: 'users_suspend', label: 'ইউজার সাসপেন্ড বা ব্যান/আনব্যান', description: 'ইউজার অ্যাকাউন্ট সাময়িক ব্লক বা পুনরায় চালু করতে পারবে' },
       { key: 'users_delete', label: 'ইউজার অ্যাকাউন্ট ডিলিট করা', description: 'ইউজার অ্যাকাউন্ট স্থায়ীভাবে সিস্টেম থেকে মুছে ফেলতে পারবে' },
       { key: 'shop_manage', label: 'দোকান ডাটাবেজ ও খাতা ভিউ', description: 'ইউজারের দোকানের ক্যাশবুক, কাস্টমার হিসাব ও ট্রানজেকশন দেখতে পারবে' },
-      { key: 'online_store_manage', label: 'অনলাইন স্টোর ম্যানেজমেন্ট', description: 'অনলাইন স্টোরের আবেদন অনুমোদন, বাতিল ও শপ সেটিংস দেখতে পারবে' },
     ],
   },
   {
-    categoryName: 'সেন্ট্রাল মার্কেটপ্লেস মল',
+    categoryName: 'পেমেন্ট গেটওয়ে ও চ্যানেল সেটিংস',
     permissions: [
-      { key: 'marketplace_manage', label: 'সেন্ট্রাল মল ও মাস্টার অর্ডার', description: 'সেন্ট্রাল মার্কেটপ্লেসের সকল মাস্টার অর্ডার, প্রোডাক্ট ভেরিফিকেশন ও পেআউট নিয়ন্ত্রণ করতে পারবে' },
-    ],
-  },
-  {
-    categoryName: 'সাবস্ক্রিপশন ও বিলিং প্যাকেজ',
-    permissions: [
-      { key: 'subscriptions_view', label: 'সাবস্ক্রিপশন প্যাকেজ ও মেয়াদ মনিটরিং', description: 'সকল সাবস্ক্রিপশন প্যাকেজ, ফি ও মেয়াদোত্তীর্ণদের তালিকা দেখতে পারবে' },
-      { key: 'subscriptions_extend', label: 'মেয়াদ বৃদ্ধি বা বাড়ানো', description: 'ম্যানুয়ালি ইউজারের সাবস্ক্রিপশন মেয়াদ বাড়াতে পারবে' },
-    ],
-  },
-  {
-    categoryName: 'পেমেন্ট ও গেটওয়ে সেটিংস',
-    permissions: [
-      { key: 'payments_view', label: 'পেমেন্ট রিকোয়েস্ট দেখা', description: 'বিকাশ, নগদ, রকেটের সাবস্ক্রিপশন পেমেন্ট ট্রানজেকশন দেখতে পারবে' },
-      { key: 'payments_approve_reject', label: 'পেমেন্ট অনুমোদন ও বাতিল', description: 'টাকা জমা যাচাই করে পেমেন্ট এপ্রুভ বা রিজেক্ট করতে পারবে' },
-      { key: 'payments_add_manual', label: 'ম্যানুয়াল বা ক্যাশ পেমেন্ট এন্ট্রি', description: 'সরাসরি অফলাইন বা ক্যাশ পেমেন্ট রেকর্ড যুক্ত করতে পারবে' },
-      { key: 'payment_settings_manage', label: 'পেমেন্ট চ্যানেল সেটিংস', description: 'বিকাশ, নগদ, রকেট, বাংলা কিউআর ও ব্যাংক একাউন্ট নম্বর কনফিগার করতে পারবে' },
+      { key: 'payment_settings_manage', label: 'পেমেন্ট চ্যানেল সেটিংস', description: 'এসএমএস কেনার জন্য বিকাশ, নগদ, রকেট, বাংলা কিউআর ও পেমেন্টলি কনফিগার করতে পারবে' },
     ],
   },
   {
@@ -363,9 +332,9 @@ export const ALL_STAFF_PERMISSION_CATEGORIES: StaffPermissionCategory[] = [
     ],
   },
   {
-    categoryName: 'বিজ্ঞাপন ও ব্যানার কন্ট্রোল',
+    categoryName: 'গুগল অ্যাড ও ব্যানার কন্ট্রোল',
     permissions: [
-      { key: 'ads_manage', label: 'বিজ্ঞাপন ও অ্যাড সেটিংস', description: 'অ্যাপের ব্যানার বিজ্ঞাপন ও স্পন্সর কনফিগারেশন পরিচালনা করতে পারবে' },
+      { key: 'ads_manage', label: 'গুগল অ্যাডস (AdSense) সেটিংস', description: 'অ্যাপের গুগল অ্যাডস পাবলিশার আইডি, স্লট এবং প্লেসমেন্ট পরিচালনা করতে পারবে' },
       { key: 'dashboard_banners_manage', label: 'ড্যাশবোর্ড প্রোমো ব্যানার', description: 'ইউজার ড্যাশবোর্ডের অফার ও প্রোমোশনাল ব্যানার পরিবর্তন করতে পারবে' },
     ],
   },
@@ -386,7 +355,7 @@ export const ALL_STAFF_PERMISSION_CATEGORIES: StaffPermissionCategory[] = [
   {
     categoryName: 'রিপোর্ট, অ্যানালিটিক্স ও সেটিংস',
     permissions: [
-      { key: 'reports_view', label: 'রিপোর্ট ও ড্যাশবোর্ড অ্যানালিটিক্স', description: 'রাজস্ব, সাবস্ক্রিপশন সেলস ও ব্যবহারকারীর অ্যানালিটিক্স দেখতে পারবে' },
+      { key: 'reports_view', label: 'রিপোর্ট ও ড্যাশবোর্ড অ্যানালিটিক্স', description: 'এসএমএস সেলস ও ব্যবহারকারীর অ্যানালিটিক্স দেখতে পারবে' },
       { key: 'settings_manage', label: 'সিস্টেম ও জেনারেল সেটিংস', description: 'সাধারণ সিস্টেম সেটিংস পরিবর্তন করতে পারবে' },
     ],
   },
@@ -395,7 +364,7 @@ export const ALL_STAFF_PERMISSION_CATEGORIES: StaffPermissionCategory[] = [
     permissions: [
       { key: 'app_update_manage', label: 'ভার্সন আপডেট কন্ট্রোল', description: 'অ্যাপ আপডেট বা ফোর্স আপডেট ভার্সন কনফিগার করতে পারবে' },
       { key: 'activity_logs_view', label: 'অ্যাক্টিভিটি ও অডিট লগ দেখা', description: 'সিস্টেমের সকল স্টাফ ও অ্যাডমিনের কাজের ইতিহাস দেখতে পারবে' },
-      { key: 'database_view', label: 'লাইভ ডাটাবেজ ভিউয়ার', description: 'সিস্টেম ডাটা, ব্যাকআপ ও লাইভ ডাটাবেজ টেবিল পর্যবেক্ষণ করতে পারবে' },
+      { key: 'database_view', label: 'লাইভ ডাটাবেজ ভিউয়ার', description: 'সিস্টেম ডাটা, গুগল ড্রাইভ ব্যাকআপ ও লাইভ ডাটাবেজ টেবিল পর্যবেক্ষণ করতে পারবে' },
       { key: 'staff_manage', label: 'স্টাফ অ্যাকাউন্ট ও পারমিশন কন্ট্রোল', description: 'অন্যান্য স্টাফদের অ্যাকাউন্ট তৈরি, এডিট ও পারমিশন পরিচালনা করতে পারবে' },
     ],
   },
@@ -439,28 +408,23 @@ export interface SmsGatewayConfig {
   hasApiKey?: boolean;
 }
 
-export interface CustomAdItem {
-  id: string;
-  title: string;
-  description: string;
-  badge?: string;
-  imageUrl?: string;
-  targetUrl: string;
-  ctaText: string;
-  isActive?: boolean;
-}
-
 export interface SystemAdSettings {
   id?: 'system_ad_settings';
-  isAdsEnabled: boolean; // Master switch: বিজ্ঞাপন চালু / বন্ধ
-  adProvider: 'admob' | 'custom' | 'google_adsense';
+  isAdsEnabled: boolean; // Master switch: গুগল অ্যাড চালু / বন্ধ
+  adProvider: 'google_adsense' | 'admob';
+  adsensePublisherId?: string; // ca-pub-xxxxxxxxxxxxxxxx
+  bannerAdSlotId?: string; // Header / Top banner AdSense slot ID
+  cardAdSlotId?: string; // Dashboard card AdSense slot ID
+  footerAdSlotId?: string; // Footer banner AdSense slot ID
+  adFormat?: 'auto' | 'horizontal' | 'rectangle';
+  enableAutoAds?: boolean; // Google AdSense Auto Ads script in <head>
+  adTestMode?: boolean; // data-adtest="on"
   admobAppId?: string;
   admobBannerUnitId?: string;
   admobInterstitialUnitId?: string;
-  bannerAdEnabled: boolean; // Switch: বটম ব্যানার বিজ্ঞাপন
-  dashboardCardAdEnabled: boolean; // Switch: ড্যাশবোর্ড স্পন্সরড কার্ড বিজ্ঞাপন
-  footerBannerAdEnabled: boolean; // Switch: ফুটার নন-ইনট্রুসিভ স্লিম ব্যানার
-  customAds: CustomAdItem[];
+  bannerAdEnabled: boolean; // Switch: হেডার ব্যানার বিজ্ঞাপন
+  dashboardCardAdEnabled: boolean; // Switch: ড্যাশবোর্ড কার্ড বিজ্ঞাপন
+  footerBannerAdEnabled: boolean; // Switch: ফুটার স্লিম ব্যানার
   updatedAt: number;
   updatedBy?: string;
 }
@@ -502,7 +466,7 @@ export interface SmsPurchaseRecord {
   approvedAt?: number | null;
 }
 
-export type BannerActionType = 'none' | 'subscription' | 'sms' | 'support' | 'url' | 'tel';
+export type BannerActionType = 'none' | 'sms' | 'support' | 'url' | 'tel';
 
 export interface DashboardBannerItem {
   id: string;
@@ -527,39 +491,6 @@ export interface DashboardBannerSettings {
   updatedAt: number;
 }
 
-export interface AdminOnlineStoreItem {
-  userId: string;
-  userName: string;
-  shopName: string;
-  phone: string;
-  email: string;
-  subscriptionPlan: string;
-  subscriptionExpiresAt: number;
-  isOnlineStoreAllowed: boolean;
-  onlineStoreStatus: 'active' | 'disabled' | 'requested';
-  onlineStoreRequestedAt: number;
-  onlineStoreNote: string;
-  storeSlug: string;
-  customDomain?: string;
-  customDomainVerified?: boolean;
-  isEnabled: boolean;
-  themeColor: string;
-  category: string;
-  bannerTitle: string;
-  acceptCod: boolean;
-  acceptBkash: boolean;
-  acceptNagad: boolean;
-  acceptRocket: boolean;
-  bkashNumber?: string;
-  nagadNumber?: string;
-  rocketNumber?: string;
-  deliveryInsideDhaka: number;
-  deliveryOutsideDhaka: number;
-  logoUrl?: string;
-  publishedProductsCount: number;
-  updatedAt: number;
-}
-
 export type AdminTab =
   | 'dashboard'
   | 'dashboard_banners'
@@ -571,17 +502,12 @@ export type AdminTab =
   | 'super_admin_security'
   | 'staff_management'
   | 'users'
-  | 'online_stores'
-  | 'subscriptions'
-  | 'payments'
-  | 'expired'
   | 'support'
   | 'notifications'
   | 'announcements'
   | 'app_update'
   | 'live_db_viewer'
   | 'data_management'
-  | 'central_marketplace'
   | 'activity_logs';
 
 

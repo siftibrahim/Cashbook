@@ -8,7 +8,6 @@ import {
   requireStaffPermission,
   optionalAuth,
 } from '../authMiddleware';
-import { DEFAULT_PLANS } from '../../src/services/adminService';
 import {
   getSmsGatewaySettings,
   saveSmsGatewaySettings,
@@ -102,10 +101,6 @@ router.get('/users', async (req: AuthenticatedRequest, res: Response) => {
         notes: row.notes || '',
         deviceInfo: row.device_info || '',
         appVersion: row.app_version || '2.5.0',
-        isOnlineStoreAllowed: row.is_online_store_allowed !== false,
-        onlineStoreStatus: row.online_store_status || 'active',
-        onlineStoreRequestedAt: Number(row.online_store_requested_at) || 0,
-        onlineStoreNote: row.online_store_note || '',
       }));
 
       return res.json({ users, isPostgresConnected: true, totalCount: users.length });
@@ -114,56 +109,9 @@ router.get('/users', async (req: AuthenticatedRequest, res: Response) => {
         .filter(u => u.role !== 'super_admin' && u.id !== 'usr_super_admin' && u.email !== 'siftibrahim@gmail.com' && u.email !== 'admin@twing.com')
         .map(u => ({
           ...u,
-          isOnlineStoreAllowed: u.isOnlineStoreAllowed !== false,
-          onlineStoreStatus: u.onlineStoreStatus || 'active',
-          onlineStoreRequestedAt: Number(u.onlineStoreRequestedAt) || 0,
-          onlineStoreNote: u.onlineStoreNote || '',
-        }));
-      // Merge with marketplace social users so Super Admin sees EVERY registered user in the ecosystem
-      const knownPhones = new Set(
-        filteredInMemory
-          .map((u) => (u.phone || '').replace(/\D/g, ''))
-          .filter(Boolean)
-      );
-
-      const mktUsersFormatted = (inMemoryStore.marketplace_users || [])
-        .filter((mu) => {
-          const cleanP = (mu.phone || '').replace(/\D/g, '');
-          if (cleanP && knownPhones.has(cleanP)) return false;
-          if (cleanP === '01306908115' || mu.id === 'user_current' || mu.id === 'usr_super_admin') return false;
-          return true;
-        })
-        .map((mu) => ({
-          id: mu.id,
-          name: mu.name || 'মার্কেটপ্লেস মেম্বার',
-          phone: mu.phone || '',
-          email: mu.email || (mu.phone ? `${mu.phone}@twing.com` : 'user@twing.com'),
-          shopName: mu.name ? `${mu.name} (সোশ্যাল প্রোফাইল)` : 'মার্কেটপ্লেস ইউজার',
-          businessType: 'মার্কেটপ্লেস সোশ্যাল নেটওয়ার্ক',
-          address: mu.location || mu.address || 'বাংলাদেশ',
-          role: 'user' as const,
-          status: 'active' as const,
-          subscriptionPlan: 'মার্কেটপ্লেস ফ্রি সোশ্যাল অ্যাকাউন্ট',
-          subscriptionStatus: 'active' as const,
-          subscriptionExpiresAt: 2105147647299,
-          registeredAt: Number(mu.createdAt) || Date.now(),
-          lastActiveAt: Number(mu.updatedAt) || Date.now(),
-          smsBalance: 0,
-          totalCustomers: 0,
-          totalTransactions: 0,
-          notes: mu.bio || '',
-          deviceInfo: '',
-          appVersion: '2.5.0',
-          isOnlineStoreAllowed: true,
-          onlineStoreStatus: 'active',
-          onlineStoreRequestedAt: 0,
-          onlineStoreNote: '',
-          avatar: mu.avatar || '',
-          isProfileSetupCompleted: mu.isProfileSetupCompleted || false,
         }));
 
-      const combinedUsers = [...filteredInMemory, ...mktUsersFormatted];
-      return res.json({ users: combinedUsers, isPostgresConnected: false, totalCount: combinedUsers.length });
+      return res.json({ users: filteredInMemory, isPostgresConnected: false, totalCount: filteredInMemory.length });
     }
   } catch (err: any) {
     console.error('❌ Error fetching users from DB in /api/admin/users:', err);
@@ -204,7 +152,7 @@ router.get('/db-status', async (req: AuthenticatedRequest, res: Response) => {
     const isQuota = getIsDbQuotaExceeded();
     const pool = getDbPool();
     if (!pool) {
-      const totalCount = inMemoryStore.users.length + (inMemoryStore.marketplace_users?.length || 0);
+      const totalCount = inMemoryStore.users.length;
       return res.json({
         connected: true,
         message: '✅ লোকাল পারসিস্টেন্ট ডাটাবেজ সক্রিয় ও সংযুক্ত। আপনার সকল ডাটা সুরক্ষিতভাবে সেভ হচ্ছে।',
@@ -329,202 +277,18 @@ router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
 
 /**
  * 3. POST /api/admin/users/:id/extend-subscription
- * Extends or reduces user subscription validity
+ * Subscription system disabled — always keeps user active on Free Unlimited plan.
  */
 router.post('/users/:id/extend-subscription', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    const { days, planName, exactDays } = req.body;
-    const pool = getDbPool();
-    const now = Date.now();
-
-    if (pool) {
-      const uRes = await pool.query('SELECT id, name, phone, shop_name, email, subscription_expires_at, subscription_plan, subscription_status FROM users WHERE id = $1', [userId]);
-      if (uRes.rows.length === 0) return res.status(404).json({ error: 'ইউজার খুঁজে পাওয়া যায়নি' });
-
-      const u = uRes.rows[0];
-      const currentExpiry = Number(u.subscription_expires_at) || now;
-      let newExpiry = currentExpiry;
-      let parsedDays = 0;
-
-      if (exactDays !== undefined && exactDays !== null) {
-        parsedDays = parseInt(exactDays, 10);
-        newExpiry = parsedDays <= 0 ? now - 1000 : now + (parsedDays * 86400000);
-      } else {
-        parsedDays = parseInt(days, 10);
-        if (isNaN(parsedDays)) parsedDays = 30;
-        
-        if (parsedDays < 0) {
-          // Decreasing days
-          newExpiry = currentExpiry + (parsedDays * 86400000);
-          if (newExpiry <= now) {
-            newExpiry = now - 1000;
-          }
-        } else {
-          // Increasing days: if already expired, extend from now; else extend from currentExpiry
-          newExpiry = Math.max(now, currentExpiry) + (parsedDays * 86400000);
-        }
-      }
-
-      const isExpired = newExpiry <= now;
-      const newStatus = isExpired ? 'expired' : 'active';
-      const effectivePlanName = planName || u.subscription_plan || (isExpired ? 'মেয়াদ শেষ (রিনিউ প্রয়োজন)' : 'স্পেশাল প্রিমিয়াম প্যাক');
-
-      // 1. Update users table
-      await pool.query(`
-        UPDATE users SET
-          subscription_expires_at = $1,
-          subscription_status = $2,
-          subscription_plan = $3,
-          status = $4,
-          updated_at = NOW()
-        WHERE id = $5
-      `, [newExpiry, newStatus, effectivePlanName, newStatus, userId]);
-
-      // 2. Update store_profiles table
-      await pool.query(`
-        UPDATE store_profiles SET
-          subscription_expires_at = $1,
-          subscription_plan = $2
-        WHERE user_id = $3
-      `, [newExpiry, effectivePlanName, userId]).catch(() => {});
-
-      // 3. If expired or decreased below now, mark pending/active subscriptions & past payments as reset
-      if (isExpired) {
-        await pool.query(
-          "UPDATE payments SET status = 'reset' WHERE user_id = $1 AND status = 'approved'",
-          [userId]
-        ).catch(() => {});
-        await pool.query(
-          "UPDATE subscriptions SET status = 'EXPIRED', end_date = $1 WHERE user_id = $2",
-          [newExpiry, userId]
-        ).catch(() => {});
-      } else if (parsedDays > 0) {
-        // Record approved grant record for audit log
-        const paymentId = 'grant_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
-        const trxId = 'ADMIN_GRANT_' + Date.now().toString().slice(-6);
-        await pool.query(`
-          INSERT INTO payments (
-            id, user_id, user_name, user_phone, sender_phone, shop_name,
-            plan_id, plan_name, duration_days, bonus_days, amount,
-            payment_method, payment_mode, trx_id, status, approved_at, admin_notes, created_at
-          ) VALUES (
-            $1, $2, $3, $4, $5, $6,
-            $7, $8, $9, $10, $11,
-            $12, $13, $14, $15, $16, $17, $18
-          )
-        `, [
-          paymentId,
-          userId,
-          u.name || 'ইউজার',
-          u.phone || '',
-          u.phone || '',
-          u.shop_name || 'আমার দোকান',
-          'plan_admin_grant',
-          effectivePlanName,
-          parsedDays,
-          0,
-          0,
-          'admin_grant',
-          'manual',
-          trxId,
-          'approved',
-          now,
-          `সুপার অ্যাডমিন (${req.user?.email || 'super_admin'}) কর্তৃক মেয়াদ পরিবর্তন (${parsedDays > 0 ? '+' : ''}${parsedDays} দিন)`,
-          now,
-        ]).catch((pErr) => {
-          console.warn('Could not insert grant payment record in DB:', pErr);
-        });
-      }
-
-      // 4. Activity Log
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'log_' + Date.now(),
-        req.user?.email || 'admin',
-        'EXTEND_SUBSCRIPTION',
-        'User',
-        userId,
-        u.name || u.shop_name || userId,
-        `সাবস্ক্রিপশন মেয়াদ পরিবর্তন (${parsedDays > 0 ? '+' : ''}${parsedDays} দিন)। নতুন মেয়াদ: ${new Date(newExpiry).toLocaleDateString('bn-BD')} (${newStatus})`,
-        Date.now(),
-      ]);
-
-      // 5. Trigger SubscriptionEngine to sync
-      try {
-        await SubscriptionEngine.recalculateAndSyncUserSubscription(userId);
-      } catch (syncErr) {
-        console.warn('Subscription sync warning on extend-subscription:', syncErr);
-      }
-
-      return res.json({
-        message: `✅ ইউজারের সাবস্ক্রিপশন মেয়াদ সফলভাবে ${parsedDays >= 0 ? 'বাড়ানো' : 'কমানো'} হয়েছে (${parsedDays > 0 ? '+' : ''}${parsedDays} দিন)`,
-        subscriptionExpiresAt: newExpiry,
-        subscriptionPlan: effectivePlanName,
-        subscriptionStatus: newStatus,
-      });
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        const cur = Number(u.subscriptionExpiresAt || u.subscription_expires_at) || now;
-        let parsedDays = parseInt(days, 10);
-        if (isNaN(parsedDays)) parsedDays = 30;
-
-        let newExpiry = cur;
-        if (exactDays !== undefined) {
-          parsedDays = parseInt(exactDays, 10);
-          newExpiry = parsedDays <= 0 ? now - 1000 : now + (parsedDays * 86400000);
-        } else if (parsedDays < 0) {
-          newExpiry = cur + (parsedDays * 86400000);
-          if (newExpiry <= now) newExpiry = now - 1000;
-        } else {
-          newExpiry = Math.max(now, cur) + (parsedDays * 86400000);
-        }
-
-        const isExpired = newExpiry <= now;
-        const newStatus = isExpired ? 'expired' : 'active';
-        const effectivePlanName = planName || u.subscriptionPlan || (isExpired ? 'মেয়াদ শেষ (রিনিউ প্রয়োজন)' : 'স্পেশাল প্রিমিয়াম প্যাক');
-
-        u.subscriptionExpiresAt = newExpiry;
-        u.subscription_expires_at = newExpiry;
-        u.subscriptionStatus = newStatus;
-        u.subscription_status = newStatus;
-        u.status = newStatus;
-        u.subscriptionPlan = effectivePlanName;
-        u.subscription_plan = effectivePlanName;
-
-        const store = inMemoryStore.stores.find(s => s.userId === userId);
-        if (store) {
-          store.subscriptionExpiresAt = newExpiry;
-          store.subscriptionPlan = effectivePlanName;
-        }
-
-        if (isExpired) {
-          (inMemoryStore.payments || []).forEach(p => {
-            if (p.userId === userId) p.status = 'reset';
-          });
-        }
-
-        await recordAdminAuditLog({
-          adminEmail: req.user?.email || 'admin',
-          action: 'EXTEND_SUBSCRIPTION',
-          targetEntity: 'User',
-          targetId: userId,
-          targetName: u.name || u.shopName || userId,
-          details: `সাবস্ক্রিপশন মেয়াদ পরিবর্তন (${parsedDays > 0 ? '+' : ''}${parsedDays} দিন)। নতুন মেয়াদ: ${new Date(newExpiry).toLocaleDateString('bn-BD')} (${newStatus})`,
-        });
-
-        return res.json({
-          message: `✅ ইউজারের সাবস্ক্রিপশন মেয়াদ সফলভাবে ${parsedDays >= 0 ? 'বাড়ানো' : 'কমানো'} হয়েছে (${parsedDays > 0 ? '+' : ''}${parsedDays} দিন)`,
-          subscriptionExpiresAt: newExpiry,
-          subscriptionPlan: effectivePlanName,
-          subscriptionStatus: newStatus,
-        });
-      }
-      return res.status(404).json({ error: 'ইউজার খুঁজে পাওয়া যায়নি' });
-    }
+    const synced = await SubscriptionEngine.recalculateAndSyncUserSubscription(userId);
+    return res.json({
+      message: 'অ্যাপে কোনো সাবস্ক্রিপশন সীমাবদ্ধতা নেই — সব ব্যবহারকারী স্থায়ীভাবে ফ্রি আনলিমিটেড অ্যাক্সেসে আছেন।',
+      subscriptionExpiresAt: synced.subscriptionExpiresAt,
+      subscriptionPlan: synced.subscriptionPlan,
+      subscriptionStatus: synced.subscriptionStatus,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -981,18 +745,17 @@ router.put('/payment-settings', async (req: AuthenticatedRequest, res: Response)
     inMemoryStore.system_config['system_payment_settings'] = settings;
     saveInMemoryStoreToDisk();
 
-    // Broadcast realtime event so Central Marketplace and other open tabs update immediately
+    // Broadcast realtime event so open tabs update immediately
     realtimeEvents.broadcast('payment_settings_updated', { settings });
     realtimeEvents.broadcastToAdmins('payment_settings_updated', { settings });
-    realtimeEvents.broadcast('marketplace_updated', { type: 'payment_settings_updated', settings });
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
       action: 'UPDATE_PAYMENT_SETTINGS',
       targetEntity: 'PaymentSettings',
       targetId: 'system_payment_settings',
-      targetName: 'পেমেন্ট গেটওয়ে ও প্যাকেজ সেটিংস',
-      details: `সিস্টেম পেমেন্ট গেটওয়ে (বিকাশ/নগদ/রকেট/ব্যাংক/Paymently) ও সাবস্ক্রিপশন প্যাকেজ কনফিগারেশন আপডেট করা হয়েছে`,
+      targetName: 'SMS পেমেন্ট গেটওয়ে সেটিংস',
+      details: `সিস্টেম পেমেন্ট গেটওয়ে (বিকাশ/নগদ/রকেট/ব্যাংক/Paymently) কনফিগারেশন আপডেট করা হয়েছে`,
     });
 
     return res.json({ message: '✅ পেমেন্ট গেটওয়ে ও নম্বর সফলভাবে সংরক্ষিত হয়েছে' });
@@ -1579,37 +1342,35 @@ router.get('/activity-logs', async (req: AuthenticatedRequest, res: Response) =>
       }
     }
 
-    // 3. If no audit logs exist (or only 1 boot log) and logs weren't just cleared,
-    // synthesize real audit entries from actual platform records (payments, users, marketplace orders, sms purchases)
     if (logsMap.size <= 1 && !clearedAt) {
       try {
         if (pool) {
-          // Recent payments
-          const payRes = await pool.query('SELECT * FROM payments ORDER BY created_at DESC LIMIT 20').catch(() => ({ rows: [] }));
-          for (const p of payRes.rows) {
-            const synId = `syn_pay_${p.id}`;
+          // Recent SMS purchases
+          const smsRes = await pool.query('SELECT * FROM sms_purchases ORDER BY created_at DESC LIMIT 20').catch(() => ({ rows: [] }));
+          for (const s of smsRes.rows) {
+            const synId = `syn_sms_${s.id}`;
             if (!logsMap.has(synId)) {
-              const isApp = p.status === 'approved';
-              const isRej = p.status === 'rejected';
+              const isApp = s.status === 'approved';
+              const isRej = s.status === 'rejected';
               logsMap.set(synId, {
                 id: synId,
                 adminEmail: 'siftibrahim@gmail.com',
-                action: isApp ? 'APPROVE_PAYMENT' : isRej ? 'REJECT_PAYMENT' : 'PAYMENT_REQUEST',
-                targetEntity: 'Payment',
-                targetId: p.id,
-                targetName: p.shop_name || p.user_name || 'দোকান',
+                action: isApp ? 'APPROVE_SMS_PURCHASE' : isRej ? 'REJECT_SMS_PURCHASE' : 'SMS_PURCHASE_REQUEST',
+                targetEntity: 'SmsPurchase',
+                targetId: s.id,
+                targetName: s.shop_name || s.user_name || 'দোকান',
                 details: isApp
-                  ? `${p.shop_name || p.user_name}-এর ৳${p.amount} সাবস্ক্রিপশন পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${p.trx_id}, প্যাকেজ: ${p.plan_name})`
+                  ? `${s.shop_name || s.user_name}-এর ৳${s.amount} (${s.sms_count} SMS) পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${s.trx_id})`
                   : isRej
-                  ? `${p.shop_name || p.user_name}-এর ৳${p.amount} পেমেন্ট বাতিল করা হয়েছে (TrxID: ${p.trx_id})`
-                  : `${p.shop_name || p.user_name} নতুন ৳${p.amount} পেমেন্ট রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${p.trx_id})`,
-                timestamp: Number(p.approved_at || p.created_at || Date.now()),
+                  ? `${s.shop_name || s.user_name}-এর SMS পেমেন্ট বাতিল করা হয়েছে (TrxID: ${s.trx_id})`
+                  : `${s.shop_name || s.user_name} নতুন ৳${s.amount} (${s.sms_count} SMS) রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${s.trx_id})`,
+                timestamp: Number(s.approved_at || s.created_at || Date.now()),
               });
             }
           }
 
           // Recent users
-          const usrRes = await pool.query("SELECT id, name, shop_name, phone, status, subscription_plan, registered_at FROM users WHERE role != 'super_admin' ORDER BY registered_at DESC LIMIT 15").catch(() => ({ rows: [] }));
+          const usrRes = await pool.query("SELECT id, name, shop_name, phone, status, registered_at FROM users WHERE role != 'super_admin' ORDER BY registered_at DESC LIMIT 15").catch(() => ({ rows: [] }));
           for (const u of usrRes.rows) {
             const synId = `syn_usr_${u.id}`;
             if (!logsMap.has(synId)) {
@@ -1620,52 +1381,30 @@ router.get('/activity-logs', async (req: AuthenticatedRequest, res: Response) =>
                 targetEntity: 'User',
                 targetId: u.id,
                 targetName: u.shop_name || u.name || 'দোকান',
-                details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shop_name || u.name} (${u.phone || 'N/A'}) — প্ল্যান: ${u.subscription_plan || 'ফ্রি ট্রায়াল'}`,
+                details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shop_name || u.name} (${u.phone || 'N/A'}) — ফ্রি আনলিমিটেড`,
                 timestamp: Number(u.registered_at || Date.now() - 86400000),
               });
             }
           }
-
-          // Recent marketplace master orders
-          const mktRes = await pool.query('SELECT * FROM marketplace_master_orders ORDER BY created_at DESC LIMIT 15').catch(() => ({ rows: [] }));
-          for (const m of mktRes.rows) {
-            const synId = `syn_mkt_${m.id}`;
-            if (!logsMap.has(synId)) {
-              const isApproved = m.is_admin_approved === true || m.admin_approval_status === 'approved';
-              logsMap.set(synId, {
-                id: synId,
-                adminEmail: isApproved ? 'siftibrahim@gmail.com' : 'marketplace@twing.com',
-                action: isApproved ? 'MARKETPLACE_APPROVE_PAYMENT' : 'MARKETPLACE_ORDER',
-                targetEntity: 'MarketplaceOrder',
-                targetId: m.id,
-                targetName: `অর্ডার #${m.order_number}`,
-                details: isApproved
-                  ? `সেন্ট্রাল মার্কেটপ্লেস অর্ডার #${m.order_number} (ক্রেতা: ${m.customer_name}, বিল: ৳${m.grand_total}) পেমেন্ট যাচাই ও অনুমোদন করা হয়েছে`
-                  : `সেন্ট্রাল মার্কেটপ্লেসে নতুন অর্ডার #${m.order_number} জমা হয়েছে (ক্রেতা: ${m.customer_name}, মোট বিল: ৳${m.grand_total})`,
-                timestamp: Number(m.updated_at || m.created_at || Date.now()),
-              });
-            }
-          }
         } else {
-          // Synthesize from inMemoryStore
-          for (const p of (inMemoryStore.payments || []).slice(0, 20)) {
-            const synId = `syn_pay_${p.id}`;
+          for (const s of (inMemoryStore.sms_purchases || []).slice(0, 20)) {
+            const synId = `syn_sms_${s.id}`;
             if (!logsMap.has(synId)) {
-              const isApp = p.status === 'approved';
-              const isRej = p.status === 'rejected';
+              const isApp = s.status === 'approved';
+              const isRej = s.status === 'rejected';
               logsMap.set(synId, {
                 id: synId,
                 adminEmail: 'siftibrahim@gmail.com',
-                action: isApp ? 'APPROVE_PAYMENT' : isRej ? 'REJECT_PAYMENT' : 'PAYMENT_REQUEST',
-                targetEntity: 'Payment',
-                targetId: p.id,
-                targetName: p.shopName || p.userName || 'দোকান',
+                action: isApp ? 'APPROVE_SMS_PURCHASE' : isRej ? 'REJECT_SMS_PURCHASE' : 'SMS_PURCHASE_REQUEST',
+                targetEntity: 'SmsPurchase',
+                targetId: s.id,
+                targetName: s.shopName || s.userName || 'দোকান',
                 details: isApp
-                  ? `${p.shopName || p.userName}-এর ৳${p.amount} সাবস্ক্রিপশন পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${p.trxId}, প্যাকেজ: ${p.planName})`
+                  ? `${s.shopName || s.userName}-এর ৳${s.amount} (${s.smsCount} SMS) পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${s.trxId})`
                   : isRej
-                  ? `${p.shopName || p.userName}-এর ৳${p.amount} পেমেন্ট বাতিল করা হয়েছে (TrxID: ${p.trxId})`
-                  : `${p.shopName || p.userName} নতুন ৳${p.amount} পেমেন্ট রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${p.trxId})`,
-                timestamp: Number(p.approvedAt || p.createdAt || Date.now()),
+                  ? `${s.shopName || s.userName}-এর SMS পেমেন্ট বাতিল করা হয়েছে (TrxID: ${s.trxId})`
+                  : `${s.shopName || s.userName} নতুন ৳${s.amount} (${s.smsCount} SMS) রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${s.trxId})`,
+                timestamp: Number(s.approvedAt || s.createdAt || Date.now()),
               });
             }
           }
@@ -1680,27 +1419,8 @@ router.get('/activity-logs', async (req: AuthenticatedRequest, res: Response) =>
                 targetEntity: 'User',
                 targetId: u.id,
                 targetName: u.shopName || u.name || 'দোকান',
-                details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shopName || u.name} (${u.phone || 'N/A'}) — প্ল্যান: ${u.subscriptionPlan || 'ফ্রি ট্রায়াল'}`,
+                details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shopName || u.name} (${u.phone || 'N/A'}) — ফ্রি আনলিমিটেড`,
                 timestamp: Number(u.registeredAt || Date.now() - 86400000),
-              });
-            }
-          }
-
-          for (const m of (inMemoryStore.marketplace_master_orders || []).slice(0, 15)) {
-            const synId = `syn_mkt_${m.id}`;
-            if (!logsMap.has(synId)) {
-              const isApproved = m.isAdminApproved === true || m.adminApprovalStatus === 'approved';
-              logsMap.set(synId, {
-                id: synId,
-                adminEmail: isApproved ? 'siftibrahim@gmail.com' : 'marketplace@twing.com',
-                action: isApproved ? 'MARKETPLACE_APPROVE_PAYMENT' : 'MARKETPLACE_ORDER',
-                targetEntity: 'MarketplaceOrder',
-                targetId: m.id,
-                targetName: `অর্ডার #${m.orderNumber}`,
-                details: isApproved
-                  ? `সেন্ট্রাল মার্কেটপ্লেস অর্ডার #${m.orderNumber} (ক্রেতা: ${m.customerName}, বিল: ৳${m.grandTotal}) পেমেন্ট যাচাই ও অনুমোদন করা হয়েছে`
-                  : `সেন্ট্রাল মার্কেটপ্লেসে নতুন অর্ডার #${m.orderNumber} জমা হয়েছে (ক্রেতা: ${m.customerName}, মোট বিল: ৳${m.grandTotal})`,
-                timestamp: Number(m.updatedAt || m.createdAt || Date.now()),
               });
             }
           }
@@ -1900,579 +1620,13 @@ router.post('/tagada-templates', requireStaffPermission('tagada_templates_manage
 router.post('/users/:id/reset-subscription', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    const { mode, customDays, note, planName } = req.body || {};
-    const pool = getDbPool();
-    const now = Date.now();
-
-    let newExpiry = now - 1000;
-    let newPlan = planName || 'মেয়াদ শেষ (রিনিউ প্রয়োজন)';
-    let newStatus = 'expired';
-
-    if (mode === 'trial') {
-      newExpiry = now + 14 * 86400000;
-      newPlan = planName || 'ফ্রি ট্রায়াল (১৪ দিন)';
-      newStatus = 'trial';
-    } else if (mode === 'custom') {
-      const days = parseInt(customDays, 10);
-      const validDays = isNaN(days) ? 0 : days;
-      if (validDays > 0) {
-        newExpiry = now + validDays * 86400000;
-        newPlan = planName || `কাস্টম প্ল্যান (${validDays} দিন)`;
-        newStatus = 'active';
-      } else {
-        newExpiry = now - 1000;
-        newPlan = planName || 'মেয়াদ শেষ (রিনিউ প্রয়োজন)';
-        newStatus = 'expired';
-      }
-    } else {
-      // mode === 'expired' or package removal
-      newExpiry = now - 1000;
-      newPlan = planName || 'মেয়াদ শেষ (রিনিউ প্রয়োজন)';
-      newStatus = 'expired';
-    }
-
-    if (pool) {
-      // 1. Update users table
-      await pool.query(`
-        UPDATE users SET
-          subscription_expires_at = $1,
-          subscription_plan = $2,
-          subscription_status = $3,
-          status = $4,
-          updated_at = NOW()
-        WHERE id = $5
-      `, [newExpiry, newPlan, newStatus, newStatus === 'expired' ? 'expired' : 'active', userId]);
-
-      // 2. Update store_profiles table
-      await pool.query(`
-        UPDATE store_profiles SET
-          subscription_expires_at = $1,
-          subscription_plan = $2
-        WHERE user_id = $3
-      `, [newExpiry, newPlan, userId]).catch(() => {});
-
-      // 3. Mark past approved payments as 'reset' so calculations don't resurrect validity
-      await pool.query(`
-        UPDATE payments SET status = 'reset', admin_notes = 'এডমিন কর্তৃক সাবস্ক্রিপশন রিসেট করা হয়েছে'
-        WHERE user_id = $1
-      `, [userId]).catch(() => {});
-
-      // 4. Invalidate any active subscriptions in subscriptions table
-      await pool.query(`
-        UPDATE subscriptions SET status = 'EXPIRED', end_date = $1, auto_renew = false
-        WHERE user_id = $2
-      `, [newExpiry, userId]).catch(() => {});
-
-      // 5. Activity log
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + now,
-        req.user?.email || 'admin',
-        'RESET_SUBSCRIPTION',
-        'user',
-        userId,
-        userId,
-        `সাবস্ক্রিপশন রিসেট: মোড=${mode || 'expired'}, প্ল্যান=${newPlan}${note ? ', নোট: ' + note : ''}`,
-        now,
-      ]).catch(() => {});
-
-      // 6. Trigger SubscriptionEngine sync
-      try {
-        await SubscriptionEngine.recalculateAndSyncUserSubscription(userId);
-      } catch (syncErr) {
-        console.warn('SubscriptionEngine sync warning on reset-subscription:', syncErr);
-      }
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.subscriptionExpiresAt = newExpiry;
-        u.subscription_expires_at = newExpiry;
-        u.subscriptionPlan = newPlan;
-        u.subscription_plan = newPlan;
-        u.subscriptionStatus = newStatus;
-        u.subscription_status = newStatus;
-        u.status = newStatus === 'expired' ? 'expired' : 'active';
-      }
-
-      const store = inMemoryStore.stores.find(s => s.userId === userId);
-      if (store) {
-        store.subscriptionExpiresAt = newExpiry;
-        store.subscriptionPlan = newPlan;
-      }
-
-      (inMemoryStore.payments || []).forEach(p => {
-        if (p.userId === userId) {
-          p.status = 'reset';
-        }
-      });
-
-      await recordAdminAuditLog({
-        adminEmail: req.user?.email || 'admin',
-        action: 'RESET_SUBSCRIPTION',
-        targetEntity: 'User',
-        targetId: userId,
-        targetName: u?.shopName || u?.name || userId,
-        details: `সাবস্ক্রিপশন রিসেট: মোড=${mode || 'expired'}, প্ল্যান=${newPlan}${note ? ', নোট: ' + note : ''}`,
-      });
-    }
-
-    // Broadcast subscription reset in real-time
-    realtimeEvents.broadcastToUser(userId, 'subscription_reset', {
-      subscriptionExpiresAt: newExpiry,
-      subscriptionPlan: newPlan,
-      subscriptionStatus: newStatus,
-      isExpired: newStatus === 'expired',
-      daysLeft: Math.max(0, Math.ceil((newExpiry - Date.now()) / 86400000)),
-    });
-
+    const synced = await SubscriptionEngine.recalculateAndSyncUserSubscription(userId);
     return res.json({
-      message: '✅ ইউজারের সাবস্ক্রিপশন সফলভাবে রিসেট করা হয়েছে',
-      subscriptionExpiresAt: newExpiry,
-      subscriptionPlan: newPlan,
-      subscriptionStatus: newStatus,
+      message: 'অ্যাপে কোনো সাবস্ক্রিপশন লক নেই — ব্যবহারকারী ফ্রি আনলিমিটেড অ্যাক্সেসে সক্রিয় আছেন।',
+      subscriptionExpiresAt: synced.subscriptionExpiresAt,
+      subscriptionPlan: synced.subscriptionPlan,
+      subscriptionStatus: synced.subscriptionStatus,
     });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * POST /api/admin/users/:id/toggle-online-store
- * Super Admin switch to enable or disable Online Store for a user
- */
-router.post('/users/:id/toggle-online-store', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.params.id;
-    const { isAllowed, note } = req.body;
-    const pool = getDbPool();
-    const allowed = isAllowed !== false;
-    const newStatus = allowed ? 'active' : 'disabled';
-    const now = Date.now();
-
-    if (pool) {
-      await pool.query(`
-        UPDATE users SET
-          is_online_store_allowed = $1,
-          online_store_status = $2,
-          online_store_note = COALESCE($3, online_store_note)
-        WHERE id = $4
-      `, [allowed, newStatus, note || (allowed ? 'সুপার অ্যাডমিন কর্তৃক অনলাইন স্টোর সক্রিয়' : 'সুপার অ্যাডমিন কর্তৃক অনলাইন স্টোর নিষ্ক্রিয়'), userId]);
-
-      await pool.query(`
-        UPDATE online_store_configs SET
-          is_store_allowed_by_admin = $1,
-          admin_store_status = $2,
-          admin_store_note = COALESCE($3, admin_store_note)
-        WHERE user_id = $4
-      `, [allowed, newStatus, note || (allowed ? 'সুপার অ্যাডমিন কর্তৃক অনলাইন স্টোর সক্রিয়' : 'সুপার অ্যাডমিন কর্তৃক অনলাইন স্টোর নিষ্ক্রিয়'), userId]).catch(() => {});
-
-      // In-app Notification to user
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [
-        'notif_store_status_' + now,
-        allowed ? '🛍️ অনলাইন স্টোর সক্রিয় করা হয়েছে!' : '⚠️ অনলাইন স্টোর সাময়িকভাবে স্থগিত',
-        allowed
-          ? 'সুপার অ্যাডমিন আপনার অনলাইন স্টোর সার্ভিস সফলভাবে অনুমোদন ও চালু করেছেন। এখন আপনি লাইভ সাব-ডোমেন ও ই-কমার্স অর্ডার সেবা ব্যবহার করতে পারবেন।'
-          : `সুপার অ্যাডমিন আপনার অনলাইন স্টোর সাময়িকভাবে নিষ্ক্রিয় করেছেন${note ? ': ' + note : '।' }`,
-        'system',
-        'specific',
-        userId,
-        'high',
-        false,
-        now,
-      ]).catch(() => {});
-
-      // Admin activity log
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, [
-        'log_' + now,
-        req.user?.email || 'admin',
-        'TOGGLE_ONLINE_STORE',
-        'User',
-        userId,
-        `অনলাইন স্টোর স্ট্যাটাস পরিবর্তন: ${allowed ? 'চালু (Active)' : 'বন্ধ (Disabled)'}${note ? ', নোট: ' + note : ''}`,
-        now,
-      ]).catch(() => {});
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.isOnlineStoreAllowed = allowed;
-        u.onlineStoreStatus = newStatus;
-        u.onlineStoreNote = note || (allowed ? 'সুপার অ্যাডমিন কর্তৃক সক্রিয়' : 'সুপার অ্যাডমিন কর্তৃক নিষ্ক্রিয়');
-      }
-      const c = (inMemoryStore.online_store_configs || []).find(x => (x.userId || x.user_id) === userId);
-      if (c) {
-        c.isStoreAllowedByAdmin = allowed;
-        c.adminStoreStatus = newStatus;
-        c.adminStoreNote = note || '';
-      }
-      await recordAdminAuditLog({
-        adminEmail: req.user?.email || 'admin',
-        action: 'TOGGLE_ONLINE_STORE',
-        targetEntity: 'OnlineStore',
-        targetId: userId,
-        targetName: u?.shopName || u?.name || userId,
-        details: `অনলাইন স্টোর স্ট্যাটাস পরিবর্তন: ${allowed ? 'চালু (Active)' : 'বন্ধ (Disabled)'}${note ? ', নোট: ' + note : ''}`,
-      });
-    }
-
-    // Broadcast instant update to user's frontend session
-    realtimeEvents.broadcastToUser(userId, 'online_store_status_changed', {
-      isAllowed: allowed,
-      status: newStatus,
-      note: note || '',
-    });
-
-    return res.json({
-      message: allowed ? '✅ অনলাইন স্টোর সফলভাবে সক্রিয় করা হয়েছে' : '⚠️ অনলাইন স্টোর নিষ্ক্রিয় করা হয়েছে',
-      isOnlineStoreAllowed: allowed,
-      onlineStoreStatus: newStatus,
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * POST /api/admin/users/:id/approve-store-request
- * Super Admin approves user's online store request
- */
-router.post('/users/:id/approve-store-request', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.params.id;
-    const pool = getDbPool();
-    const now = Date.now();
-
-    if (pool) {
-      await pool.query(`
-        UPDATE users SET
-          is_online_store_allowed = true,
-          online_store_status = 'active',
-          online_store_note = 'সুপার অ্যাডমিন রিকোয়েস্ট অনুমোদন করেছেন'
-        WHERE id = $1
-      `, [userId]);
-
-      await pool.query(`
-        UPDATE online_store_configs SET
-          is_store_allowed_by_admin = true,
-          admin_store_status = 'active',
-          admin_store_note = 'সুপার অ্যাডমিন রিকোয়েস্ট অনুমোদন করেছেন'
-        WHERE user_id = $1
-      `, [userId]).catch(() => {});
-
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [
-        'notif_store_approved_' + now,
-        '🎉 আপনার অনলাইন স্টোর রিকোয়েস্ট অনুমোদিত হয়েছে!',
-        'সুপার অ্যাডমিন আপনার অনলাইন স্টোর ব্যবহারের আবেদন সফলভাবে অনুমোদন করেছেন। আপনার ই-কমার্স স্টোর এখন সম্পূর্ণ সক্রিয়!',
-        'system',
-        'specific',
-        userId,
-        'high',
-        false,
-        now,
-      ]).catch(() => {});
-
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, ['log_' + now, req.user?.email || 'admin', 'APPROVE_STORE_REQUEST', 'User', userId, 'অনলাইন স্টোর রিকোয়েস্ট অনুমোদন করা হয়েছে', now]).catch(() => {});
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.isOnlineStoreAllowed = true;
-        u.onlineStoreStatus = 'active';
-        u.onlineStoreNote = 'সুপার অ্যাডমিন রিকোয়েস্ট অনুমোদন করেছেন';
-      }
-      const c = (inMemoryStore.online_store_configs || []).find(x => (x.userId || x.user_id) === userId);
-      if (c) {
-        c.isStoreAllowedByAdmin = true;
-        c.adminStoreStatus = 'active';
-      }
-      await recordAdminAuditLog({
-        adminEmail: req.user?.email || 'admin',
-        action: 'APPROVE_STORE_REQUEST',
-        targetEntity: 'OnlineStore',
-        targetId: userId,
-        targetName: u?.shopName || u?.name || userId,
-        details: 'অনলাইন স্টোর রিকোয়েস্ট অনুমোদন করা হয়েছে',
-      });
-    }
-
-    realtimeEvents.broadcastToUser(userId, 'online_store_status_changed', {
-      isAllowed: true,
-      status: 'active',
-      note: 'সুপার অ্যাডমিন রিকোয়েস্ট অনুমোদন করেছেন',
-    });
-
-    return res.json({
-      message: '✅ অনলাইন স্টোর রিকোয়েস্ট সফলভাবে অনুমোদন করা হয়েছে',
-      isOnlineStoreAllowed: true,
-      onlineStoreStatus: 'active',
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * POST /api/admin/users/:id/reject-store-request
- * Super Admin rejects user's online store request
- */
-router.post('/users/:id/reject-store-request', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.params.id;
-    const { reason } = req.body;
-    const pool = getDbPool();
-    const rejectReason = reason || 'সুপার অ্যাডমিন কর্তৃক আবেদন বাতিল করা হয়েছে';
-    const now = Date.now();
-
-    if (pool) {
-      await pool.query(`
-        UPDATE users SET
-          is_online_store_allowed = false,
-          online_store_status = 'disabled',
-          online_store_note = $1
-        WHERE id = $2
-      `, [rejectReason, userId]);
-
-      await pool.query(`
-        UPDATE online_store_configs SET
-          is_store_allowed_by_admin = false,
-          admin_store_status = 'disabled',
-          admin_store_note = $1
-        WHERE user_id = $2
-      `, [rejectReason, userId]).catch(() => {});
-
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [
-        'notif_store_rejected_' + now,
-        'অনলাইন স্টোর আবেদন সংক্রান্ত নোটিশ',
-        `আপনার অনলাইন স্টোর অ্যাক্টিভেশন রিকোয়েস্ট পর্যালোচনা শেষে বাতিল করা হয়েছে। কারণ: ${rejectReason}`,
-        'system',
-        'specific',
-        userId,
-        'normal',
-        false,
-        now,
-      ]).catch(() => {});
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.isOnlineStoreAllowed = false;
-        u.onlineStoreStatus = 'disabled';
-        u.onlineStoreNote = rejectReason;
-      }
-      const c = (inMemoryStore.online_store_configs || []).find(x => (x.userId || x.user_id) === userId);
-      if (c) {
-        c.isStoreAllowedByAdmin = false;
-        c.adminStoreStatus = 'disabled';
-        c.adminStoreNote = rejectReason;
-      }
-    }
-
-    realtimeEvents.broadcastToUser(userId, 'online_store_status_changed', {
-      isAllowed: false,
-      status: 'disabled',
-      note: rejectReason,
-    });
-
-    return res.json({
-      message: 'অনলাইন স্টোর রিকোয়েস্ট বাতিল করা হয়েছে',
-      isOnlineStoreAllowed: false,
-      onlineStoreStatus: 'disabled',
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * GET /api/admin/online-store-requests
- * List users who requested online store activation
- */
-router.get('/online-store-requests', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query(`
-        SELECT id, name, shop_name, phone, email, online_store_status,
-               online_store_requested_at, online_store_note, is_online_store_allowed,
-               subscription_plan, subscription_expires_at
-        FROM users
-        WHERE online_store_status = 'requested'
-        ORDER BY online_store_requested_at DESC NULLS LAST
-      `);
-      return res.json({ requests: result.rows });
-    } else {
-      const list = (inMemoryStore.users || []).filter(u => u.onlineStoreStatus === 'requested');
-      return res.json({ requests: list });
-    }
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * GET /api/admin/online-stores
- * Returns comprehensive list of all online stores for Super Admin
- */
-router.get('/online-stores', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const pool = getDbPool();
-    if (pool) {
-      // Auto-heal schema if missing on older DBs
-      await pool.query(`
-        ALTER TABLE users ADD COLUMN IF NOT EXISTS store_slug VARCHAR(100);
-        ALTER TABLE users ADD COLUMN IF NOT EXISTS is_online_store_allowed BOOLEAN DEFAULT FALSE;
-        ALTER TABLE users ADD COLUMN IF NOT EXISTS online_store_status VARCHAR(50) DEFAULT 'disabled';
-        ALTER TABLE users ADD COLUMN IF NOT EXISTS online_store_requested_at BIGINT;
-        ALTER TABLE users ADD COLUMN IF NOT EXISTS online_store_note TEXT;
-        ALTER TABLE online_store_configs ADD COLUMN IF NOT EXISTS store_slug VARCHAR(100);
-        ALTER TABLE online_store_configs ADD COLUMN IF NOT EXISTS store_name VARCHAR(255) DEFAULT 'আমার দোকান';
-      `).catch(() => {});
-
-      const query = `
-        SELECT 
-          u.id as "userId",
-          u.name as "userName",
-          u.shop_name as "shopName",
-          u.phone,
-          u.email,
-          u.subscription_plan as "subscriptionPlan",
-          u.subscription_expires_at as "subscriptionExpiresAt",
-          u.is_online_store_allowed as "isOnlineStoreAllowed",
-          u.online_store_status as "onlineStoreStatus",
-          u.online_store_requested_at as "onlineStoreRequestedAt",
-          u.online_store_note as "onlineStoreNote",
-          c.store_slug as "storeSlug",
-          c.custom_domain as "customDomain",
-          c.custom_domain_verified as "customDomainVerified",
-          c.is_enabled as "isEnabled",
-          c.theme_color as "themeColor",
-          c.category as "category",
-          c.banner_title as "bannerTitle",
-          c.accept_cod as "acceptCod",
-          c.accept_bkash as "acceptBkash",
-          c.accept_nagad as "acceptNagad",
-          c.accept_rocket as "acceptRocket",
-          c.bkash_number as "bkashNumber",
-          c.nagad_number as "nagadNumber",
-          c.rocket_number as "rocketNumber",
-          c.delivery_inside_dhaka as "deliveryInsideDhaka",
-          c.delivery_outside_dhaka as "deliveryOutsideDhaka",
-          c.logo_url as "logoUrl",
-          COALESCE(jsonb_array_length(c.published_product_ids), 0) as "publishedProductsCount",
-          c.updated_at as "updatedAt"
-        FROM users u
-        LEFT JOIN online_store_configs c ON c.user_id = u.id
-        WHERE u.role != 'super_admin' AND u.id != 'usr_super_admin'
-          AND LOWER(TRIM(u.email)) NOT IN ('siftibrahim@gmail.com', 'admin@twing.com')
-        ORDER BY 
-          CASE WHEN u.online_store_status = 'requested' THEN 0 ELSE 1 END,
-          COALESCE(u.online_store_requested_at, 0) DESC,
-          u.registered_at DESC
-      `;
-      const result = await pool.query(query);
-      return res.json({ stores: result.rows });
-    } else {
-      const stores = (inMemoryStore.users || [])
-        .filter(u => u.role !== 'super_admin' && u.id !== 'usr_super_admin')
-        .map(u => {
-          const c = (inMemoryStore.online_store_configs || []).find(x => (x.userId || x.user_id) === u.id) || {};
-          return {
-            userId: u.id,
-            userName: u.name,
-            shopName: u.shopName || u.name,
-            phone: u.phone,
-            email: u.email,
-            subscriptionPlan: u.subscriptionPlan,
-            subscriptionExpiresAt: u.subscriptionExpiresAt,
-            isOnlineStoreAllowed: u.isOnlineStoreAllowed === true,
-            onlineStoreStatus: u.onlineStoreStatus || (u.isOnlineStoreAllowed === true ? 'active' : 'disabled'),
-            onlineStoreRequestedAt: u.onlineStoreRequestedAt || 0,
-            onlineStoreNote: u.onlineStoreNote || '',
-            storeSlug: c.storeSlug || `store-${u.id.slice(-4)}`,
-            customDomain: c.customDomain || '',
-            customDomainVerified: Boolean(c.customDomainVerified),
-            isEnabled: c.isEnabled !== false,
-            themeColor: c.themeColor || 'teal',
-            category: c.category || 'জেনারেল',
-            bannerTitle: c.bannerTitle || '',
-            acceptCod: c.acceptCod !== false,
-            acceptBkash: Boolean(c.acceptBkash),
-            acceptNagad: Boolean(c.acceptNagad),
-            acceptRocket: Boolean(c.acceptRocket),
-            bkashNumber: c.bkashNumber || '',
-            nagadNumber: c.nagadNumber || '',
-            rocketNumber: c.rocketNumber || '',
-            deliveryInsideDhaka: c.deliveryInsideDhaka || 60,
-            deliveryOutsideDhaka: c.deliveryOutsideDhaka || 120,
-            logoUrl: c.logoUrl || '',
-            publishedProductsCount: Array.isArray(c.publishedProductIds) ? c.publishedProductIds.length : 0,
-            updatedAt: c.updatedAt || Date.now(),
-          };
-        });
-      return res.json({ stores });
-    }
-  } catch (err: any) {
-    console.error('Error fetching online stores for admin:', err);
-    return res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * POST /api/admin/online-stores/:userId/update
- * Super Admin updates custom domain or store slug or settings
- */
-router.post('/online-stores/:userId/update', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { userId } = req.params;
-    const { storeSlug, customDomain, customDomainVerified } = req.body || {};
-    const pool = getDbPool();
-
-    if (pool) {
-      if (storeSlug) {
-        await pool.query('UPDATE online_store_configs SET store_slug = $1 WHERE user_id = $2', [storeSlug.toLowerCase().trim(), userId]);
-      }
-      if (customDomain !== undefined) {
-        await pool.query('UPDATE online_store_configs SET custom_domain = $1, custom_domain_verified = $2 WHERE user_id = $3', [
-          customDomain ? customDomain.toLowerCase().trim() : null,
-          Boolean(customDomainVerified),
-          userId
-        ]);
-      }
-    } else {
-      const c = (inMemoryStore.online_store_configs || []).find(x => (x.userId || x.user_id) === userId);
-      if (c) {
-        if (storeSlug) c.storeSlug = storeSlug.toLowerCase().trim();
-        if (customDomain !== undefined) {
-          c.customDomain = customDomain ? customDomain.toLowerCase().trim() : '';
-          c.customDomainVerified = Boolean(customDomainVerified);
-        }
-      }
-    }
-
-    await recordAdminAuditLog({
-      adminEmail: req.user?.email || 'admin',
-      action: 'UPDATE_ONLINE_STORE_DOMAIN',
-      targetEntity: 'OnlineStore',
-      targetId: userId,
-      targetName: storeSlug || customDomain || userId,
-      details: `অনলাইন স্টোর ডোমেইন/স্লাগ আপডেট করা হয়েছে (স্লাগ: ${storeSlug || ' অপরিবর্তিত'}, ডোমেইন: ${customDomain || 'নেই'})`,
-    });
-
-    return res.json({ success: true, message: 'অনলাইন স্টোর তথ্য সফলভাবে আপডেট হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2578,43 +1732,51 @@ router.post('/impersonate/:userId', async (req: AuthenticatedRequest, res: Respo
 });
 
 /**
- * 15. AdMob & Ads Monetization Settings (Admin)
+ * 15. Google Ads (AdSense & AdMob) Monetization Settings (Admin)
  */
 router.get('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const pool = getDbPool();
+    let stored: any = null;
     if (pool) {
       const result = await pool.query("SELECT data FROM system_config WHERE id = 'system_ad_settings'");
-      if (result.rows.length > 0) {
-        const data = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-        return res.json({ settings: data });
+      if (result.rows.length > 0 && result.rows[0].data) {
+        stored = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
       }
     } else if (inMemoryStore.system_config['system_ad_settings']) {
-      return res.json({ settings: inMemoryStore.system_config['system_ad_settings'] });
+      stored = inMemoryStore.system_config['system_ad_settings'];
     }
 
     const defaultAds = {
       isAdsEnabled: true,
-      adProvider: 'admob',
-      admobAppId: 'ca-app-pub-3940256099942544~3347511713',
-      admobBannerUnitId: 'ca-app-pub-3940256099942544/6300978111',
-      admobInterstitialUnitId: 'ca-app-pub-3940256099942544/1033173712',
+      adProvider: 'google_adsense',
+      adsensePublisherId: '',
+      bannerAdSlotId: '',
+      cardAdSlotId: '',
+      footerAdSlotId: '',
+      adFormat: 'auto',
+      enableAutoAds: false,
+      adTestMode: false,
+      admobAppId: '',
+      admobBannerUnitId: '',
+      admobInterstitialUnitId: '',
       bannerAdEnabled: true,
       dashboardCardAdEnabled: true,
       footerBannerAdEnabled: true,
-      customAds: [
-        {
-          id: 'ad_scanner_machine',
-          title: '🛍️ সুপার শপ ও ফার্মেসি বারকোড ও কিউআর স্ক্যানার',
-          description: 'দ্রুত ক্যাশ ও পিওএস বিক্রয়ের জন্য হাই-স্পিড বারকোড স্ক্যানার এবং থার্মাল প্রিন্টার অফার।',
-          badge: 'প্রস্তাবিত পার্টনার',
-          targetUrl: 'https://wa.me/8801306908115',
-          ctaText: 'অফার জানুন',
-          isActive: true,
-        },
-      ],
       updatedAt: Date.now(),
     };
+
+    if (stored) {
+      const { customAds: _removed, ...rest } = stored;
+      return res.json({
+        settings: {
+          ...defaultAds,
+          ...rest,
+          adProvider: rest.adProvider === 'admob' ? 'admob' : 'google_adsense',
+        },
+      });
+    }
+
     return res.json({ settings: defaultAds });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2623,9 +1785,39 @@ router.get('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
 
 router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const settings = req.body;
+    const raw = req.body || {};
     const now = Date.now();
     const pool = getDbPool();
+
+    // Normalize Publisher ID to ca-pub-XXXXXXXXXXXXXXXX if user enters pub-... or digits
+    let pubId = String(raw.adsensePublisherId || '').trim();
+    if (pubId) {
+      if (/^\d{16}$/.test(pubId)) pubId = `ca-pub-${pubId}`;
+      else if (/^pub-\d{10,}$/i.test(pubId)) pubId = `ca-${pubId.toLowerCase()}`;
+      else if (/^ca-pub-\d{10,}$/i.test(pubId)) pubId = pubId.toLowerCase();
+      else {
+        return res.status(400).json({ error: 'সঠিক Google AdSense Publisher ID দিন (যেমন: ca-pub-1234567890123456)' });
+      }
+    }
+
+    const sanitizedSettings = {
+      isAdsEnabled: raw.isAdsEnabled !== false,
+      adProvider: raw.adProvider === 'admob' ? 'admob' : 'google_adsense',
+      adsensePublisherId: pubId,
+      bannerAdSlotId: String(raw.bannerAdSlotId || '').trim(),
+      cardAdSlotId: String(raw.cardAdSlotId || '').trim(),
+      footerAdSlotId: String(raw.footerAdSlotId || '').trim(),
+      adFormat: ['auto', 'horizontal', 'rectangle', 'fluid'].includes(raw.adFormat) ? raw.adFormat : 'auto',
+      enableAutoAds: Boolean(raw.enableAutoAds),
+      adTestMode: Boolean(raw.adTestMode),
+      admobAppId: String(raw.admobAppId || '').trim(),
+      admobBannerUnitId: String(raw.admobBannerUnitId || '').trim(),
+      admobInterstitialUnitId: String(raw.admobInterstitialUnitId || '').trim(),
+      bannerAdEnabled: raw.bannerAdEnabled !== false,
+      dashboardCardAdEnabled: raw.dashboardCardAdEnabled !== false,
+      footerBannerAdEnabled: raw.footerBannerAdEnabled !== false,
+      updatedAt: now,
+    };
 
     if (pool) {
       await pool.query(`
@@ -2635,21 +1827,23 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
           data = EXCLUDED.data,
           updated_at = EXCLUDED.updated_at,
           updated_by = EXCLUDED.updated_by
-      `, [JSON.stringify(settings), now, req.user?.email || 'admin']);
-    } else {
-      inMemoryStore.system_config['system_ad_settings'] = settings;
+      `, [JSON.stringify(sanitizedSettings), now, req.user?.email || 'admin']);
     }
+
+    if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
+    inMemoryStore.system_config['system_ad_settings'] = sanitizedSettings;
+    saveInMemoryStoreToDisk();
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
       action: 'UPDATE_AD_SETTINGS',
       targetEntity: 'AdsSettings',
       targetId: 'system_ad_settings',
-      targetName: 'বিজ্ঞাপন ও মনিটাইজেশন',
-      details: `বিজ্ঞাপন ও অ্যাড সেটিংস আপডেট করা হয়েছে (স্ট্যাটাস: ${settings?.isAdsEnabled ? 'চালু' : 'বন্ধ'})`,
+      targetName: 'Google Ads মনিটাইজেশন',
+      details: `Google Ads সেটিংস আপডেট করা হয়েছে (স্ট্যাটাস: ${sanitizedSettings.isAdsEnabled ? 'চালু' : 'বন্ধ'}, Publisher: ${pubId || 'সেট করা হয়নি'})`,
     });
 
-    return res.json({ message: '✅ বিজ্ঞাপন ও মনিটাইজেশন সেটিংস সংরক্ষিত হয়েছে!' });
+    return res.json({ message: '✅ Google Ads সেটিংস সফলভাবে সংরক্ষিত হয়েছে!', settings: sanitizedSettings });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -3117,10 +2311,17 @@ router.get('/dashboard-banners', async (req: AuthenticatedRequest, res: Response
       const result = await pool.query("SELECT data FROM system_config WHERE id = 'dashboard_banner_settings'");
       if (result.rows.length > 0 && result.rows[0].data) {
         const data = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
+        if (Array.isArray(data?.banners)) {
+          data.banners = data.banners.filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade');
+        }
         return res.json({ settings: data });
       }
     } else if (inMemoryStore.system_config?.['dashboard_banner_settings']) {
-      return res.json({ settings: inMemoryStore.system_config['dashboard_banner_settings'] });
+      const data = { ...inMemoryStore.system_config['dashboard_banner_settings'] };
+      if (Array.isArray(data?.banners)) {
+        data.banners = data.banners.filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade');
+      }
+      return res.json({ settings: data });
     }
 
     const defaultBanners = {
@@ -3152,19 +2353,6 @@ router.get('/dashboard-banners', async (req: AuthenticatedRequest, res: Response
           actionText: 'এসএমএস পাঠান',
           isActive: true,
           order: 2,
-        },
-        {
-          id: 'banner_premium_upgrade',
-          title: 'আনলিমিটেড ক্লাউড ব্যাকআপ ও প্রিমিয়াম সুবিধা',
-          subtitle: 'মাত্র ৫০ টাকা থেকে সাবস্ক্রিপশন নিয়ে নিশ্চিত থাকুন আজীবন',
-          badgeText: 'প্রো অফার',
-          imageUrl: '',
-          bgGradient: 'amber',
-          textColor: 'dark',
-          actionType: 'subscription',
-          actionText: 'প্যাকেজ দেখুন',
-          isActive: true,
-          order: 3,
         },
       ],
       updatedAt: Date.now(),

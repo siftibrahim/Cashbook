@@ -4,24 +4,16 @@ import {
   Phone,
   LogOut,
   Settings,
-  Store,
   Bell,
-  Sparkles,
-  Wifi,
   WifiOff,
   RefreshCw,
   CheckCircle2,
   ShieldCheck,
   Menu,
-  MoreVertical,
   X,
   ChevronRight,
   MessageSquare,
-  Globe,
-  Truck,
   QrCode,
-  BadgeCheck,
-  Cloud,
 } from 'lucide-react';
 import {
   subscribeSyncStatus,
@@ -35,16 +27,11 @@ interface NavbarProps {
   store: StoreProfile;
   onLogout: () => void;
   onOpenSettings?: () => void;
-  onOpenOnlineStore?: () => void;
-  onOpenMarketplace?: () => void;
-  onOpenEcommerceCod?: () => void;
   onOpenNotifications?: () => void;
-  onOpenSubscription?: () => void;
   onOpenPermissions?: () => void;
   onOpenSms?: () => void;
   onOpenQrCode?: () => void;
   unreadNotificationsCount?: number;
-  isSubscriptionSystemEnabled?: boolean;
   smsBalance?: number;
 }
 
@@ -52,16 +39,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   store,
   onLogout,
   onOpenSettings,
-  onOpenOnlineStore,
-  onOpenMarketplace,
-  onOpenEcommerceCod,
   onOpenNotifications,
-  onOpenSubscription,
   onOpenPermissions,
   onOpenSms,
   onOpenQrCode,
   unreadNotificationsCount = 0,
-  isSubscriptionSystemEnabled = true,
   smsBalance,
 }) => {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(getCurrentSyncStatus());
@@ -277,65 +259,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onActionComplete={() => setIsMenuOpen(false)}
                 />
 
-                {/* 🌐 TWING Central Marketplace & Social Feed */}
-                {onOpenMarketplace && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onOpenMarketplace();
-                    }}
-                    className="w-full p-3 rounded-2xl bg-gradient-to-r from-blue-600/20 via-indigo-600/15 to-transparent hover:bg-blue-600/30 border border-blue-500/40 text-left flex items-center justify-between transition cursor-pointer group shadow-xs"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-xl bg-[#1877F2] text-white shadow-md">
-                        <Globe className="w-5 h-5 text-white animate-pulse" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-black text-blue-200 block">
-                            TWING সেন্ট্রাল মার্কেটপ্লেস
-                          </span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500 text-white font-black animate-pulse">
-                            সোশ্যাল ও শপ
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-blue-100/80 block mt-0.5">
-                          ফেসবুকের মতো সোশ্যাল ফিড, স্টোরিজ, মেসেঞ্জার ও মাল্টি-ভেন্ডার শপ
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-blue-300 group-hover:translate-x-0.5 transition" />
-                  </button>
-                )}
-
-                {/* Subscription Packages */}
-                {isSubscriptionSystemEnabled && onOpenSubscription && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onOpenSubscription();
-                    }}
-                    className="w-full p-3 rounded-2xl bg-gradient-to-r from-amber-500/15 to-transparent hover:bg-amber-500/25 border border-amber-500/30 text-left flex items-center justify-between transition cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400">
-                        <Sparkles className="w-4 h-4 animate-pulse" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-black text-amber-300 block">
-                          সাবস্ক্রিপশন ও প্যাকেজ
-                        </span>
-                        <span className="text-[10px] text-amber-200/80 block">
-                          মেয়াদ বৃদ্ধি ও প্রিমিয়াম ফিচার
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition" />
-                  </button>
-                )}
-
                 {/* SMS Tagada & Recharge Service */}
                 {onOpenSms && (
                   <button
@@ -363,65 +286,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </div>
                         <span className="text-[10px] text-teal-200/80 block">
                           প্যাকেজ ক্রয় ও বাকি তাগাদা পাঠান
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-teal-400 group-hover:translate-x-0.5 transition" />
-                  </button>
-                )}
-
-                {/* Online Store & Website */}
-                {onOpenOnlineStore && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onOpenOnlineStore();
-                    }}
-                    className="w-full p-3 rounded-2xl bg-emerald-950/30 hover:bg-emerald-950/60 border border-emerald-500/20 text-left flex items-center justify-between transition cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
-                        <Globe className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-emerald-300 block">
-                          অনলাইন স্টোর ও ওয়েবসাইট
-                        </span>
-                        <span className="text-[10px] text-emerald-200/70 block">
-                          ই-কমার্স ওয়েবসাইট, কাস্টম ডোমেন ও অর্ডার
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-0.5 transition" />
-                  </button>
-                )}
-
-                {/* E-Commerce & COD Dedicated Ledger */}
-                {onOpenEcommerceCod && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onOpenEcommerceCod();
-                    }}
-                    className="w-full p-3 rounded-2xl bg-gradient-to-r from-teal-500/15 via-emerald-500/10 to-transparent hover:bg-teal-500/25 border border-teal-500/30 text-left flex items-center justify-between transition cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-xl bg-teal-500/20 text-teal-300">
-                        <Truck className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-black text-teal-200 block">
-                            ই-কমার্স ও COD হিসাব
-                          </span>
-                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 font-bold border border-amber-400/30">
-                            আলাদা অপশন
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-teal-100/70 block">
-                          ক্যাশ অন ডেলিভারি, কুরিয়ার ও পার্সেল হিসাব
                         </span>
                       </div>
                     </div>

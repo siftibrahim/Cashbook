@@ -15,6 +15,7 @@ router.get('/status', requireSuperAdmin, async (req: AuthenticatedRequest, res: 
     const config = loadGoogleDriveConfig();
     const hasCredentials = Boolean(
       (config.serviceAccountKeyJson && config.serviceAccountKeyJson.trim()) ||
+      (config.driveWebhookUrl && config.driveWebhookUrl.trim()) ||
       process.env.GOOGLE_SERVICE_ACCOUNT_KEY ||
       process.env.GOOGLE_APPLICATION_CREDENTIALS
     );
@@ -25,6 +26,8 @@ router.get('/status', requireSuperAdmin, async (req: AuthenticatedRequest, res: 
       driveEmail: config.driveEmail || 'twinginfobd@gmail.com',
       folderName: config.folderName || 'TWING_HISABI_DATABASE',
       hasCredentials,
+      driveWebhookUrl: config.driveWebhookUrl || '',
+      hasWebhook: Boolean(config.driveWebhookUrl && config.driveWebhookUrl.trim()),
       autoSyncMinutes: config.autoSyncMinutes || 10,
       lastSyncTime: config.lastSyncTime || null,
       lastSyncStatus: config.lastSyncStatus || 'idle',
@@ -40,13 +43,14 @@ router.get('/status', requireSuperAdmin, async (req: AuthenticatedRequest, res: 
 // 2. Save Google Drive Configuration
 router.post('/config', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { isEnabled, driveEmail, folderName, serviceAccountKeyJson, autoSyncMinutes } = req.body;
+    const { isEnabled, driveEmail, folderName, serviceAccountKeyJson, driveWebhookUrl, autoSyncMinutes } = req.body;
 
     const updated = saveGoogleDriveConfig({
       isEnabled: isEnabled !== false,
       driveEmail: driveEmail ? driveEmail.trim() : 'twinginfobd@gmail.com',
       folderName: folderName ? folderName.trim() : 'TWING_HISABI_DATABASE',
       serviceAccountKeyJson: serviceAccountKeyJson !== undefined ? serviceAccountKeyJson : undefined,
+      driveWebhookUrl: driveWebhookUrl !== undefined ? driveWebhookUrl.trim() : undefined,
       autoSyncMinutes: Number(autoSyncMinutes) || 10,
     });
 
@@ -58,7 +62,8 @@ router.post('/config', requireSuperAdmin, async (req: AuthenticatedRequest, res:
         driveEmail: updated.driveEmail,
         folderName: updated.folderName,
         autoSyncMinutes: updated.autoSyncMinutes,
-        hasCredentials: Boolean(updated.serviceAccountKeyJson),
+        driveWebhookUrl: updated.driveWebhookUrl,
+        hasCredentials: Boolean(updated.serviceAccountKeyJson || updated.driveWebhookUrl),
       },
     });
   } catch (err: any) {

@@ -1,10 +1,9 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import cors from 'cors';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
-import { initializeDatabaseSchema } from './server/db';
+import { initializeDatabaseSchema, getDbPool, inMemoryStore } from './server/db';
 import authRoutes from './server/routes/authRoutes';
 import customerRoutes from './server/routes/customerRoutes';
 import transactionRoutes from './server/routes/transactionRoutes';
@@ -16,16 +15,13 @@ import notificationRoutes from './server/routes/notificationRoutes';
 import adminRoutes from './server/routes/adminRoutes';
 import smsRoutes from './server/routes/smsRoutes';
 import productRoutes from './server/routes/productRoutes';
-import publicStoreRoutes from './server/routes/publicStoreRoutes';
 import mediaRoutes from './server/routes/mediaRoutes';
-import marketplaceRoutes from './server/routes/marketplaceRoutes';
 import googleDriveRoutes from './server/routes/googleDriveRoutes';
 import { initGoogleDriveSync } from './server/services/googleDriveService';
 import { migrateDataToPostgres } from './server/migration';
 import { requireSuperAdmin } from './server/authMiddleware';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { wildcardCors, dynamicSubdomainMiddleware } from './server/middleware/subdomainMiddleware';
-import { injectProductSeo, injectMarketplaceSeo } from './server/services/productSeoHelper';
 
 // Ensure process.env.PORT is not set to 8080 (which is reserved by Nginx reverse proxy)
 if (process.env.PORT === '8080') {
@@ -42,8 +38,6 @@ if (process.env.PORT === '8080') {
 async function startServer() {
   const app = express();
 
-  // Support CLI arguments --port <port> or -p <port> passed by dev server runners,
-  // falling back to 3000 (never 8080 which is reserved by Nginx proxy).
   let PORT = 3000;
   const args = process.argv.slice(2);
   const portArgIdx = args.findIndex((arg) => arg === '--port' || arg === '-p');
@@ -63,14 +57,14 @@ async function startServer() {
   app.set('trust proxy', true);
 
   // Security Headers Middleware
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
-  // Dynamic Wildcard CORS for *.twinghisabi.site, root domain & dev environments
+  // Dynamic Wildcard CORS & Base Middleware
   app.use(wildcardCors);
   app.use(dynamicSubdomainMiddleware);
   app.use(express.json({ limit: '20mb' }));
@@ -88,13 +82,42 @@ async function startServer() {
   });
 
   // Health Check
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      service: 'Twing Store Backend API',
-      database: 'Neon PostgreSQL',
+      service: 'Twing Hisabi Backend API',
+      database: 'Google Drive & Cloud DB',
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // Dynamic Google AdSense ads.txt endpoint
+  app.get('/ads.txt', async (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    try {
+      let adSettings: any = null;
+      const pool = getDbPool();
+      if (pool) {
+        const result = await pool.query("SELECT data FROM system_config WHERE id = 'system_ad_settings' LIMIT 1").catch(() => null);
+        if (result && result.rows.length > 0 && result.rows[0].data) {
+          adSettings = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
+        }
+      }
+      if (!adSettings && inMemoryStore.system_config?.['system_ad_settings']) {
+        adSettings = inMemoryStore.system_config['system_ad_settings'];
+      }
+
+      const rawPubId = String(adSettings?.adsensePublisherId || adSettings?.admobAppId || '').trim();
+      const pubMatch = rawPubId.match(/pub-(\d{10,20})/);
+      if (pubMatch) {
+        return res.send(`google.com, pub-${pubMatch[1]}, DIRECT, f08c47fec0942fa0\n`);
+      }
+
+      return res.send('# Google AdSense Publisher ID not configured yet. Add ca-pub-XXXXXXXXXXXXXXXX in Super Admin -> Ads Management.\n');
+    } catch {
+      return res.send('# ads.txt temporarily unavailable\n');
+    }
   });
 
   // Mount API Endpoints
@@ -109,8 +132,6 @@ async function startServer() {
   app.use('/api/admin', adminRoutes);
   app.use('/api/sms', smsRoutes);
   app.use('/api/products', productRoutes);
-  app.use('/api/public/store', publicStoreRoutes);
-  app.use('/api/marketplace', marketplaceRoutes);
   app.use('/api/media', mediaRoutes);
   app.use('/api/admin/google-drive', googleDriveRoutes);
 
@@ -170,6 +191,9 @@ Allow: /
 Disallow: /api/
 Disallow: /admin/
 
+User-agent: Mediapartners-Google
+Allow: /
+
 User-agent: *
 Allow: /
 Disallow: /api/
@@ -193,97 +217,13 @@ Sitemap: ${baseUrl}/sitemap.xml
       appType: 'spa',
     });
 
-    // Intercept social crawlers (Facebook, WhatsApp, Twitter, Telegram, LinkedIn) & direct HTML requests for products
-    app.use(async (req, res, next) => {
-      if (req.method !== 'GET') return next();
-      const rawPath = req.path;
-      const rawHost = req.headers.host || 'localhost:3000';
-      const productId = (req.query.product || req.query.p || rawPath.match(/^\/(?:product|p)\/([^/]+)/)?.[1]) as string | undefined;
-      const userAgent = (req.headers['user-agent'] || '').toLowerCase();
-      const isCrawler = /bot|crawler|spider|facebookexternalhit|facebot|whatsapp|twitterbot|telegrambot|linkedinbot|discordbot|slackbot|applebot/i.test(userAgent);
-
-      const isMarketplace =
-        rawHost.startsWith('centralmarketplace.') ||
-        rawHost.startsWith('marketplace.') ||
-        rawPath === '/marketplace' ||
-        rawPath.startsWith('/marketplace/') ||
-        req.query.marketplace === '1';
-
-      if (productId && (isCrawler || req.accepts('html'))) {
-        try {
-          const indexPath = path.join(process.cwd(), 'index.html');
-          if (fs.existsSync(indexPath)) {
-            let html = fs.readFileSync(indexPath, 'utf-8');
-            html = await vite.transformIndexHtml(req.originalUrl, html);
-            const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-            const fullUrl = `${protocol}://${rawHost}${req.originalUrl}`;
-            html = await injectProductSeo(html, productId, rawHost, fullUrl);
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            return res.send(html);
-          }
-        } catch (e) {
-          console.error('Error in dev product SEO interceptor:', e);
-        }
-      } else if (isMarketplace && (isCrawler || req.accepts('html'))) {
-        try {
-          const indexPath = path.join(process.cwd(), 'index.html');
-          if (fs.existsSync(indexPath)) {
-            let html = fs.readFileSync(indexPath, 'utf-8');
-            html = await vite.transformIndexHtml(req.originalUrl, html);
-            const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-            const fullUrl = `${protocol}://${rawHost}${req.originalUrl}`;
-            html = injectMarketplaceSeo(html, fullUrl);
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            return res.send(html);
-          }
-        } catch (e) {
-          console.error('Error in dev marketplace SEO interceptor:', e);
-        }
-      }
-      next();
-    });
-
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
 
-    app.get('*', async (req, res) => {
-      const rawPath = req.path;
-      const rawHost = req.headers.host || 'twinghisabi.site';
-      const productId = (req.query.product || req.query.p || rawPath.match(/^\/(?:product|p)\/([^/]+)/)?.[1]) as string | undefined;
+    app.get('*', (_req, res) => {
       const indexPath = path.join(distPath, 'index.html');
-
-      const isMarketplace =
-        rawHost.startsWith('centralmarketplace.') ||
-        rawHost.startsWith('marketplace.') ||
-        rawPath === '/marketplace' ||
-        rawPath.startsWith('/marketplace/') ||
-        req.query.marketplace === '1';
-
-      if (productId && fs.existsSync(indexPath)) {
-        try {
-          let html = fs.readFileSync(indexPath, 'utf-8');
-          const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-          const fullUrl = `${protocol}://${rawHost}${req.originalUrl}`;
-          html = await injectProductSeo(html, productId, rawHost, fullUrl);
-          res.setHeader('Content-Type', 'text/html; charset=utf-8');
-          return res.send(html);
-        } catch (e) {
-          console.error('Error injecting product SEO in prod:', e);
-        }
-      } else if (isMarketplace && fs.existsSync(indexPath)) {
-        try {
-          let html = fs.readFileSync(indexPath, 'utf-8');
-          const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-          const fullUrl = `${protocol}://${rawHost}${req.originalUrl}`;
-          html = injectMarketplaceSeo(html, fullUrl);
-          res.setHeader('Content-Type', 'text/html; charset=utf-8');
-          return res.send(html);
-        } catch (e) {
-          console.error('Error injecting marketplace SEO in prod:', e);
-        }
-      }
       res.sendFile(indexPath);
     });
   }
@@ -291,7 +231,6 @@ Sitemap: ${baseUrl}/sitemap.xml
   // Start listening immediately on all interfaces (dual-stack IPv4 & IPv6)
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`🚀 Server running on http://localhost:${PORT}`);
-    // Initialize DB schema & seeds in background without blocking server startup
     initializeDatabaseSchema()
       .then(() => {
         SubscriptionEngine.start();

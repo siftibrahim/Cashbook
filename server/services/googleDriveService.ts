@@ -8,6 +8,7 @@ export interface GoogleDriveConfig {
   driveEmail: string;
   folderName: string;
   serviceAccountKeyJson: string; // JSON string of Google Cloud Service Account
+  driveWebhookUrl?: string; // Google Apps Script Web App URL (bypasses OAuth origin_mismatch)
   clientEmail?: string;
   privateKey?: string;
   autoSyncMinutes: number;
@@ -26,6 +27,7 @@ const DEFAULT_CONFIG: GoogleDriveConfig = {
   driveEmail: 'twinginfobd@gmail.com',
   folderName: 'TWING_HISABI_DATABASE',
   serviceAccountKeyJson: '',
+  driveWebhookUrl: '',
   autoSyncMinutes: 10,
   lastSyncStatus: 'idle',
   lastSyncMessage: 'ড্রাইভ সংযোগ প্রস্তুত হচ্ছে...',
@@ -200,6 +202,57 @@ export async function uploadDatabaseToDrive(source: string = 'auto_sync'): Promi
   saveGoogleDriveConfig({ lastSyncStatus: 'syncing', lastSyncMessage: 'গুগল ড্রাইভে ডাটা আপলোড হচ্ছে...' });
 
   try {
+    // 0. Support Google Apps Script Web App URL (Zero-Configuration Google Drive)
+    if (currentConfig.driveWebhookUrl && currentConfig.driveWebhookUrl.trim()) {
+      const stats = {
+        users: inMemoryStore.users?.length || 0,
+        customers: inMemoryStore.customers?.length || 0,
+        transactions: inMemoryStore.transactions?.length || 0,
+        products: inMemoryStore.products?.length || 0,
+      };
+
+      const payload = {
+        exportVersion: '2.5.0-gdrive',
+        exportedAt: Date.now(),
+        exportedAtIso: new Date().toISOString(),
+        source,
+        targetDriveEmail: currentConfig.driveEmail || 'twinginfobd@gmail.com',
+        data: {
+          users: inMemoryStore.users || [],
+          stores: inMemoryStore.stores || [],
+          customers: inMemoryStore.customers || [],
+          transactions: inMemoryStore.transactions || [],
+          expenses: inMemoryStore.expenses || [],
+          products: inMemoryStore.products || [],
+          payments: inMemoryStore.payments || [],
+          system_config: inMemoryStore.system_config || {},
+        },
+      };
+
+      const webhookRes = await fetch(currentConfig.driveWebhookUrl.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save', payload }),
+      });
+
+      if (!webhookRes.ok) {
+        throw new Error(`গুগল ড্রাইভ ওয়েব স্ক্রিপ্ট রেসপন্স এরর (${webhookRes.status})`);
+      }
+
+      saveGoogleDriveConfig({
+        lastSyncTime: Date.now(),
+        lastSyncStatus: 'success',
+        lastSyncMessage: `✅ গুগল ড্রাইভে (${currentConfig.driveEmail}) সফলভাবে ব্যাকআপ সংরক্ষিত হয়েছে! (${stats.users} জন ইউজার, ${stats.customers} জন কাস্টমার)`,
+      });
+
+      return {
+        success: true,
+        message: `✅ গুগল ড্রাইভে (${currentConfig.driveEmail}) সফলভাবে ডাটাবেজ ব্যাকআপ সম্পন্ন হয়েছে!`,
+        timestamp: Date.now(),
+        stats,
+      };
+    }
+
     const { drive, authEmail } = getDriveClient();
     const folderId = await findOrCreateDriveFolder(drive, currentConfig.folderName || 'TWING_HISABI_DATABASE');
 

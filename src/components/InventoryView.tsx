@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { Product, StoreProfile } from '../types';
 import { formatMoney } from '../utils/storage';
-import { marketplaceApi } from '../services/marketplaceService';
 import {
   PRODUCT_IMAGE_PRESETS,
   compressProductImage,
@@ -81,7 +80,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
-  const [isListedOnMarketplace, setIsListedOnMarketplace] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -186,7 +184,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setImageUrl('');
     setOriginalUploadedImage('');
     setDescription('');
-    setIsListedOnMarketplace(true);
     setShowPresetPicker(false);
     setShowUrlInput(false);
     setIsModalOpen(true);
@@ -205,7 +202,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setImageUrl(p.imageUrl || '');
     setOriginalUploadedImage(p.imageUrl || '');
     setDescription(p.description || '');
-    setIsListedOnMarketplace(p.isListedOnMarketplace !== false);
     setShowPresetPicker(false);
     setShowUrlInput(false);
     setIsModalOpen(true);
@@ -245,14 +241,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       ? customCategoryInput.trim()
       : (category || 'অন্যান্য');
 
-    if (isCustomCategoryMode && customCategoryInput.trim()) {
-      marketplaceApi.createCategory({
-        nameBn: customCategoryInput.trim(),
-        icon: '📦',
-        vendorId: store.id,
-      }).catch(() => {});
-    }
-
     const finalImageUrl = imageUrl.trim() || (editingProduct ? (editingProduct.imageUrl || '') : getFallbackProductImage(name.trim(), finalCategory));
 
     if (editingProduct) {
@@ -268,7 +256,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         minStockAlert: Number(minAlert || 10),
         imageUrl: finalImageUrl,
         description: description.trim(),
-        isListedOnMarketplace,
         updatedAt: Date.now(),
       });
       onShowToast(`'${name}' পণ্য আপডেট করা হয়েছে`);
@@ -285,7 +272,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         minStockAlert: Number(minAlert || 10),
         imageUrl: finalImageUrl,
         description: description.trim(),
-        isListedOnMarketplace,
         updatedAt: Date.now(),
       };
       onAddProduct(newProd);
@@ -494,30 +480,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const updated = !p.isListedOnMarketplace;
-                        onUpdateProduct({ ...p, isListedOnMarketplace: updated, updatedAt: Date.now() });
-                        onShowToast(updated ? `🛍️ '${p.name}' TWING Marketplace-এ সফলভাবে প্রকাশিত হয়েছে!` : `'${p.name}' মার্কেটপ্লেস থেকে সরানো হয়েছে`);
-                      }}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black transition cursor-pointer flex items-center gap-1 border ${
-                        p.isListedOnMarketplace
-                          ? 'bg-blue-50 text-[#0b63e5] border-blue-200 hover:bg-blue-100'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-blue-50 hover:text-[#0b63e5] hover:border-blue-300'
-                      }`}
-                      title={p.isListedOnMarketplace ? "মার্কেটপ্লেস থেকে বাদ দিন" : "Publish to TWING Marketplace"}
-                    >
-                      <span>🛍️</span>
-                      <span>{p.isListedOnMarketplace ? 'TWING Marketplace লাইভ' : 'Publish to TWING Marketplace'}</span>
-                    </button>
-                    {p.isListedOnMarketplace && (
-                      <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full">
-                        ✓ সিঙ্কড
-                      </span>
-                    )}
-                  </div>
                 </div>
 
                 {/* Stock Controls & Actions */}
@@ -704,7 +666,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 text-teal-700" />
-                    <span>পণ্যের ছবি (ই-কমার্স ও ইনভেনটরি)</span>
+                    <span>পণ্যের ছবি (পিওএস ও ইনভেন্টরি)</span>
                   </label>
                   {imageUrl && (
                     <button
@@ -917,7 +879,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               {/* Product Short Description */}
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
-                  পণ্যের সংক্ষিপ্ত বিবরণ (অনলাইন স্টোরের জন্য ঐচ্ছিক)
+                  পণ্যের সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)
                 </label>
                 <textarea
                   rows={2}
@@ -981,25 +943,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
               </div>
 
-              {/* Publish to TWING Marketplace Listing Toggle */}
-              <div className="p-3.5 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-xl shrink-0">🛍️</span>
-                  <div>
-                    <p className="text-xs font-black text-[#0b63e5]">Publish to TWING Marketplace</p>
-                    <p className="text-[11px] text-slate-600">আপনার পণ্য TWING Marketplace-এ প্রকাশ করুন এবং অনলাইনে ব্যবসা বৃদ্ধি করুন। একই স্টক ও ইনভেন্টরি ব্যবহৃত হবে।</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsListedOnMarketplace(!isListedOnMarketplace)}
-                  className={`w-12 h-6 flex items-center rounded-full p-1 transition-colors duration-200 ease-in-out shrink-0 cursor-pointer ${
-                    isListedOnMarketplace ? 'bg-[#0b63e5] justify-end' : 'bg-slate-300 justify-start'
-                  }`}
-                >
-                  <div className="bg-white w-4 h-4 rounded-full shadow-md transform transition" />
-                </button>
-              </div>
               </div>
 
               {/* Sticky Footer Action Buttons */}

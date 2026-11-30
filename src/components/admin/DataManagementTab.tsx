@@ -79,6 +79,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
   const [driveEmailInput, setDriveEmailInput] = useState('twinginfobd@gmail.com');
   const [folderNameInput, setFolderNameInput] = useState('TWING_HISABI_DATABASE');
   const [serviceAccountKeyInput, setServiceAccountKeyInput] = useState('');
+  const [driveWebhookUrlInput, setDriveWebhookUrlInput] = useState('');
   const [autoSyncMinutesInput, setAutoSyncMinutesInput] = useState(10);
   const [savingDriveConfig, setSavingDriveConfig] = useState(false);
 
@@ -94,6 +95,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
       if (res.driveEmail) setDriveEmailInput(res.driveEmail);
       if (res.folderName) setFolderNameInput(res.folderName);
       if (res.autoSyncMinutes) setAutoSyncMinutesInput(res.autoSyncMinutes);
+      if ((res as any).driveWebhookUrl) setDriveWebhookUrlInput((res as any).driveWebhookUrl);
       setClientDrive(getGoogleDriveStatus());
     } catch (err: any) {
       console.warn('Could not load drive status:', err);
@@ -228,6 +230,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
         folderName: folderNameInput.trim(),
         autoSyncMinutes: Number(autoSyncMinutesInput) || 10,
         serviceAccountKeyJson: serviceAccountKeyInput.trim() ? serviceAccountKeyInput.trim() : undefined,
+        driveWebhookUrl: driveWebhookUrlInput.trim() ? driveWebhookUrlInput.trim() : undefined,
       });
       onShowToast(res.message || '✅ গুগল ড্রাইভ সেটিংস সফলভাবে সংরক্ষিত হয়েছে!');
       setShowDriveConfig(false);
@@ -238,6 +241,20 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
     } finally {
       setSavingDriveConfig(false);
     }
+  };
+
+  const handleServiceAccountFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = ev.target?.result as string;
+      if (content) {
+        setServiceAccountKeyInput(content.trim());
+        onShowToast(`📄 চাবি "${file.name}" সফলভাবে লোড হয়েছে! এবার 'সেটিংস সংরক্ষণ করুন' চাপুন।`);
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleRemoteMigration = async (e: React.FormEvent) => {
@@ -781,27 +798,63 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                  Google Service Account Key JSON (নতুন কি দিতে চাইলে পেস্ট করুন):
+            {/* Option A: Google Apps Script Web App URL (Zero-Configuration Google Drive) */}
+            <div className="p-3.5 bg-blue-50/70 dark:bg-blue-950/30 rounded-xl border border-blue-200 dark:border-blue-800/40 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-blue-900 dark:text-blue-300 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-blue-500" />
+                  পদ্ধতি ১: গুগল ড্রাইভ ওয়েব অ্যাপ URL (সবচেয়ে সহজ - No Origin Mismatch):
                 </label>
-                {driveStatus?.hasCredentials && (
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> পূর্বে সংরক্ষিত কি বিদ্যমান
+                {driveWebhookUrlInput && (
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> লিংক সক্রিয়
                   </span>
                 )}
               </div>
+              <input
+                type="url"
+                value={driveWebhookUrlInput}
+                onChange={(e) => setDriveWebhookUrlInput(e.target.value)}
+                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                className="w-full px-3 py-2 bg-white dark:bg-gray-900 border border-blue-300 dark:border-blue-700 rounded-lg text-xs font-mono text-gray-900 dark:text-gray-100 outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <p className="text-[11px] text-blue-700 dark:text-blue-400 leading-relaxed">
+                💡 <span className="font-semibold">script.google.com</span>-এ আপনার <b>twinginfobd@gmail.com</b> দিয়ে একটি স্ক্রিপ্ট Deploy করে প্রাপ্ত Web App URL এখানে পেস্ট করলে কোনো অরিজিন বা কী জটিলতা ছাড়াই আজীবন অটো-ব্যাকআপ চলবে।
+              </p>
+            </div>
+
+            {/* Option B: Google Cloud Service Account JSON Key */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  পদ্ধতি ২: Google Service Account Key (.json ফাইল বা কোড):
+                </label>
+                {driveStatus?.hasCredentials && (
+                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> চাবি সক্রিয়
+                  </span>
+                )}
+              </div>
+
+              {/* 1-Click File Picker */}
+              <label className="border border-dashed border-emerald-500/40 hover:border-emerald-500 rounded-xl p-2.5 flex items-center justify-center gap-2 cursor-pointer transition bg-emerald-50/40 dark:bg-emerald-950/20 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                <Upload className="w-4 h-4 text-emerald-500" />
+                <span>কম্পিউটার/মোবাইল থেকে ডাউনলোড করা (.json) ফাইল নির্বাচন করুন</span>
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  onChange={handleServiceAccountFile}
+                />
+              </label>
+
               <textarea
-                rows={3}
+                rows={2}
                 value={serviceAccountKeyInput}
                 onChange={(e) => setServiceAccountKeyInput(e.target.value)}
-                placeholder='{"type": "service_account", "project_id": "...", "private_key": "...", "client_email": "..."}'
-                className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono text-gray-900 dark:text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                placeholder='অথবা সরাসরি {"type": "service_account", ...} কোড পেস্ট করুন'
+                className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-mono text-gray-900 dark:text-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
               />
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
-                💡 গুগল ক্লাউড কনসোল থেকে তৈরি করা Service Account JSON Key এখানে পেস্ট করলে সরাসরি twinginfobd@gmail.com ড্রাইভে ফাইল তৈরি হবে।
-              </p>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

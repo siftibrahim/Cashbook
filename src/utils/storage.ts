@@ -1,4 +1,4 @@
-import { Customer, Transaction, StoreProfile, DailyExpense, Product, OnlineStoreConfig, OnlineOrder } from '../types';
+import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../types';
 import { getFallbackProductImage } from './productImages';
 import { safeStorage } from './safeStorage';
 
@@ -458,7 +458,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 5,
     imageUrl: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=600&auto=format&fit=crop&q=80',
     description: 'আমেরিকান অরিজিনাল কার্কল্যান্ড সিগনেচার এক্সট্রা স্ট্রেংথ মিনক্সিডিল টপিক্যাল সলিউশন ৫%। চুল পড়া রোধ ও নতুন চুল গজাতে বিশ্বস্ত।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -477,7 +476,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 10,
     imageUrl: 'https://images.unsplash.com/photo-1608248597359-54d9c79e6e8e?w=600&auto=format&fit=crop&q=80',
     description: 'কানাডিয়ান ব্র্যান্ড দি অর্ডিনারি অরিজিনাল সিরাম। ত্বকের দাগ দূর করে এবং পোরস ছোট করে ত্বকে আনে সতেজ প্রাকৃতিক উজ্জ্বলতা।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -496,7 +494,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 5,
     imageUrl: 'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=600&auto=format&fit=crop&q=80',
     description: 'নরমাল থেকে শুষ্ক ত্বকের জন্য সেরা ক্লিনজার। সিরামাইড ও হায়ালুরোনিক অ্যাসিড সমৃদ্ধ, ত্বক রাখে সতেজ ও নরম।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -515,7 +512,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 5,
     imageUrl: 'https://images.unsplash.com/photo-1607345366928-199ea26cfe3e?w=600&auto=format&fit=crop&q=80',
     description: '১০০% খাঁটি সফট কটন আরামদায়ক প্রিমিয়াম পাঞ্জাবি। উৎসব, নামাজ ও দৈনন্দিন ব্যবহারের জন্য নিখুঁত সেলাই ও ফ্যাব্রিক।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -534,7 +530,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 8,
     imageUrl: 'https://images.unsplash.com/photo-1607006314144-88481358dbb7?w=600&auto=format&fit=crop&q=80',
     description: 'খুশকি দূর করতে এবং চুলের গোড়া শক্ত করতে প্রাকৃতিক টি ট্রি অয়েল ও রোজমেরি নির্জাস সমৃদ্ধ শ্যাম্পু।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -553,7 +548,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 20,
     imageUrl: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=500&auto=format&fit=crop&q=80',
     description: 'উন্নত মানের প্রিমিয়াম মিনিকেট চাল, রান্নায় ঝরঝরে ও সুস্বাদু।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -572,7 +566,6 @@ export const INITIAL_PRODUCTS: Product[] = [
     minStockAlert: 5,
     imageUrl: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=500&auto=format&fit=crop&q=80',
     description: '১০০% বিশুদ্ধ পরিশোধিত সয়াবিন তেল, ভিটামিন এ ও ডি সমৃদ্ধ।',
-    isPublishedOnline: true,
     updatedAt: Date.now(),
   },
   {
@@ -663,145 +656,6 @@ export function saveProducts(products: Product[], userId?: string): void {
   }
 }
 
-export function getDefaultOnlineStoreConfig(storeName?: string, phone?: string): OnlineStoreConfig {
-  const cleanName = (storeName && storeName !== 'আমার দোকান' ? storeName : 'আমার অনলাইন স্টোর').trim();
-  // generate slug from latin chars or phone suffix
-  const latinSlug = cleanName
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .trim()
-    .replace(/\s+/g, '-')
-    .substring(0, 25);
-  const phoneSuffix = phone ? phone.replace(/[^0-9]/g, '').slice(-4) : Math.random().toString(36).substring(2, 6);
-  const baseSlug = latinSlug || `shop-${phoneSuffix}`;
-
-  return {
-    isEnabled: true,
-    storeSlug: baseSlug,
-    storeName: cleanName,
-    tagline: 'সেরা মানের পণ্য, দ্রুত হোম ডেলিভারি ও সুলভ মূল্য',
-    category: 'জেনারেল স্টোর ও ফ্যাশন',
-    phone: phone || '',
-    whatsappPhone: phone || '',
-    address: 'ঢাকা, বাংলাদেশ',
-    customDomain: '',
-    customDomainVerified: false,
-    customDomainStatus: 'pending',
-    themeColor: 'teal',
-    announcement: '🎉 আমাদের অনলাইন শপে স্বাগতম! সারা দেশে ক্যাশ অন ডেলিভারি সুবিধা!',
-    deliveryInsideDhaka: 60,
-    deliveryOutsideDhaka: 120,
-    freeDeliveryAbove: 1500,
-    minOrderAmount: 0,
-    deliveryTimeEstimate: '১২-২৪ ঘণ্টা',
-    acceptCOD: true,
-    acceptBkash: true,
-    bkashNumber: phone || '',
-    bkashType: 'merchant',
-    acceptNagad: true,
-    nagadNumber: phone || '',
-    nagadType: 'personal',
-    acceptRocket: false,
-    rocketNumber: '',
-    rocketType: 'personal',
-    paymentInstructions: 'বিকাশ বা নগদে পেমেন্ট করার পর ট্রানজেকশন আইডি প্রদান করুন অথবা ক্যাশ অন ডেলিভারিতে অর্ডার কনফার্ম করুন।',
-    bannerStyle: 'neon',
-    bannerTitle: 'BEST PICKS OF THE WEEK',
-    bannerSubtitle: 'সেরা মানের স্কিনকেয়ার, মেডিসিন ও পাঞ্জাবিতে আকর্ষণীয় ছাড়!',
-    bannerTag: 'হট ডিল',
-    bannerDiscountText: 'UP TO 55% DISCOUNT',
-    bannerUrl: '',
-    logoUrl: '',
-    supportWhatsAppMessage: 'আসসালামু আলাইকুম, আমি আপনার অনলাইন স্টোর থেকে কেনাকাটা বিষয়ে জানতে চাই।',
-    supportHours: 'সকাল ৯:০০ - রাত ১০:০০',
-    facebookUrl: '',
-    includeDemoProducts: false,
-    publishedProductIds: [],
-    isStoreAllowedByAdmin: false,
-    adminStoreStatus: 'disabled',
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-}
-
-export function loadOnlineStoreConfig(userId?: string, storeName?: string, phone?: string): OnlineStoreConfig {
-  try {
-    const uid = userId || getActiveUserId();
-    const key = getUserStorageKey('online_store_config', uid);
-    const raw = localStorage.getItem(key);
-    
-    // Check if user is super admin
-    let isSuperAdmin = uid === 'usr_super_admin';
-    try {
-      const userRaw = localStorage.getItem('twing_user_data') || localStorage.getItem('twing_auth_user');
-      if (userRaw) {
-        const u = JSON.parse(userRaw);
-        if (u?.role === 'super_admin' || u?.email === 'siftibrahim@gmail.com') isSuperAdmin = true;
-      }
-    } catch {}
-
-    const def = getDefaultOnlineStoreConfig(storeName, phone);
-    if (isSuperAdmin) {
-      def.isStoreAllowedByAdmin = true;
-      def.adminStoreStatus = 'active';
-    }
-
-    if (!raw) {
-      return def;
-    }
-    const parsed = JSON.parse(raw);
-    const resolvedIsAllowed = isSuperAdmin ? true : (parsed.isStoreAllowedByAdmin === true);
-    const resolvedStatus = isSuperAdmin
-      ? 'active'
-      : (parsed.adminStoreStatus || (resolvedIsAllowed ? 'active' : 'disabled'));
-
-    return {
-      ...def,
-      ...parsed,
-      isStoreAllowedByAdmin: resolvedIsAllowed,
-      adminStoreStatus: resolvedStatus,
-      storeSlug: parsed.storeSlug || def.storeSlug,
-    };
-  } catch (e) {
-    console.error('Error loading online store config:', e);
-    return getDefaultOnlineStoreConfig(storeName, phone);
-  }
-}
-
-export function saveOnlineStoreConfig(config: OnlineStoreConfig, userId?: string): void {
-  try {
-    const uid = userId || getActiveUserId();
-    const key = getUserStorageKey('online_store_config', uid);
-    localStorage.setItem(key, JSON.stringify({ ...config, updatedAt: Date.now() }));
-  } catch (e) {
-    console.error('Error saving online store config:', e);
-  }
-}
-
-export function loadOnlineOrders(userId?: string): OnlineOrder[] {
-  try {
-    const uid = userId || getActiveUserId();
-    const key = getUserStorageKey('online_orders', uid);
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    console.error('Error loading online orders:', e);
-    return [];
-  }
-}
-
-export function saveOnlineOrders(orders: OnlineOrder[], userId?: string): void {
-  try {
-    const uid = userId || getActiveUserId();
-    const key = getUserStorageKey('online_orders', uid);
-    localStorage.setItem(key, JSON.stringify(orders));
-  } catch (e) {
-    console.error('Error saving online orders:', e);
-  }
-}
-
 export function resetAllData(userId?: string): void {
   try {
     const uid = userId || getActiveUserId();
@@ -810,7 +664,6 @@ export function resetAllData(userId?: string): void {
     saveStoreProfile(DEFAULT_STORE, uid);
     saveDailyExpenses([], uid);
     saveProducts([], uid);
-    saveOnlineOrders([], uid);
   } catch (e) {
     console.error('Error resetting data:', e);
   }

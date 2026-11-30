@@ -4,14 +4,9 @@ import {
   Bell,
   CheckCheck,
   X,
-  AlertTriangle,
-  Info,
   Clock,
-  Sparkles,
-  CreditCard,
   Headphones,
   ShieldCheck,
-  ChevronRight,
   Trash2,
 } from 'lucide-react';
 
@@ -22,7 +17,6 @@ interface UserNotificationModalProps {
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead: () => void;
   onDeleteNotification?: (id: string) => void;
-  onOpenSubscription?: () => void;
   onOpenSupport?: () => void;
 }
 
@@ -33,7 +27,6 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
   onMarkAsRead,
   onMarkAllAsRead,
   onDeleteNotification,
-  onOpenSubscription,
   onOpenSupport,
 }) => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'urgent'>('all');
@@ -228,11 +221,6 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {getPriorityBadge(notif.priority)}
-                      {notif.type === 'subscription_expired' && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                          সাবস্ক্রিপশন
-                        </span>
-                      )}
                       {notif.type === 'payment_receipt' && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           পেমেন্ট
@@ -278,26 +266,6 @@ export const UserNotificationModal: React.FC<UserNotificationModalProps> = ({
                   {/* Contextual Action Buttons */}
                   <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2">
-                      {(notif.type === 'subscription_expired' ||
-                        notif.type === 'subscription_warning' ||
-                        notif.message.includes('সাবস্ক্রিপশন') ||
-                        notif.message.includes('মেয়াদ')) &&
-                        onOpenSubscription && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (isUnread) onMarkAsRead(notif.id);
-                              onClose();
-                              onOpenSubscription();
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition shadow-xs cursor-pointer active:scale-95"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" />
-                            <span>প্যাকেজ রিনিউ করুন</span>
-                          </button>
-                        )}
-
                       {(notif.type === 'security' || notif.message.includes('সাপোর্ট')) &&
                         onOpenSupport && (
                           <button

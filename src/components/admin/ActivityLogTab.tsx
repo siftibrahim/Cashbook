@@ -36,7 +36,6 @@ type AuditCategory =
   | 'all'
   | 'payment'
   | 'user'
-  | 'marketplace'
   | 'sms'
   | 'system';
 
@@ -83,45 +82,6 @@ export function getAuditActionMeta(action: string, targetEntity?: string): {
     };
   }
 
-  if (
-    act.includes('MARKETPLACE') ||
-    act.includes('MALL') ||
-    act.includes('ORDER') ||
-    act.includes('VENDOR') ||
-    act.includes('SETTLEMENT') ||
-    act.includes('KYC') ||
-    entity.includes('marketplace') ||
-    entity.includes('order') ||
-    entity.includes('vendor')
-  ) {
-    if (act.includes('PAYMENT_APPROVE')) {
-      return {
-        labelBn: 'মার্কেটপ্লেস পেমেন্ট অনুমোদন',
-        category: 'marketplace',
-        badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/30',
-      };
-    }
-    if (act.includes('STATUS') || act.includes('ORDER')) {
-      return {
-        labelBn: 'মার্কেটপ্লেস অর্ডার আপডেট',
-        category: 'marketplace',
-        badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
-      };
-    }
-    if (act.includes('PRODUCT')) {
-      return {
-        labelBn: 'মার্কেটপ্লেস প্রোডাক্ট মডারেশন',
-        category: 'marketplace',
-        badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
-      };
-    }
-    return {
-      labelBn: 'সেন্ট্রাল মার্কেটপ্লেস অডিট',
-      category: 'marketplace',
-      badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
-    };
-  }
-
   if (act.includes('SMS') || act.includes('TAGADA') || entity.includes('sms')) {
     if (act.includes('APPROVE')) {
       return {
@@ -146,20 +106,11 @@ export function getAuditActionMeta(action: string, targetEntity?: string): {
 
   if (
     act.includes('USER') ||
-    act.includes('SUBSCRIPTION') ||
-    act.includes('STORE') ||
     act.includes('SHOP') ||
     act.includes('STAFF') ||
     entity.includes('user') ||
     entity.includes('staff')
   ) {
-    if (act.includes('EXTEND') || act.includes('SUBSCRIPTION')) {
-      return {
-        labelBn: 'সাবস্ক্রিপশন আপডেট',
-        category: 'user',
-        badgeClass: 'bg-violet-500/20 text-violet-300 border-violet-500/30',
-      };
-    }
     if (act.includes('DELETE') || act.includes('SUSPEND')) {
       return {
         labelBn: 'ইউজার অ্যাক্সেস কন্ট্রোল',
@@ -175,7 +126,7 @@ export function getAuditActionMeta(action: string, targetEntity?: string): {
       };
     }
     return {
-      labelBn: 'ইউজার ও স্টোর ম্যানেজমেন্ট',
+      labelBn: 'ইউজার ম্যানেজমেন্ট',
       category: 'user',
       badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
     };
@@ -215,7 +166,7 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
 
     let todayCount = 0;
     let paymentCount = 0;
-    let marketplaceCount = 0;
+    let smsCount = 0;
     let userCount = 0;
     let systemCount = 0;
 
@@ -225,7 +176,7 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
       }
       const meta = getAuditActionMeta(log.action, log.targetEntity);
       if (meta.category === 'payment') paymentCount++;
-      else if (meta.category === 'marketplace') marketplaceCount++;
+      else if (meta.category === 'sms') smsCount++;
       else if (meta.category === 'user') userCount++;
       else systemCount++;
     });
@@ -234,7 +185,7 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
       total: safeLogs.length,
       todayCount,
       paymentCount,
-      marketplaceCount,
+      smsCount,
       userCount,
       systemCount,
     };
@@ -328,8 +279,6 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
     switch (cat) {
       case 'payment':
         return <CreditCard className="w-4 h-4 text-emerald-400" />;
-      case 'marketplace':
-        return <ShoppingBag className="w-4 h-4 text-indigo-400" />;
       case 'user':
         return <Users className="w-4 h-4 text-blue-400" />;
       case 'sms':
@@ -359,7 +308,7 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                সাবস্ক্রিপশন পেমেন্ট, সেন্ট্রাল মার্কেটপ্লেস, ইউজার কন্ট্রোল এবং সিস্টেম সেটিংসের প্রতিটি পরিবর্তনের নির্ভুল রেকর্ড
+                SMS পেমেন্ট, গুগল অ্যাডস, ইউজার কন্ট্রোল এবং সিস্টেম সেটিংসের প্রতিটি পরিবর্তনের নির্ভুল রেকর্ড
               </p>
             </div>
           </div>
@@ -436,24 +385,24 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
 
           <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800/90">
             <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>সেন্ট্রাল মার্কেটপ্লেস</span>
-              <ShoppingBag className="w-4 h-4 text-cyan-400" />
+              <span>এসএমএস ও গেটওয়ে</span>
+              <MessageSquare className="w-4 h-4 text-sky-400" />
             </div>
-            <div className="text-xl font-black text-cyan-300 mt-1">
-              {stats.marketplaceCount.toLocaleString('bn-BD')}
+            <div className="text-xl font-black text-sky-300 mt-1">
+              {stats.smsCount.toLocaleString('bn-BD')}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">অর্ডার ও ভেন্ডর অডিট</div>
+            <div className="text-[10px] text-slate-500 mt-0.5">SMS প্যাক ও গেটওয়ে অডিট</div>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800/90 col-span-2 sm:col-span-1">
             <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>ইউজার ও স্টোর</span>
+              <span>ইউজার ও স্টাফ</span>
               <Users className="w-4 h-4 text-violet-400" />
             </div>
             <div className="text-xl font-black text-violet-300 mt-1">
               {stats.userCount.toLocaleString('bn-BD')}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">ইউজার, স্টাফ ও স্টোর কন্ট্রোল</div>
+            <div className="text-[10px] text-slate-500 mt-0.5">ইউজার ও স্টাফ কন্ট্রোল</div>
           </div>
         </div>
       </div>
@@ -503,9 +452,8 @@ export const ActivityLogTab: React.FC<ActivityLogTabProps> = ({
             [
               { id: 'all', label: `সব অডিট (${safeLogs.length})` },
               { id: 'payment', label: `পেমেন্ট ও ফিন্যান্স (${stats.paymentCount})` },
-              { id: 'marketplace', label: `সেন্ট্রাল মার্কেটপ্লেস (${stats.marketplaceCount})` },
-              { id: 'user', label: `ইউজার ও সাবস্ক্রিপশন (${stats.userCount})` },
-              { id: 'sms', label: 'এসএমএস ও গেটওয়ে' },
+              { id: 'user', label: `ইউজার ও স্টাফ (${stats.userCount})` },
+              { id: 'sms', label: `এসএমএস ও গেটওয়ে (${stats.smsCount})` },
               { id: 'system', label: `সিস্টেম ও সিকিউরিটি (${stats.systemCount})` },
             ] as { id: AuditCategory; label: string }[]
           ).map((cat) => (

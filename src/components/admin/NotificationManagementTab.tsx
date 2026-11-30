@@ -108,7 +108,7 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
 
   const filteredNotifications = notifications.filter((n) => {
     if (filterNotifTarget === 'all') return true;
-    if (filterNotifTarget === 'broadcast') return n.target === 'all' || n.target === 'active' || n.target === 'expired';
+    if (filterNotifTarget === 'broadcast') return n.target === 'all' || n.target === 'active';
     if (filterNotifTarget === 'specific') return n.target === 'specific';
     return true;
   });
@@ -133,11 +133,10 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
             <label className="block font-bold text-slate-300 mb-2">
               প্রাপক / অডিয়েন্স নির্বাচন <span className="text-rose-400">*</span>
             </label>
-            <div className="grid grid-cols-2 gap-2 mb-3">
+            <div className="grid grid-cols-3 gap-2 mb-3">
               {[
                 { id: 'all', label: `সকল ইউজার (${users.length})`, desc: 'গ্লোবাল নোটিফিকেশন' },
-                { id: 'active', label: 'সক্রিয় ইউজার', desc: 'Active সাবস্ক্রাইবার' },
-                { id: 'expired', label: 'মেয়াদ শেষ ইউজার', desc: 'Expired একাউন্ট' },
+                { id: 'active', label: 'সক্রিয় ইউজার', desc: 'সক্রিয় একাউন্ট' },
                 { id: 'specific', label: 'নির্দিষ্ট এক ইউজার', desc: 'প্রাইভেট নোটিফিকেশন' },
               ].map((opt) => (
                 <button
@@ -241,7 +240,7 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
                                   : 'bg-amber-500/20 text-amber-300'
                               }`}
                             >
-                              {u.status === 'active' ? 'Active' : 'Expired'}
+                              {u.status === 'active' ? 'Active' : u.status === 'suspended' ? 'Suspended' : 'Active'}
                             </span>
                           </button>
                         ))
@@ -263,7 +262,7 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="যেমন: 📢 বিশেষ ছাড়ের অফার / সাবস্ক্রিপশন আপডেট"
+              placeholder="যেমন: 📢 বিশেষ ছাড়ের অফার / নতুন আপডেট"
               className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none"
             />
           </div>
@@ -293,10 +292,9 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
                 className="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-xl text-xs text-white focus:border-teal-500 focus:outline-none cursor-pointer"
               >
                 <option value="general">সাধারণ বার্তা</option>
-                <option value="subscription_warning">মেয়াদ সতর্কবার্তা</option>
-                <option value="subscription_expired">মেয়াদ শেষ নোটিশ</option>
                 <option value="update">ফিচার আপডেট</option>
-                <option value="payment_receipt">পেমেন্ট রিসিপ্ট</option>
+                <option value="payment_receipt">SMS পেমেন্ট রিসিপ্ট</option>
+                <option value="security">সিকিউরিটি নোটিশ</option>
               </select>
             </div>
 
@@ -421,8 +419,6 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
                             ? 'সকল ইউজার (Global)'
                             : notif.target === 'active'
                             ? 'সক্রিয় ইউজার'
-                            : notif.target === 'expired'
-                            ? 'মেয়াদ শেষ ইউজার'
                             : `ইউজার: ${notif.targetUserName || notif.targetUserId}`}
                         </span>
                       </span>

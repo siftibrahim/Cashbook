@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && !id.matches('.*(/|\\.\\.).*');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          request.auth.token.email in [
+            'siftraihan@gmail.com',
+            'siftibrahim@gmail.com',
+            'siftibrahim75@gmail.com',
+            'admin@twing.com'
+          ] &&
+          request.auth.token.email_verified == true
+        ) ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'super_admin'
+        )
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPublicSystemConfigDoc(configId) {
+      return configId in [
+        'system_ad_settings',
+        'system_sms_packages',
+        'app_update_config',
+        'dashboard_banner_settings',
+        'system_tagada_templates'
+      ];
+    }
+
+    function isValidUserWrite() {
+      return request.resource.data.keys().hasAll(['id', 'name', 'role', 'status']) &&
+             request.resource.data.id is string &&
+             request.resource.data.name is string && request.resource.data.name.size() <= 120 &&
+             request.resource.data.role in ['user', 'staff', 'super_admin'] &&
+             request.resource.data.status in ['active', 'suspended', 'pending'];
+    }
+
+    function isValidCustomer() {
+      return request.resource.data.keys().hasAll(['id', 'userId', 'name']) &&
+             request.resource.data.id is string &&
+             request.resource.data.userId is string &&
+             request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 160 &&
+             (!('balance' in request.resource.data) || request.resource.data.balance is number);
+    }
+
+    function isValidTransaction() {
+      return request.resource.data.keys().hasAll(['id', 'userId', 'customerId', 'type', 'amount']) &&
+             request.resource.data.id is string &&
+             request.resource.data.userId is string &&
+             request.resource.data.customerId is string &&
+             request.resource.data.type is string && request.resource.data.type.size() <= 60 &&
+             request.resource.data.amount is number && request.resource.data.amount >= 0;
+    }
+
+    function isValidExpense() {
+      return request.resource.data.keys().hasAll(['id', 'userId', 'title', 'amount']) &&
+             request.resource.data.id is string &&
+             request.resource.data.userId is string &&
+             request.resource.data.title is string && request.resource.data.title.size() <= 200 &&
+             request.resource.data.amount is number && request.resource.data.amount >= 0;
+    }
+
+    function isValidProduct() {
+      return request.resource.data.keys().hasAll(['id', 'userId', 'name', 'sellPrice']) &&
+             request.resource.data.id is string &&
+             request.resource.data.userId is string &&
+             request.resource.data.name is string && request.resource.data.name.size() <= 200 &&
+             request.resource.data.sellPrice is number && request.resource.data.sellPrice >= 0;
+    }
+
+    function isValidStoreProfile() {
+      return request.resource.data.keys().hasAll(['id', 'userId', 'name']) &&
+             request.resource.data.id is string &&
+             request.resource.data.userId is string &&
+             request.resource.data.name is string && request.resource.data.name.size() <= 200;
+    }
+
+    match /users/{userId} {
+      allow read: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) && isAdmin() && isValidUserWrite();
+      allow update: if isValidId(userId) && (
+        isAdmin() ||
+        (isOwner(userId) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'shopName', 'address', 'businessType', 'lastActiveAt']) &&
+         request.resource.data.role == resource.data.role &&
+         request.resource.data.smsBalance == resource.data.smsBalance)
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /store_profiles/{userId} {
+      allow read: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create, update: if isValidId(userId) && isValidStoreProfile() && (isOwner(userId) || isAdmin()) && request.resource.data.userId == userId;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow read: if isValidId(customerId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(customerId) && isValidCustomer() && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidId(customerId) && isValidCustomer() && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(customerId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /transactions/{txId} {
+      allow read: if isValidId(txId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(txId) && isValidTransaction() && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidId(txId) && isValidTransaction() && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(txId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isValidId(expenseId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(expenseId) && isValidExpense() && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidId(expenseId) && isValidExpense() && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(expenseId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /products/{productId} {
+      allow read: if isValidId(productId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(productId) && isValidProduct() && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidId(productId) && isValidProduct() && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(productId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isValidId(paymentId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(paymentId) && isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'pending';
+      allow update, delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /sms_logs/{logId} {
+      allow read: if isValidId(logId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create, update, delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /sms_purchases/{purchaseId} {
+      allow read: if isValidId(purchaseId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(purchaseId) && isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'pending';
+      allow update, delete: if isValidId(purchaseId) && isAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isValidId(notifId) && (isAdmin() || (isSignedIn() && (resource.data.target == 'all' || resource.data.targetUserId == request.auth.uid)));
+      allow write: if isValidId(notifId) && isAdmin();
+    }
+
+    match /user_notification_reads/{readId} {
+      allow read, write: if isValidId(readId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+    }
+
+    match /user_notification_dismissed/{dismissId} {
+      allow read, write: if isValidId(dismissId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+    }
+
+    match /announcements/{annId} {
+      allow read: if isValidId(annId) && (isSignedIn() || resource.data.isActive == true);
+      allow write: if isValidId(annId) && isAdmin();
+    }
+
+    match /staff/{staffId} {
+      allow read, write: if isValidId(staffId) && isAdmin();
+    }
+
+    match /support_messages/{msgId} {
+      allow read: if isValidId(msgId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create: if isValidId(msgId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.sender == 'user' && request.resource.data.text is string && request.resource.data.text.size() <= 4000));
+      allow update, delete: if isValidId(msgId) && isAdmin();
+    }
+
+    match /system_config/{configId} {
+      allow read: if isValidId(configId) && (isAdmin() || isPublicSystemConfigDoc(configId));
+      allow write: if isValidId(configId) && isAdmin();
+    }
+
+    match /admin_activity_logs/{logId} {
+      allow read, write: if isValidId(logId) && isAdmin();
+    }
+
+    match /password_reset_otps/{otpId} {
+      allow read, write: if isValidId(otpId) && isAdmin();
+    }
+
+    match /media_storage/{mediaId} {
+      allow read: if isValidId(mediaId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow create, update: if isValidId(mediaId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.dataBase64 is string && request.resource.data.dataBase64.size() <= 1048576));
+      allow delete: if isValidId(mediaId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

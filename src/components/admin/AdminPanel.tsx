@@ -2,23 +2,19 @@ import React, { useState, useEffect } from 'react';
 import {
   AdminTab,
   AppUser,
-  PaymentRecord,
   SystemPaymentSettings,
   AdminNotification,
   Announcement,
   AppUpdateConfig,
   AdminActivityLog,
   SupportThread,
-  UserStatus,
   StaffMember,
   AdminSession,
 } from '../../types/adminTypes';
 import {
   subscribeToAdminUsers,
-  subscribeToAdminPayments,
   subscribeToPaymentSettings,
   savePaymentSettingsToCloud,
-  processPaymentRefund,
   subscribeToAdminNotifications,
   subscribeToAnnouncements,
   subscribeToAppUpdateConfig,
@@ -27,12 +23,7 @@ import {
   subscribeToStaffMembers,
   saveAppUser,
   updateUserStatus,
-  extendUserSubscription,
   deleteAppUser,
-  approvePayment,
-  rejectPayment,
-  savePaymentRecord,
-  deletePaymentRecord,
   sendAdminNotification,
   deleteNotification,
   saveAnnouncement,
@@ -54,10 +45,7 @@ import {
 import { adminApi } from '../../services/apiService';
 import { AdminDashboardOverview } from './AdminDashboardOverview';
 import { UserManagementTab } from './UserManagementTab';
-import { SubscriptionManagementTab } from './SubscriptionManagementTab';
-import { PaymentManagementTab } from './PaymentManagementTab';
 import { SmsPurchasesTab } from './SmsPurchasesTab';
-import { ExpiredUsersTab } from './ExpiredUsersTab';
 import { SupportManagementTab } from './SupportManagementTab';
 import { NotificationManagementTab } from './NotificationManagementTab';
 import { AnnouncementManagementTab } from './AnnouncementManagementTab';
@@ -71,15 +59,10 @@ import { AdsManagementTab } from './AdsManagementTab';
 import { SuperAdminSecurityTab } from './SuperAdminSecurityTab';
 import { DataManagementTab } from './DataManagementTab';
 import { LiveDbViewerTab } from './LiveDbViewerTab';
-import { OnlineStoreManagementTab } from './OnlineStoreManagementTab';
 import { DashboardBannersTab } from './DashboardBannersTab';
-import { CentralMarketplaceAdminTab } from './CentralMarketplaceAdminTab';
 import {
   LayoutDashboard,
   Users,
-  CreditCard,
-  Receipt,
-  Clock,
   Bell,
   Megaphone,
   DownloadCloud,
@@ -90,28 +73,17 @@ import {
   CheckCircle2,
   RefreshCw,
   LogOut,
-  ChevronRight,
-  UserCog,
-  ShieldAlert,
-  Menu,
   X,
   Sparkles,
-  Zap,
-  Store,
-  Globe,
   Smartphone,
   KeyRound,
-  Sliders,
   Wallet,
   Database,
   Layers,
-  Plug,
   AlertTriangle,
-  ExternalLink,
-  Link2,
-  Lock,
   MessageSquare,
   MessageCircle,
+  Plug,
 } from 'lucide-react';
 
 interface AdminPanelProps {
@@ -149,7 +121,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Real-time State
   const [users, setUsers] = useState<AppUser[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [smsPurchases, setSmsPurchases] = useState<any[]>([]);
   const [paymentSettings, setPaymentSettings] = useState<SystemPaymentSettings>(INITIAL_PAYMENT_SETTINGS);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
@@ -216,7 +187,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   useEffect(() => {
     adminApi.getDbStatus().then(setDbStatus).catch(() => {});
     const unsubUsers = subscribeToAdminUsers(setUsers);
-    const unsubPayments = subscribeToAdminPayments(setPayments);
     const unsubPaymentSettings = subscribeToPaymentSettings(setPaymentSettings);
     const unsubNotifs = subscribeToAdminNotifications(setNotifications);
     const unsubAnn = subscribeToAnnouncements(setAnnouncements);
@@ -231,7 +201,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     return () => {
       unsubUsers();
-      unsubPayments();
       unsubSmsPurchases();
       unsubPaymentSettings();
       unsubNotifs();
@@ -259,11 +228,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       u.shopName !== 'সুপার অ্যাডমিন ড্যাশবোর্ড'
   );
 
-  const pendingPaymentsCount = payments.filter((p) => p.status === 'pending').length;
   const pendingSmsPurchasesCount = smsPurchases.filter((p) => p.status === 'pending').length;
-  const expiredCount = clientUsers.filter((u) => u.subscriptionExpiresAt <= Date.now() || u.status === 'expired').length;
   const unreadSupportCount = supportThreads.reduce((acc, t) => acc + (t.unreadAdminCount || 0), 0);
-  const pendingStoreRequestsCount = clientUsers.filter((u) => u.onlineStoreStatus === 'requested').length;
 
   // Horizontal Tab Bar Items
   const navTabs: TabNavItem[] = [
@@ -333,31 +299,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       isAllowed: isSuperAdmin || hasStaffPermission(effectiveSession, 'users_view'),
     },
     {
-      id: 'online_stores',
-      label: 'অনলাইন স্টোর ম্যানেজমেন্ট',
-      icon: Globe,
-      badge: pendingStoreRequestsCount > 0 ? pendingStoreRequestsCount : undefined,
-      badgeColor: 'bg-amber-400 text-slate-950 font-black animate-pulse',
-      isAllowed: isSuperAdmin || hasStaffPermission(effectiveSession, 'online_store_manage') || hasStaffPermission(effectiveSession, 'users_view'),
-    },
-    {
-      id: 'central_marketplace',
-      label: 'সেন্ট্রাল মার্কেটপ্লেস কন্ট্রোল সিস্টেম',
-      icon: Sliders,
-      badge: 'কন্ট্রোল',
-      badgeColor: 'bg-gradient-to-r from-blue-600 to-indigo-700 text-white font-bold shadow-xs',
-      isAllowed: isSuperAdmin || hasStaffPermission(effectiveSession, 'marketplace_manage'),
-      isSuperOnly: false,
-    },
-    {
-      id: 'payments',
-      label: 'পেমেন্ট রিকোয়েস্ট',
-      icon: Receipt,
-      badge: pendingPaymentsCount > 0 ? pendingPaymentsCount : undefined,
-      badgeColor: 'bg-amber-500 text-slate-950 font-black animate-pulse',
-      isAllowed: isSuperAdmin || hasStaffPermission(effectiveSession, 'payments_view'),
-    },
-    {
       id: 'sms_purchases',
       label: 'SMS পেমেন্ট রিকোয়েস্ট',
       icon: MessageSquare,
@@ -365,22 +306,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       badgeColor: 'bg-teal-500 text-slate-950 font-black animate-pulse',
       isAllowed:
         isSuperAdmin ||
-        hasStaffPermission(effectiveSession, 'sms_purchases_manage') ||
-        hasStaffPermission(effectiveSession, 'payments_view'),
-    },
-    {
-      id: 'expired',
-      label: 'মেয়াদ মনিটরিং',
-      icon: Clock,
-      badge: expiredCount > 0 ? expiredCount : undefined,
-      badgeColor: 'bg-rose-500 text-white',
-      isAllowed: isSuperAdmin || hasStaffPermission(effectiveSession, 'subscriptions_view'),
-    },
-    {
-      id: 'subscriptions',
-      label: 'সাবস্ক্রিপশন প্যাকেজ',
-      icon: CreditCard,
-      isAllowed: isSuperAdmin || hasStaffPermission(effectiveSession, 'subscriptions_view'),
+        hasStaffPermission(effectiveSession, 'sms_purchases_manage'),
     },
     {
       id: 'support',
@@ -462,7 +388,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               Twing Admin Master
             </h1>
             <p className="text-[10px] sm:text-[11px] text-slate-400 leading-tight mt-0.5 truncate max-w-[150px] xs:max-w-[220px] sm:max-w-none">
-              সকল দোকান, স্টাফ, পেমেন্ট ও ব্যাকএন্ড প্রশাসন
+              সকল দোকান, স্টাফ, এসএমএস ও ব্যাকএন্ড প্রশাসন
             </p>
           </div>
         </div>
@@ -574,7 +500,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {activeTab === 'dashboard' && (
             <AdminDashboardOverview
               users={clientUsers}
-              payments={payments}
+              smsPurchases={smsPurchases}
               notifications={notifications}
               announcements={announcements}
               logs={logs}
@@ -589,20 +515,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   showToast('⚠️ এই ফিচারটিতে আপনার স্টাফ অ্যাকাউন্ট থেকে অনুমতি নেই');
                 }
               }}
-              onApprovePayment={(id) => {
-                if (!isSuperAdmin && !hasStaffPermission(effectiveSession, 'payments_approve_reject')) {
-                  showToast('⚠️ পেমেন্ট অনুমোদনের পারমিশন আপনার অ্যাকাউন্টে নেই');
-                  return;
-                }
-                approvePayment(id);
-              }}
-              onRejectPayment={(id) => {
-                if (!isSuperAdmin && !hasStaffPermission(effectiveSession, 'payments_approve_reject')) {
-                  showToast('⚠️ পেমেন্ট বাতিলের পারমিশন আপনার অ্যাকাউন্টে নেই');
-                  return;
-                }
-                rejectPayment(id, 'টাকা জমা হয়নি');
-              }}
             />
           )}
 
@@ -614,7 +526,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               onRefreshDb={checkDbAndRefresh}
               onSaveUser={saveAppUser}
               onUpdateStatus={updateUserStatus}
-              onExtendSubscription={extendUserSubscription}
               onSendNotificationToUser={(uid, title, msg) =>
                 sendAdminNotification({
                   id: 'notif_' + Date.now(),
@@ -634,128 +545,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             />
           )}
 
-          {activeTab === 'online_stores' && (
-            <OnlineStoreManagementTab
-              users={clientUsers}
-              onRefreshUsers={checkDbAndRefresh}
-              showToast={showToast}
-            />
-          )}
-
-          {activeTab === 'central_marketplace' && isSuperAdmin && (
-            <CentralMarketplaceAdminTab isSuperAdmin={isSuperAdmin} />
-          )}
-
-          {activeTab === 'subscriptions' && (
-            <SubscriptionManagementTab
-              users={clientUsers}
-              onExtendSubscription={extendUserSubscription}
-              onShowToast={showToast}
-              onRefreshUsers={checkDbAndRefresh}
-            />
-          )}
-
-          {activeTab === 'payments' && (
-            <PaymentManagementTab
-              payments={payments}
-              users={clientUsers}
-              paymentSettings={paymentSettings}
-              onApprovePayment={async (id, note, activateOnlineStore) => {
-                if (!isSuperAdmin && !hasStaffPermission(effectiveSession, 'payments_approve_reject')) {
-                  showToast('⚠️ পেমেন্ট অনুমোদনের পারমিশন আপনার অ্যাকাউন্টে নেই');
-                  return;
-                }
-                setPayments((prev) =>
-                  prev.map((p) =>
-                    p.id === id
-                      ? { ...p, status: 'approved', approvedAt: Date.now(), adminNotes: note || p.adminNotes }
-                      : p
-                  )
-                );
-                await approvePayment(id, note, activateOnlineStore);
-                showToast('✅ পেমেন্ট সফলভাবে অনুমোদিত হয়েছে' + (activateOnlineStore ? ' এবং অনলাইন স্টোর সক্রিয় হয়েছে' : ''));
-                checkDbAndRefresh();
-              }}
-              onRejectPayment={async (id, reason) => {
-                if (!isSuperAdmin && !hasStaffPermission(effectiveSession, 'payments_approve_reject')) {
-                  showToast('⚠️ পেমেন্ট বাতিলের পারমিশন আপনার অ্যাকাউন্টে নেই');
-                  return;
-                }
-                setPayments((prev) =>
-                  prev.map((p) => (p.id === id ? { ...p, status: 'rejected', rejectedReason: reason } : p))
-                );
-                await rejectPayment(id, reason);
-                showToast('✅ পেমেন্ট বাতিল করা হয়েছে');
-              }}
-              onProcessRefund={async (id, status, reason, amount) => {
-                if (!isSuperAdmin && !hasStaffPermission(effectiveSession, 'payments_approve_reject')) {
-                  showToast('⚠️ রিফান্ড প্রসেস করার পারমিশন আপনার অ্যাকাউন্টে নেই');
-                  return;
-                }
-                setPayments((prev) =>
-                  prev.map((p) =>
-                    p.id === id
-                      ? { ...p, refundStatus: status as any, refundReason: reason, refundAmount: amount }
-                      : p
-                  )
-                );
-                await processPaymentRefund(id, status, reason, amount);
-                showToast('✅ রিফান্ড সফলভাবে সম্পন্ন হয়েছে');
-              }}
-              onAddManualPayment={async (payment) => {
-                if (!isSuperAdmin && !hasStaffPermission(effectiveSession, 'payments_approve_reject')) {
-                  showToast('⚠️ অফলাইন পেমেন্ট এন্ট্রি করার পারমিশন নেই');
-                  return;
-                }
-                setPayments((prev) => [payment, ...prev.filter((p) => p.id !== payment.id)]);
-                await savePaymentRecord(payment);
-                showToast('✅ অফলাইন পেমেন্ট সফলভাবে সংরক্ষিত হয়েছে');
-              }}
-              onDeletePayment={async (id) => {
-                if (!isSuperAdmin) {
-                  showToast('⚠️ শুধুমাত্র সুপার অ্যাডমিন পেমেন্ট রেকর্ড মুছতে পারবেন');
-                  return;
-                }
-                setPayments((prev) => prev.filter((p) => p.id !== id));
-                await deletePaymentRecord(id);
-                showToast('✅ পেমেন্ট রেকর্ড মুছে ফেলা হয়েছে');
-              }}
-              onSavePaymentSettings={async (newSettings) => {
-                if (!isSuperAdmin) {
-                  showToast('⚠️ শুধুমাত্র সুপার অ্যাডমিন পেমেন্ট মেথড কনফিগার করতে পারবেন');
-                  return;
-                }
-                await savePaymentSettingsToCloud(newSettings, effectiveSession.email || currentUserEmail);
-              }}
-              onShowToast={showToast}
-            />
-          )}
-
           {activeTab === 'sms_purchases' && (
             <SmsPurchasesTab
               users={clientUsers}
               onRefreshUsers={checkDbAndRefresh}
-              onShowToast={showToast}
-            />
-          )}
-
-          {activeTab === 'expired' && (
-            <ExpiredUsersTab
-              users={clientUsers}
-              onExtendSubscription={extendUserSubscription}
-              onSendNotificationToUser={(uid, title, msg) =>
-                sendAdminNotification({
-                  id: 'notif_' + Date.now(),
-                  title,
-                  message: msg,
-                  type: 'subscription_expired',
-                  target: 'specific',
-                  targetUserId: uid,
-                  priority: 'high',
-                  createdAt: Date.now(),
-                  isRead: false,
-                })
-              }
               onShowToast={showToast}
             />
           )}

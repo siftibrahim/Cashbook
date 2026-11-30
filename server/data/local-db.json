@@ -532,7 +532,7 @@
       "phone": "01306908115",
       "email": "siftibrahim@gmail.com",
       "is2FAEnabled": true,
-      "updatedAt": 1794332233975
+      "updatedAt": 1796034118216
     },
     "system_payment_settings": {
       "id": "system_payment_settings",
@@ -599,7 +599,7 @@
         "apiKey": "r5y3NpBqR9NOlVf8qUmaQm3VaO6GtzkvpQlrr0iC",
         "isSandbox": false
       },
-      "updatedAt": 1794332233975,
+      "updatedAt": 1796034118216,
       "updatedBy": "siftibrahim@gmail.com"
     },
     "app_update_config": {
@@ -611,7 +611,7 @@
       "updateTitle": "✨ নতুন আপডেট উপলব্ধ (v2.5.0)",
       "releaseNotes": "• দ্রুত পিওএস প্রিন্টিং\n• উন্নত ক্লাউড ব্যাকআপ\n• অফলাইন ট্রানজেকশন সাপোর্ট",
       "downloadUrl": "https://play.google.com/store",
-      "updatedAt": 1794332233975
+      "updatedAt": 1796034118216
     },
     "sms_gateway_config": {
       "provider": "bulksmsbd",
@@ -624,25 +624,21 @@
     "system_ad_settings": {
       "id": "system_ad_settings",
       "isAdsEnabled": true,
-      "adProvider": "admob",
-      "admobAppId": "ca-app-pub-3940256099942544~3347511713",
-      "admobBannerUnitId": "ca-app-pub-3940256099942544/6300978111",
-      "admobInterstitialUnitId": "ca-app-pub-3940256099942544/1033173712",
+      "adProvider": "google_adsense",
+      "adsensePublisherId": "",
+      "bannerAdSlotId": "",
+      "cardAdSlotId": "",
+      "footerAdSlotId": "",
+      "adFormat": "auto",
+      "enableAutoAds": false,
+      "adTestMode": false,
+      "admobAppId": "",
+      "admobBannerUnitId": "",
+      "admobInterstitialUnitId": "",
       "bannerAdEnabled": true,
       "dashboardCardAdEnabled": true,
       "footerBannerAdEnabled": true,
-      "customAds": [
-        {
-          "id": "ad_scanner_machine",
-          "title": "🛍️ সুপার শপ ও ফার্মেসি বারকোড ও কিউআর স্ক্যানার",
-          "description": "দ্রুত ক্যাশ ও পিওএস বিক্রয়ের জন্য হাই-স্পিড বারকোড স্ক্যানার এবং থার্মাল প্রিন্টার অফার।",
-          "badge": "প্রস্তাবিত পার্টনার",
-          "targetUrl": "https://wa.me/8801306908115",
-          "ctaText": "অফার জানুন",
-          "isActive": true
-        }
-      ],
-      "updatedAt": 1794332233975
+      "updatedAt": 1796034118216
     },
     "dashboard_banner_settings": {
       "isEnabled": true,
@@ -673,22 +669,9 @@
           "actionText": "এসএমএস পাঠান",
           "isActive": true,
           "order": 2
-        },
-        {
-          "id": "banner_premium_upgrade",
-          "title": "আনলিমিটেড ক্লাউড ব্যাকআপ ও প্রিমিয়াম সুবিধা",
-          "subtitle": "মাত্র ৫০ টাকা থেকে সাবস্ক্রিপশন নিয়ে নিশ্চিত থাকুন আজীবন",
-          "badgeText": "প্রো অফার",
-          "imageUrl": "",
-          "bgGradient": "amber",
-          "textColor": "dark",
-          "actionType": "subscription",
-          "actionText": "প্যাকেজ দেখুন",
-          "isActive": true,
-          "order": 3
         }
       ],
-      "updatedAt": 1794332233975
+      "updatedAt": 1796034118216
     }
   },
   "admin_activity_logs": [
@@ -699,7 +682,7 @@
       "targetEntity": "System",
       "targetId": "system_core",
       "targetName": "TWING হিসাবি ক্লাউড",
-      "details": "সুপার অ্যাডমিন সিকিউরিটি, সেন্ট্রাল মার্কেটপ্লেস ও অডিট ইঞ্জিন সক্রিয় করা হয়েছে।",
+      "details": "সুপার অ্যাডমিন সিকিউরিটি, গুগল ড্রাইভ ডাটাবেজ ও অডিট ইঞ্জিন সক্রিয় করা হয়েছে।",
       "timestamp": 1792219127360
     }
   ],

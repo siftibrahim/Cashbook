@@ -90,7 +90,7 @@ TrxID: ${payment.trxId}
                 <span>TWING CLOUD STORE</span>
               </div>
               <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                টুইং হিসাব - ডিজিটাল সাবস্ক্রিপশন মেমো
+                টুইং হিসাব - ডিজিটাল পেমেন্ট মেমো
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 অফিসিয়াল পেমেন্ট ভেরিফিকেশন ও এক্টিভেশন ভাউচার
@@ -158,12 +158,12 @@ TrxID: ${payment.trxId}
             {/* Transaction Particulars */}
             <div className="bg-teal-50/50 p-4 rounded-2xl border border-teal-100 space-y-2.5 text-xs mb-4">
               <div className="flex justify-between">
-                <span className="text-teal-900 font-bold">সাবস্ক্রিপশন প্যাকেজ:</span>
+                <span className="text-teal-900 font-bold">প্যাকেজ / বিবরণ:</span>
                 <span className="font-black text-teal-950">{payment.planName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-teal-800 font-semibold">মেয়াদ বৃদ্ধি:</span>
-                <span className="font-bold text-teal-900">+{payment.durationDays} দিন</span>
+                <span className="text-teal-800 font-semibold">পরিমাণ / মেয়াদ:</span>
+                <span className="font-bold text-teal-900">{payment.durationDays}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-teal-800 font-semibold">পেমেন্ট চ্যানেল:</span>

@@ -1,7 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { publicAdApi } from '../../services/apiService';
-import { SystemAdSettings, CustomAdItem } from '../../types/adminTypes';
-import { Megaphone, ExternalLink, X } from 'lucide-react';
+import { SystemAdSettings } from '../../types/adminTypes';
+import {
+  ensureAdSenseScript,
+  isValidAdSensePublisherId,
+  normalizeAdSensePublisherId,
+  pushAdSenseUnit,
+} from '../../utils/googleAdsLoader';
 
 interface AdCardProps {
   className?: string;
@@ -9,74 +14,103 @@ interface AdCardProps {
 
 export const AdCard: React.FC<AdCardProps> = ({ className = '' }) => {
   const [settings, setSettings] = useState<SystemAdSettings | null>(null);
-  const [isDismissed, setIsDismissed] = useState(false);
+  const insRef = useRef<HTMLModElement | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    publicAdApi.getSettings()
+    publicAdApi
+      .getSettings()
       .then((data) => {
         if (isMounted && data) {
           setSettings(data);
         }
       })
       .catch(() => {});
+
+    const handleUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<SystemAdSettings>;
+      if (isMounted && customEvent.detail) {
+        setSettings(customEvent.detail);
+      }
+    };
+
+    window.addEventListener('twing_ad_settings_updated', handleUpdated);
     return () => {
       isMounted = false;
+      window.removeEventListener('twing_ad_settings_updated', handleUpdated);
     };
   }, []);
 
-  if (!settings || !settings.isAdsEnabled || !settings.dashboardCardAdEnabled || isDismissed) {
+  const publisherId = normalizeAdSensePublisherId(settings?.adsensePublisherId);
+  const slotId = settings?.cardAdSlotId?.trim() || settings?.bannerAdSlotId?.trim();
+
+  const shouldRender =
+    Boolean(settings?.isAdsEnabled) &&
+    Boolean(settings?.dashboardCardAdEnabled) &&
+    isValidAdSensePublisherId(publisherId) &&
+    Boolean(slotId);
+
+  useEffect(() => {
+    if (!shouldRender || !publisherId || !slotId) return;
+
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let observer: ResizeObserver | null = null;
+
+    const tryPush = () => {
+      if (cancelled || !insRef.current) return;
+      if (insRef.current.offsetWidth > 0) {
+        pushAdSenseUnit(insRef.current);
+      }
+    };
+
+    ensureAdSenseScript(publisherId, settings?.enableAutoAds !== false).then((loaded) => {
+      if (cancelled || !loaded) return;
+      tryPush();
+      timerId = setTimeout(tryPush, 250);
+
+      if (typeof ResizeObserver !== 'undefined' && insRef.current && insRef.current.offsetWidth <= 0) {
+        observer = new ResizeObserver(() => {
+          if (insRef.current && insRef.current.offsetWidth > 0) {
+            tryPush();
+            observer?.disconnect();
+          }
+        });
+        observer.observe(insRef.current);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+      observer?.disconnect();
+    };
+  }, [shouldRender, publisherId, slotId, settings?.enableAutoAds, settings?.adTestMode, settings?.adFormat]);
+
+  if (!shouldRender || !slotId) {
     return null;
   }
 
-  const activeAds = settings.customAds?.filter((a) => a.isActive !== false) || [];
-  if (activeAds.length === 0) return null;
-
-  // Pick an ad (deterministic or first active)
-  const ad = activeAds[0];
-
   return (
     <div
-      className={`relative bg-gradient-to-r from-amber-500/10 via-slate-900 to-indigo-950/20 border border-amber-400/30 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-slate-800 dark:text-white transition-all ${className}`}
+      className={`w-full min-w-[280px] rounded-2xl bg-white border border-slate-200/80 p-2.5 sm:p-3 shadow-2xs overflow-hidden ${className}`}
     >
-      {/* Dismiss button */}
-      <button
-        type="button"
-        onClick={() => setIsDismissed(true)}
-        title="বিজ্ঞাপন বন্ধ করুন"
-        className="absolute top-2 right-2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg text-xs"
-      >
-        <X className="w-3.5 h-3.5" />
-      </button>
-
-      <div className="flex items-center gap-3 pr-6">
-        <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
-          <Megaphone className="w-5 h-5" />
-        </div>
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[9.5px] font-black uppercase tracking-wider">
-              {ad.badge || 'স্পন্সরড'}
-            </span>
-            <h4 className="text-xs font-black text-slate-900 dark:text-white">
-              {ad.title}
-            </h4>
-          </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-            {ad.description}
-          </p>
-        </div>
+      <div className="flex items-center justify-between mb-1.5 px-1">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          Sponsored • Google Ads
+        </span>
       </div>
-
-      <a
-        href={ad.targetUrl || '#'}
-        target="_blank"
-        rel="noreferrer"
-        className="w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 shrink-0 transition active:scale-95"
-      >
-        <span>{ad.ctaText || 'বিস্তারিত'}</span>
-        <ExternalLink className="w-3.5 h-3.5" />
-      </a>
+      <ins
+        key={`${publisherId}_${slotId}_card_${settings?.adTestMode ? 'test' : 'live'}`}
+        ref={insRef}
+        style={{ display: 'block', minHeight: '90px' }}
+        className="adsbygoogle block w-full min-h-[90px]"
+        data-ad-client={publisherId}
+        data-ad-slot={slotId}
+        data-ad-format={settings?.adFormat || 'auto'}
+        data-full-width-responsive="true"
+        {...(settings?.adTestMode ? { 'data-adtest': 'on' } : {})}
+      />
     </div>
   );
 };

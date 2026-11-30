@@ -1827,7 +1827,7 @@ async function seedDefaultDataInPostgres(client: pg.PoolClient) {
   // Seed default payment config
   const initialPaymentSettings = {
     id: 'system_payment_settings',
-    isSubscriptionSystemEnabled: true,
+    isSubscriptionSystemEnabled: false,
     bkash: {
       isEnabled: true,
       personal: { number: '01306908115', accountType: 'personal', instructions: 'বিকাশ অ্যাপ বা *247# ডায়াল করে "Send Money" করুন।' },
@@ -1920,28 +1920,24 @@ async function seedDefaultDataInPostgres(client: pg.PoolClient) {
     ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at;
   `, ['sms_gateway_config', JSON.stringify(defaultSmsConfig), Date.now(), adminEmail]);
 
-  // Seed default Ads & Monetization config
+  // Seed default Google Ads (AdSense) config
   const defaultAdSettings = {
     id: 'system_ad_settings',
     isAdsEnabled: true,
-    adProvider: 'admob',
-    admobAppId: 'ca-app-pub-3940256099942544~3347511713',
-    admobBannerUnitId: 'ca-app-pub-3940256099942544/6300978111',
-    admobInterstitialUnitId: 'ca-app-pub-3940256099942544/1033173712',
+    adProvider: 'google_adsense',
+    adsensePublisherId: '',
+    bannerAdSlotId: '',
+    cardAdSlotId: '',
+    footerAdSlotId: '',
+    adFormat: 'auto',
+    enableAutoAds: false,
+    adTestMode: false,
+    admobAppId: '',
+    admobBannerUnitId: '',
+    admobInterstitialUnitId: '',
     bannerAdEnabled: true,
     dashboardCardAdEnabled: true,
     footerBannerAdEnabled: true,
-    customAds: [
-      {
-        id: 'ad_scanner_machine',
-        title: '🛍️ সুপার শপ ও ফার্মেসি বারকোড ও কিউআর স্ক্যানার',
-        description: 'দ্রুত ক্যাশ ও পিওএস বিক্রয়ের জন্য হাই-স্পিড বারকোড স্ক্যানার এবং থার্মাল প্রিন্টার অফার।',
-        badge: 'প্রস্তাবিত পার্টনার',
-        targetUrl: 'https://wa.me/8801306908115',
-        ctaText: 'অফার জানুন',
-        isActive: true,
-      },
-    ],
     updatedAt: Date.now(),
     updatedBy: adminEmail,
   };
@@ -1982,19 +1978,6 @@ async function seedDefaultDataInPostgres(client: pg.PoolClient) {
         isActive: true,
         order: 2,
       },
-      {
-        id: 'banner_premium_upgrade',
-        title: 'আনলিমিটেড ক্লাউড ব্যাকআপ ও প্রিমিয়াম সুবিধা',
-        subtitle: 'মাত্র ৫০ টাকা থেকে সাবস্ক্রিপশন নিয়ে নিশ্চিত থাকুন আজীবন',
-        badgeText: 'প্রো অফার',
-        imageUrl: '',
-        bgGradient: 'amber',
-        textColor: 'dark',
-        actionType: 'subscription',
-        actionText: 'প্যাকেজ দেখুন',
-        isActive: true,
-        order: 3,
-      },
     ],
     updatedAt: Date.now(),
   };
@@ -2004,52 +1987,10 @@ async function seedDefaultDataInPostgres(client: pg.PoolClient) {
     VALUES ($1, $2, $3, $4)
     ON CONFLICT (id) DO NOTHING;
   `, ['dashboard_banner_settings', JSON.stringify(defaultBannerSettings), Date.now(), adminEmail]);
-
-  // Seed default Central Marketplace Categories
-  const defaultMarketplaceCategories = [
-    { id: 'cat_grocery', name_bn: 'চাল, ডাল ও মুদি', name_en: 'Grocery & Essentials', slug: 'grocery', icon: 'ShoppingBag', sort_order: 1 },
-    { id: 'cat_oil_ghee', name_bn: 'তেল ও খাঁটি ঘি', name_en: 'Oil & Pure Ghee', slug: 'oil-ghee', icon: 'Flame', sort_order: 2 },
-    { id: 'cat_fashion', name_bn: 'পোশাক ও ফ্যাশন', name_en: 'Clothing & Fashion', slug: 'fashion', icon: 'Shirt', sort_order: 3 },
-    { id: 'cat_electronics', name_bn: 'ইলেকট্রনিক্স ও গ্যাজেট', name_en: 'Electronics & Gadgets', slug: 'electronics', icon: 'Smartphone', sort_order: 4 },
-    { id: 'cat_beauty', name_bn: 'রূপচর্চা ও প্রসাধন', name_en: 'Beauty & Personal Care', slug: 'beauty', icon: 'Sparkles', sort_order: 5 },
-    { id: 'cat_home', name_bn: 'গৃহস্থালী ও রান্নাঘর', name_en: 'Home & Kitchen', slug: 'home-kitchen', icon: 'Home', sort_order: 6 },
-    { id: 'cat_health', name_bn: 'স্বাস্থ্য ও মেডিসিন', name_en: 'Health & Pharmacy', slug: 'health', icon: 'HeartPulse', sort_order: 7 },
-  ];
-
-  for (const cat of defaultMarketplaceCategories) {
-    await client.query(`
-      INSERT INTO marketplace_categories (id, name_bn, name_en, slug, icon, sort_order, is_active, created_at)
-      VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)
-      ON CONFLICT (id) DO NOTHING;
-    `, [cat.id, cat.name_bn, cat.name_en, cat.slug, cat.icon, cat.sort_order, Date.now()]).catch(() => {});
-  }
 }
 
 function seedDefaultDataInMemory() {
   const adminEmail = process.env.ADMIN_EMAIL || 'siftibrahim@gmail.com';
-
-  const defaultMarketplaceCategories = [
-    { id: 'cat_grocery', name_bn: 'চাল, ডাল ও মুদি', name_en: 'Grocery & Essentials', slug: 'grocery', icon: 'ShoppingBag', sort_order: 1 },
-    { id: 'cat_oil_ghee', name_bn: 'তেল ও খাঁটি ঘি', name_en: 'Oil & Pure Ghee', slug: 'oil-ghee', icon: 'Flame', sort_order: 2 },
-    { id: 'cat_fashion', name_bn: 'পোশাক ও ফ্যাশন', name_en: 'Clothing & Fashion', slug: 'fashion', icon: 'Shirt', sort_order: 3 },
-    { id: 'cat_electronics', name_bn: 'ইলেকট্রনিক্স ও গ্যাজেট', name_en: 'Electronics & Gadgets', slug: 'electronics', icon: 'Smartphone', sort_order: 4 },
-    { id: 'cat_beauty', name_bn: 'রূপচর্চা ও প্রসাধন', name_en: 'Beauty & Personal Care', slug: 'beauty', icon: 'Sparkles', sort_order: 5 },
-    { id: 'cat_home', name_bn: 'গৃহস্থালী ও রান্নাঘর', name_en: 'Home & Kitchen', slug: 'home-kitchen', icon: 'Home', sort_order: 6 },
-    { id: 'cat_health', name_bn: 'স্বাস্থ্য ও মেডিসিন', name_en: 'Health & Pharmacy', slug: 'health', icon: 'HeartPulse', sort_order: 7 },
-  ];
-
-  if (!inMemoryStore.marketplace_categories || inMemoryStore.marketplace_categories.length === 0) {
-    inMemoryStore.marketplace_categories = defaultMarketplaceCategories.map(c => ({
-      id: c.id,
-      nameBn: c.name_bn,
-      nameEn: c.name_en,
-      slug: c.slug,
-      icon: c.icon,
-      sortOrder: c.sort_order,
-      isActive: true,
-      createdAt: Date.now(),
-    }));
-  }
 
   const existingAdmin = inMemoryStore.users.find(u => u.id === 'usr_super_admin');
   if (!existingAdmin) {
@@ -2088,6 +2029,7 @@ function seedDefaultDataInMemory() {
 
   inMemoryStore.system_config['system_payment_settings'] = {
     id: 'system_payment_settings',
+    isSubscriptionSystemEnabled: false,
     bkash: {
       isEnabled: true,
       personal: { number: '01306908115', accountType: 'personal', instructions: 'বিকাশ অ্যাপ থেকে "Send Money" করুন।' },
@@ -2163,24 +2105,20 @@ function seedDefaultDataInMemory() {
   inMemoryStore.system_config['system_ad_settings'] = {
     id: 'system_ad_settings',
     isAdsEnabled: true,
-    adProvider: 'admob',
-    admobAppId: 'ca-app-pub-3940256099942544~3347511713',
-    admobBannerUnitId: 'ca-app-pub-3940256099942544/6300978111',
-    admobInterstitialUnitId: 'ca-app-pub-3940256099942544/1033173712',
+    adProvider: 'google_adsense',
+    adsensePublisherId: '',
+    bannerAdSlotId: '',
+    cardAdSlotId: '',
+    footerAdSlotId: '',
+    adFormat: 'auto',
+    enableAutoAds: false,
+    adTestMode: false,
+    admobAppId: '',
+    admobBannerUnitId: '',
+    admobInterstitialUnitId: '',
     bannerAdEnabled: true,
     dashboardCardAdEnabled: true,
     footerBannerAdEnabled: true,
-    customAds: [
-      {
-        id: 'ad_scanner_machine',
-        title: '🛍️ সুপার শপ ও ফার্মেসি বারকোড ও কিউআর স্ক্যানার',
-        description: 'দ্রুত ক্যাশ ও পিওএস বিক্রয়ের জন্য হাই-স্পিড বারকোড স্ক্যানার এবং থার্মাল প্রিন্টার অফার।',
-        badge: 'প্রস্তাবিত পার্টনার',
-        targetUrl: 'https://wa.me/8801306908115',
-        ctaText: 'অফার জানুন',
-        isActive: true,
-      },
-    ],
     updatedAt: Date.now(),
   };
 
@@ -2214,19 +2152,6 @@ function seedDefaultDataInMemory() {
         isActive: true,
         order: 2,
       },
-      {
-        id: 'banner_premium_upgrade',
-        title: 'আনলিমিটেড ক্লাউড ব্যাকআপ ও প্রিমিয়াম সুবিধা',
-        subtitle: 'মাত্র ৫০ টাকা থেকে সাবস্ক্রিপশন নিয়ে নিশ্চিত থাকুন আজীবন',
-        badgeText: 'প্রো অফার',
-        imageUrl: '',
-        bgGradient: 'amber',
-        textColor: 'dark',
-        actionType: 'subscription',
-        actionText: 'প্যাকেজ দেখুন',
-        isActive: true,
-        order: 3,
-      },
     ],
     updatedAt: Date.now(),
   };
@@ -2241,7 +2166,7 @@ function seedDefaultDataInMemory() {
         targetEntity: 'System',
         targetId: 'system_core',
         targetName: 'TWING হিসাবি ক্লাউড',
-        details: 'সুপার অ্যাডমিন সিকিউরিটি, সেন্ট্রাল মার্কেটপ্লেস ও অডিট ইঞ্জিন সক্রিয় করা হয়েছে।',
+        details: 'সুপার অ্যাডমিন সিকিউরিটি, গুগল ড্রাইভ ডাটাবেজ ও অডিট ইঞ্জিন সক্রিয় করা হয়েছে।',
         timestamp: Date.now() - 3600000,
       },
     ];

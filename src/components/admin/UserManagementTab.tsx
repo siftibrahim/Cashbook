@@ -5,42 +5,26 @@ import {
   Plus,
   UserCheck,
   UserX,
-  ShieldAlert,
   Edit2,
   Trash2,
   Key,
-  Calendar,
   Phone,
   Mail,
   Store,
   MapPin,
-  Clock,
   CheckCircle2,
-  XCircle,
   Eye,
-  SlidersHorizontal,
-  ChevronDown,
-  Sparkles,
   Database,
   RefreshCw,
-  AlertTriangle,
   Plug,
   Bell,
-  Send,
   Users,
-  Shield,
-  CreditCard,
-  Building2,
   Copy,
-  ExternalLink,
-  RotateCcw,
   Smartphone,
   LogIn,
-  Globe,
-  ShoppingBag,
+  Send,
 } from 'lucide-react';
 import { adminApi } from '../../services/apiService';
-import { formatMoney } from '../../utils/storage';
 
 interface UserManagementTabProps {
   users: AppUser[];
@@ -49,7 +33,6 @@ interface UserManagementTabProps {
   onRefreshDb?: () => void;
   onSaveUser: (user: AppUser) => Promise<void>;
   onUpdateStatus: (userId: string, status: UserStatus, note?: string) => Promise<void>;
-  onExtendSubscription: (userId: string, days: number, planName?: string) => Promise<void>;
   onSendNotificationToUser?: (userId: string, title: string, message: string) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<void>;
   onResetPassword: (email: string, userName?: string) => Promise<{ success: boolean; message: string }>;
@@ -63,7 +46,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   onRefreshDb,
   onSaveUser,
   onUpdateStatus,
-  onExtendSubscription,
   onSendNotificationToUser,
   onDeleteUser,
   onResetPassword,
@@ -72,14 +54,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | UserStatus>('all');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
-  const [storeFilter, setStoreFilter] = useState<'all' | 'allowed' | 'disabled' | 'requested'>('all');
 
   // Modals
   const [viewUser, setViewUser] = useState<AppUser | null>(null);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
-  const [extendModalUser, setExtendModalUser] = useState<AppUser | null>(null);
-  const [extendDays, setExtendDays] = useState(30);
   const [deleteConfirmUser, setDeleteConfirmUser] = useState<AppUser | null>(null);
 
   // Direct Notification to user Modal
@@ -87,13 +66,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   const [notifTitle, setNotifTitle] = useState('');
   const [notifMessage, setNotifMessage] = useState('');
   const [sendingNotif, setSendingNotif] = useState(false);
-
-  // Reset Subscription Modal State
-  const [resetModalUser, setResetModalUser] = useState<AppUser | null>(null);
-  const [resetDays, setResetDays] = useState(14);
-  const [resetPlanName, setResetPlanName] = useState('ফ্রি ট্রায়াল (১৪ দিন)');
-  const [resetReason, setResetReason] = useState('সুপার অ্যাডমিন কর্তৃক রিসেট');
-  const [isResetting, setIsResetting] = useState(false);
 
   // User SMS Modal State
   const [smsModalUser, setSmsModalUser] = useState<AppUser | null>(null);
@@ -119,24 +91,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
 
     const matchesStatus = statusFilter === 'all' || u.status === statusFilter;
     const matchesRole = roleFilter === 'all' || u.role === roleFilter;
-    const matchesStore =
-      storeFilter === 'all'
-        ? true
-        : storeFilter === 'allowed'
-        ? u.isOnlineStoreAllowed !== false
-        : storeFilter === 'disabled'
-        ? u.isOnlineStoreAllowed === false
-        : u.onlineStoreStatus === 'requested';
 
-    return matchesSearch && matchesStatus && matchesRole && matchesStore;
+    return matchesSearch && matchesStatus && matchesRole;
   });
 
   const activeCount = users.filter((u) => u.status === 'active').length;
-  const expiredCount = users.filter((u) => u.status === 'expired' || (u.subscriptionExpiresAt && u.subscriptionExpiresAt <= Date.now())).length;
   const suspendedCount = users.filter((u) => u.status === 'suspended').length;
   const pendingCount = users.filter((u) => u.status === 'pending').length;
-  const requestedStoreCount = users.filter((u) => u.onlineStoreStatus === 'requested').length;
-  const allowedStoreCount = users.filter((u) => u.isOnlineStoreAllowed !== false).length;
 
   const openAddUser = () => {
     setFormData({
@@ -148,9 +109,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
       address: '',
       role: 'user',
       status: 'active',
-      subscriptionPlan: 'ফ্রি ট্রায়াল (১৪ দিন)',
+      subscriptionPlan: 'ফ্রি আনলিমিটেড',
       subscriptionStatus: 'active',
-      subscriptionExpiresAt: Date.now() + 14 * 86400000,
+      subscriptionExpiresAt: 0,
       totalCustomers: 0,
       totalTransactions: 0,
       notes: '',
@@ -180,9 +141,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
       address: formData.address?.trim() || '',
       role: formData.role || 'user',
       status: formData.status || 'active',
-      subscriptionPlan: formData.subscriptionPlan || 'ফ্রি ট্রায়াল (১৪ দিন)',
-      subscriptionStatus: formData.subscriptionStatus || 'active',
-      subscriptionExpiresAt: formData.subscriptionExpiresAt || Date.now() + 14 * 86400000,
+      subscriptionPlan: 'ফ্রি আনলিমিটেড',
+      subscriptionStatus: 'active',
+      subscriptionExpiresAt: 0,
       registeredAt: formData.registeredAt || Date.now(),
       lastActiveAt: formData.lastActiveAt || Date.now(),
       totalCustomers: formData.totalCustomers || 0,
@@ -254,63 +215,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
     }
   };
 
-  const handleToggleStore = async (userId: string, isAllowed: boolean) => {
-    try {
-      await adminApi.toggleOnlineStore(userId, isAllowed);
-      onShowToast(isAllowed ? '✅ ইউজারের অনলাইন স্টোর সক্রিয় করা হয়েছে' : '⚠️ ইউজারের অনলাইন স্টোর নিষ্ক্রিয় করা হয়েছে');
-      if (onRefreshDb) onRefreshDb();
-    } catch (err: any) {
-      onShowToast(`❌ ত্রুটি: ${err.message || 'সমস্যা হয়েছে'}`);
-    }
-  };
-
-  const handleApproveStore = async (userId: string) => {
-    try {
-      await adminApi.approveStoreRequest(userId);
-      onShowToast('✅ অনলাইন স্টোর রিকোয়েস্ট সফলভাবে অনুমোদন করা হয়েছে!');
-      if (onRefreshDb) onRefreshDb();
-    } catch (err: any) {
-      onShowToast(`❌ ত্রুটি: ${err.message || 'অনুমোদন ব্যর্থ হয়েছে'}`);
-    }
-  };
-
-  const handleRejectStore = async (userId: string) => {
-    const reason = window.prompt('রিকোয়েস্ট বাতিলের কারণ লিখুন (ঐচ্ছিক):');
-    try {
-      await adminApi.rejectStoreRequest(userId, reason || undefined);
-      onShowToast('অনলাইন স্টোর রিকোয়েস্ট বাতিল করা হয়েছে');
-      if (onRefreshDb) onRefreshDb();
-    } catch (err: any) {
-      onShowToast(`❌ ত্রুটি: ${err.message || 'বাতিল ব্যর্থ হয়েছে'}`);
-    }
-  };
-
-  const handleResetSubscriptionSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetModalUser) return;
-    setIsResetting(true);
-    try {
-      const res = await adminApi.resetSubscription(
-        resetModalUser.id,
-        'custom',
-        resetDays,
-        resetReason || 'সুপার অ্যাডমিন কর্তৃক রিসেট',
-        resetPlanName
-      );
-      if (res?.message || res?.subscriptionPlan) {
-        onShowToast(`✅ "${resetModalUser.name}" এর সাবস্ক্রিপশন সফলভাবে রিসেট হয়েছে! (${resetPlanName})`);
-        setResetModalUser(null);
-        if (onRefreshDb) onRefreshDb();
-      } else {
-        onShowToast(`❌ রিসেট ব্যর্থ: ${res?.message || 'ত্রুটি'}`);
-      }
-    } catch (err: any) {
-      onShowToast(`❌ রিসেট ব্যর্থ: ${err.message || 'ত্রুটি'}`);
-    } finally {
-      setIsResetting(false);
-    }
-  };
-
   const handleAddUserSmsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!smsModalUser || addSmsCount <= 0) return;
@@ -334,7 +238,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   return (
     <div className="space-y-6 text-slate-100 font-sans pb-12">
       {/* 1. Top Metrics KPI Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {/* Total Users */}
         <div
           onClick={() => setStatusFilter('all')}
@@ -377,28 +281,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
             <span className="text-xs font-bold text-slate-400">জন</span>
           </div>
           <p className="text-[11px] text-emerald-300/80 mt-1 font-semibold">নিয়মিত হিসাব ব্যবহারকারী</p>
-        </div>
-
-        {/* Expired Users */}
-        <div
-          onClick={() => setStatusFilter('expired')}
-          className={`p-4 sm:p-5 rounded-3xl border transition cursor-pointer shadow-lg ${
-            statusFilter === 'expired'
-              ? 'bg-gradient-to-br from-amber-950/80 to-[#101A2D] border-amber-500/60 ring-2 ring-amber-500/20'
-              : 'bg-[#101A2D] border-slate-800/90 hover:border-slate-700'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-400">মেয়াদ শেষ (Expired)</span>
-            <div className="w-9 h-9 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">
-              <Clock className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl sm:text-3xl font-black text-amber-400">{expiredCount}</span>
-            <span className="text-xs font-bold text-slate-400">জন</span>
-          </div>
-          <p className="text-[11px] text-amber-300/80 mt-1 font-semibold">প্যাকেজ রিনিউ প্রয়োজন</p>
         </div>
 
         {/* Suspended Users */}
@@ -542,7 +424,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
           {[
             { id: 'all', label: 'সব ইউজার', count: users.length },
             { id: 'active', label: 'সক্রিয় (Active)', count: activeCount, color: 'text-emerald-400' },
-            { id: 'expired', label: 'মেয়াদ শেষ (Expired)', count: expiredCount, color: 'text-amber-400' },
             { id: 'suspended', label: 'স্থগিত (Suspended)', count: suspendedCount, color: 'text-rose-400' },
             { id: 'pending', label: 'পেন্ডিং', count: pendingCount, color: 'text-slate-400' },
           ].map((f) => (
@@ -562,43 +443,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               </span>
             </button>
           ))}
-
-          <button
-            type="button"
-            onClick={() => {
-              setStoreFilter(storeFilter === 'requested' ? 'all' : 'requested');
-              setStatusFilter('all');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-              storeFilter === 'requested'
-                ? 'bg-amber-500 text-slate-950 shadow-md font-black'
-                : 'bg-slate-900/80 text-amber-300 hover:bg-slate-800 hover:text-amber-200 border border-amber-500/30'
-            }`}
-          >
-            <span>🛍️ স্টোর রিকোয়েস্ট</span>
-            <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
-              requestedStoreCount > 0 ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-950/60 text-slate-400'
-            }`}>
-              {requestedStoreCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setStoreFilter(storeFilter === 'allowed' ? 'all' : 'allowed');
-            }}
-            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-              storeFilter === 'allowed'
-                ? 'bg-emerald-600 text-white shadow-md font-black'
-                : 'bg-slate-900/80 text-emerald-400 hover:bg-slate-800 hover:text-emerald-300 border border-emerald-500/30'
-            }`}
-          >
-            <span>🌐 স্টোর সক্রিয়</span>
-            <span className="px-1.5 py-0.2 rounded-md bg-slate-950/60 text-[10px] text-emerald-300">
-              {allowedStoreCount}
-            </span>
-          </button>
         </div>
       </div>
 
@@ -626,11 +470,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
           </div>
         ) : (
           filteredUsers.map((user) => {
-            const isExp = user.subscriptionExpiresAt ? user.subscriptionExpiresAt <= Date.now() : false;
-            const daysLeft = user.subscriptionExpiresAt
-              ? Math.ceil((user.subscriptionExpiresAt - Date.now()) / (1000 * 60 * 60 * 24))
-              : 0;
-
             return (
               <div
                 key={user.id}
@@ -658,8 +497,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                       className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-[#101A2D] flex items-center justify-center ${
                         user.status === 'active'
                           ? 'bg-emerald-500'
-                          : user.status === 'expired'
-                          ? 'bg-amber-500'
                           : user.status === 'suspended'
                           ? 'bg-purple-500'
                           : 'bg-slate-500'
@@ -689,8 +526,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-black shadow-xs ${
                           user.status === 'active'
                             ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                            : user.status === 'expired'
-                            ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                             : user.status === 'suspended'
                             ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
                             : 'bg-slate-700 text-slate-300'
@@ -698,8 +533,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                       >
                         {user.status === 'active'
                           ? '● সক্রিয় (Active)'
-                          : user.status === 'expired'
-                          ? '▲ মেয়াদ শেষ'
                           : user.status === 'suspended'
                           ? '✕ স্থগিত'
                           : 'পেন্ডিং'}
@@ -754,110 +587,21 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                       )}
                     </div>
 
-                    {/* Line 4: Subscription Package Pill & Countdown */}
+                    {/* Line 4: Free Account & SMS Balance */}
                     <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
-                      <span className="font-black text-amber-300 bg-amber-950/40 px-2.5 py-0.5 rounded-lg border border-amber-500/30 flex items-center gap-1">
-                        <CreditCard className="w-3 h-3 text-amber-400" />
-                        <span>{user.subscriptionPlan || 'ফ্রি ট্রায়াল'}</span>
+                      <span className="font-black text-emerald-300 bg-emerald-950/40 px-2.5 py-0.5 rounded-lg border border-emerald-500/30 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                        <span>ফ্রি আনলিমিটেড</span>
                       </span>
 
-                      <span
-                        className={`px-2.5 py-0.5 rounded-lg font-bold border ${
-                          isExp
-                            ? 'bg-rose-950/50 text-rose-400 border-rose-500/40'
-                            : daysLeft <= 3
-                            ? 'bg-amber-950/50 text-amber-300 border-amber-500/40'
-                            : 'bg-slate-900 text-slate-300 border-slate-800'
-                        }`}
-                      >
-                        মেয়াদ:{' '}
-                        {user.subscriptionExpiresAt
-                          ? new Date(user.subscriptionExpiresAt).toLocaleDateString('bn-BD')
-                          : 'অনির্দিষ্ট'}{' '}
-                        (
-                        {isExp
-                          ? 'মেয়াদোত্তীর্ণ'
-                          : daysLeft === 0
-                          ? 'আজ শেষ'
-                          : `${daysLeft} দিন বাকি`}
-                        )
+                      <span className="px-2.5 py-0.5 rounded-lg font-bold border bg-teal-950/40 text-teal-300 border-teal-500/30">
+                        SMS ব্যালেন্স: <strong className="text-white">{user.smsBalance || 0} টি</strong>
                       </span>
 
                       <span className="text-[11px] text-slate-400">
                         • কাস্টমার: <strong className="text-white">{user.totalCustomers || 0}</strong> জন | হিসাব: <strong className="text-white">{user.totalTransactions || 0}</strong> টি
                       </span>
                     </div>
-
-                    {/* Line 5: Online Store Toggle & Status */}
-                    <div className="flex flex-wrap items-center gap-2.5 text-xs pt-2 border-t border-slate-800/80 mt-1">
-                      <div className="flex items-center gap-2 bg-slate-900/90 px-3 py-1.5 rounded-xl border border-slate-800 shadow-xs">
-                        <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="font-bold text-slate-300">অনলাইন স্টোর:</span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStore(user.id, !(user.isOnlineStoreAllowed !== false))}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                            user.isOnlineStoreAllowed !== false ? 'bg-emerald-500' : 'bg-slate-700'
-                          }`}
-                          title={user.isOnlineStoreAllowed !== false ? 'অনলাইন স্টোর বন্ধ করতে ক্লিক করুন' : 'অনলাইন স্টোর চালু করতে ক্লিক করুন'}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                              user.isOnlineStoreAllowed !== false ? 'translate-x-4' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-                        <span className={`text-[11px] font-black ${user.isOnlineStoreAllowed !== false ? 'text-emerald-400' : 'text-slate-500'}`}>
-                          {user.isOnlineStoreAllowed !== false ? 'সক্রিয় (Active)' : 'নিষ্ক্রিয় (Disabled)'}
-                        </span>
-                      </div>
-
-                      {user.isOnlineStoreAllowed !== false && (
-                        <a
-                          href={`https://${user.storeSlug || 'shop'}.twinghisabi.site`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-1 font-mono text-[11px] text-teal-300 hover:text-teal-200 bg-teal-950/40 hover:bg-teal-950/70 px-2.5 py-1.5 rounded-xl border border-teal-500/30 transition"
-                          title="লাইভ অনলাইন স্টোর ভিজিট করুন"
-                        >
-                          <ExternalLink className="w-3 h-3 text-teal-400" />
-                          <span>{user.storeSlug || 'shop'}.twinghisabi.site</span>
-                        </a>
-                      )}
-                    </div>
-
-                    {/* Online Store Pending Activation Request Banner */}
-                    {user.onlineStoreStatus === 'requested' && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl bg-amber-950/40 border border-amber-500/50 text-amber-200 text-xs mt-1.5 shadow-sm">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
-                          <div>
-                            <span className="font-black text-amber-300">🛍️ অনলাইন স্টোর চালুর আবেদন জমা হয়েছে</span>
-                            {user.onlineStoreNote && (
-                              <p className="text-[11px] text-slate-300 italic">নোট: "{user.onlineStoreNote}"</p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 ml-auto">
-                          <button
-                            type="button"
-                            onClick={() => handleApproveStore(user.id)}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition shadow cursor-pointer flex items-center gap-1"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>অনুমোদন করুন</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRejectStore(user.id)}
-                            className="px-3 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-500/40 font-bold text-xs transition cursor-pointer flex items-center gap-1"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>বাতিল</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -895,33 +639,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     className="p-2.5 bg-slate-900 hover:bg-indigo-950/60 text-indigo-400 border border-slate-800 hover:border-indigo-500/40 rounded-xl text-xs font-bold transition cursor-pointer shadow-sm"
                   >
                     <Edit2 className="w-4 h-4" />
-                  </button>
-
-                  {/* Extend Subscription */}
-                  <button
-                    type="button"
-                    onClick={() => setExtendModalUser(user)}
-                    title="সাবস্ক্রিপশন মেয়াদ বৃদ্ধি করুন"
-                    className="px-3.5 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-sm"
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>মেয়াদ বাড়ান</span>
-                  </button>
-
-                  {/* Reset Subscription */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetModalUser(user);
-                      setResetDays(14);
-                      setResetPlanName('ফ্রি ট্রায়াল (১৪ দিন)');
-                      setResetReason('সুপার অ্যাডমিন কর্তৃক রিসেট');
-                    }}
-                    title="সাবস্ক্রিপশন মেয়াদ রিসেট করুন"
-                    className="px-2.5 py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-sm"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>রিসেট</span>
                   </button>
 
                   {/* SMS Balance Topup */}
@@ -1004,228 +721,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
           })
         )}
       </div>
-
-      {/* 6. EXTEND SUBSCRIPTION MODAL */}
-      {extendModalUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-[#0F172A] w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-800 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">সাবস্ক্রিপশন মেয়াদ বৃদ্ধি</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setExtendModalUser(null)}
-                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-3.5 bg-emerald-950/40 rounded-2xl border border-emerald-500/30 text-xs text-emerald-200">
-              ইউজার: <span className="font-bold text-white">{extendModalUser.name}</span> ({extendModalUser.shopName})
-              <br />
-              বর্তমান মেয়াদ: <span className="font-bold text-emerald-400">{new Date(extendModalUser.subscriptionExpiresAt || Date.now()).toLocaleDateString('bn-BD')}</span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-2">
-                কত দিন মেয়াদ বাড়াতে চান?
-              </label>
-              <div className="grid grid-cols-4 gap-2 mb-3">
-                {[7, 30, 90, 365].map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setExtendDays(d)}
-                    className={`py-2 text-xs font-bold rounded-xl border transition cursor-pointer ${
-                      extendDays === d
-                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-md'
-                        : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
-                    }`}
-                  >
-                    +{d} দিন
-                  </button>
-                ))}
-              </div>
-              <input
-                type="number"
-                value={extendDays}
-                onChange={(e) => setExtendDays(Number(e.target.value))}
-                placeholder="কাস্টম দিন সংখ্যা লিখুন"
-                className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => setExtendModalUser(null)}
-                className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                বাতিল
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await onExtendSubscription(extendModalUser.id, extendDays);
-                  onShowToast(`✅ ${extendModalUser.name}-এর মেয়াদ +${extendDays} দিন বাড়ানো হয়েছে!`);
-                  setExtendModalUser(null);
-                }}
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer"
-              >
-                মেয়াদ নিশ্চিত করুন
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 6B. RESET SUBSCRIPTION MODAL */}
-      {resetModalUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-[#0F172A] w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-800 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-amber-400" />
-                <h3 className="text-base font-bold text-white">সাবস্ক্রিপশন রিসেট (Reset)</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setResetModalUser(null)}
-                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl text-xs text-amber-300">
-              ইউজার: <span className="font-bold text-white">{resetModalUser.name}</span> ({resetModalUser.shopName})
-              <br />
-              বর্তমান প্ল্যান: <strong>{resetModalUser.subscriptionPlan || 'নাই'}</strong>
-            </div>
-
-            <form onSubmit={handleResetSubscriptionSubmit} className="space-y-3.5">
-              <div>
-                <label className="text-xs text-slate-300 font-bold block mb-1">রিসেট প্রি-সেট বেছে নিন:</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetPlanName('ফ্রি ট্রায়াল (১৪ দিন)');
-                      setResetDays(14);
-                    }}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      resetDays === 14 && resetPlanName.includes('ট্রায়াল')
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    ১৪ দিনের ট্রায়াল
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetPlanName('মাসিক প্রিমিয়াম প্যাকেজ');
-                      setResetDays(30);
-                    }}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      resetDays === 30
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    ৩০ দিনের প্যাকেজ
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetPlanName('বার্ষিক ভিআইপি প্যাকেজ');
-                      setResetDays(365);
-                    }}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      resetDays === 365
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    ১ বছরের প্যাকেজ
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetPlanName('মেয়াদোত্তীর্ণ (অফ)');
-                      setResetDays(0);
-                    }}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      resetDays === 0
-                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/50'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    অবিলম্বে বাতিল (০ দিন)
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">প্ল্যানের নাম:</label>
-                <input
-                  type="text"
-                  required
-                  value={resetPlanName}
-                  onChange={(e) => setResetPlanName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-xs text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">মেয়াদ (দিন):</label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  value={resetDays}
-                  onChange={(e) => setResetDays(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">রিসেট করার কারণ / মন্তব্য:</label>
-                <input
-                  type="text"
-                  value={resetReason}
-                  onChange={(e) => setResetReason(e.target.value)}
-                  placeholder="যেমন: সুপার অ্যাডমিন কর্তৃক ফ্রেশ রিসেট"
-                  className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-xs text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setResetModalUser(null)}
-                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  disabled={isResetting}
-                  className="px-5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition shadow-md cursor-pointer disabled:opacity-50"
-                >
-                  {isResetting ? 'রিসেট হচ্ছে...' : 'রিসেট নিশ্চিত করুন'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* 6C. SMS BALANCE TOPUP MODAL */}
       {smsModalUser && (
@@ -1353,16 +848,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
 
               <div className="grid grid-cols-2 gap-3 p-3.5 bg-indigo-950/40 rounded-2xl border border-indigo-500/30">
                 <div>
-                  <span className="text-indigo-400 block text-[11px] font-bold">বর্তমান প্যাকেজ</span>
-                  <span className="font-black text-white text-sm">{viewUser.subscriptionPlan}</span>
+                  <span className="text-indigo-400 block text-[11px] font-bold">অ্যাকাউন্ট ধরন</span>
+                  <span className="font-black text-emerald-400 text-sm">ফ্রি আনলিমিটেড</span>
                 </div>
                 <div>
-                  <span className="text-indigo-400 block text-[11px] font-bold">মেয়াদ সমাপ্তি</span>
-                  <span className="font-black text-indigo-300">
-                    {viewUser.subscriptionExpiresAt
-                      ? new Date(viewUser.subscriptionExpiresAt).toLocaleDateString('bn-BD')
-                      : 'নাই'}
-                  </span>
+                  <span className="text-indigo-400 block text-[11px] font-bold">SMS ব্যালেন্স</span>
+                  <span className="font-black text-teal-300 text-sm">{viewUser.smsBalance || 0} টি</span>
                 </div>
                 <div>
                   <span className="text-indigo-400 block text-[11px] font-bold">রেজিস্ট্রেশন তারিখ</span>
@@ -1376,50 +867,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     {new Date(viewUser.lastActiveAt || Date.now()).toLocaleDateString('bn-BD')}
                   </span>
                 </div>
-              </div>
-
-              {/* Online Store Status & Switch */}
-              <div className="p-3.5 bg-slate-900 rounded-2xl border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-emerald-400" />
-                    <span className="font-bold text-white text-xs">অনলাইন স্টোর সুবিধা</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const newStatus = !(viewUser.isOnlineStoreAllowed !== false);
-                      await handleToggleStore(viewUser.id, newStatus);
-                      setViewUser({ ...viewUser, isOnlineStoreAllowed: newStatus, onlineStoreStatus: newStatus ? 'active' : 'disabled' });
-                    }}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      viewUser.isOnlineStoreAllowed !== false ? 'bg-emerald-500' : 'bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                        viewUser.isOnlineStoreAllowed !== false ? 'translate-x-4' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-                <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1 border-t border-slate-800">
-                  <span>স্ট্যাটাস: <strong className={viewUser.isOnlineStoreAllowed !== false ? 'text-emerald-400' : 'text-slate-500'}>{viewUser.isOnlineStoreAllowed !== false ? 'সক্রিয়' : 'নিষ্ক্রিয়'}</strong></span>
-                  {viewUser.onlineStoreStatus === 'requested' && (
-                    <span className="text-amber-400 font-bold">রিকোয়েস্ট পেন্ডিং</span>
-                  )}
-                </div>
-                {viewUser.isOnlineStoreAllowed !== false && (
-                  <a
-                    href={`https://${viewUser.storeSlug || 'shop'}.twinghisabi.site`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between text-[11px] text-teal-300 hover:text-teal-200 bg-teal-950/30 p-2 rounded-xl border border-teal-500/30"
-                  >
-                    <span className="font-mono">{viewUser.storeSlug || 'shop'}.twinghisabi.site</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
               </div>
 
               {viewUser.notes && (
@@ -1548,52 +995,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-white focus:border-indigo-500 focus:outline-none cursor-pointer"
                   >
                     <option value="active">সক্রিয় (Active)</option>
-                    <option value="expired">মেয়াদ শেষ (Expired)</option>
                     <option value="suspended">স্থগিত (Suspended)</option>
                     <option value="pending">পেন্ডিং (Pending)</option>
                   </select>
                 </div>
-
-                <div>
-                  <label className="block font-bold text-slate-300 mb-1">সাবস্ক্রিপশন প্ল্যান</label>
-                  <select
-                    value={formData.subscriptionPlan || 'ফ্রি ট্রায়াল (১৪ দিন)'}
-                    onChange={(e) => setFormData({ ...formData, subscriptionPlan: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-white focus:border-indigo-500 focus:outline-none cursor-pointer"
-                  >
-                    <option value="ফ্রি ট্রায়াল (১৪ দিন)">ফ্রি ট্রায়াল (১৪ দিন)</option>
-                    <option value="মাসিক স্ট্যান্ডার্ড প্যাক">মাসিক স্ট্যান্ডার্ড প্যাক (৳50)</option>
-                    <option value="৬ মাসের সেভার প্যাক">৬ মাসের সেভার প্যাক (৳100)</option>
-                    <option value="১ বছরের প্রো প্যাক">১ বছরের প্রো প্যাক (৳200)</option>
-                    <option value="আজীবন লাইফটাইম প্যাক">আজীবন লাইফটাইম প্যাক (৳500)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Online Store Permission Toggle */}
-              <div className="flex items-center justify-between p-3.5 bg-slate-900/90 rounded-2xl border border-slate-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center font-bold">
-                    <Globe className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="font-bold text-white block text-xs">অনলাইন স্টোর সুবিধা</span>
-                    <span className="text-[11px] text-slate-400">ইউজার কাস্টমারদের জন্য অনলাইন স্টোর চালাতে পারবেন</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, isOnlineStoreAllowed: !(formData.isOnlineStoreAllowed !== false) })}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    formData.isOnlineStoreAllowed !== false ? 'bg-emerald-500' : 'bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                      formData.isOnlineStoreAllowed !== false ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
               </div>
 
               <div>

@@ -160,46 +160,29 @@ export const StaffManagementTab: React.FC<StaffManagementTabProps> = ({
     }
   };
 
-  const applyPreset = (preset: 'support' | 'accounts' | 'moderator' | 'marketplace' | 'system' | 'all') => {
+  const applyPreset = (preset: 'support' | 'accounts' | 'moderator' | 'system' | 'all') => {
     if (preset === 'support') {
       setSelectedPermissions(['support_view', 'support_reply', 'users_view', 'notifications_manage', 'announcements_manage']);
       onShowToast('🎧 সাপোর্ট ও মেসেজিং প্রি-সেট সিলেক্ট করা হয়েছে');
     } else if (preset === 'accounts') {
       setSelectedPermissions([
-        'payments_view',
-        'payments_approve_reject',
-        'payments_add_manual',
         'sms_purchases_manage',
         'payment_settings_manage',
-        'subscriptions_view',
-        'subscriptions_extend',
         'users_view',
         'reports_view',
       ]);
-      onShowToast('💳 একাউন্টস ও পেমেন্ট প্রি-সেট সিলেক্ট করা হয়েছে');
+      onShowToast('💳 SMS ও পেমেন্ট প্রি-সেট সিলেক্ট করা হয়েছে');
     } else if (preset === 'moderator') {
       setSelectedPermissions([
         'users_view',
         'users_edit',
         'users_suspend',
         'shop_manage',
-        'online_store_manage',
         'ads_manage',
         'dashboard_banners_manage',
         'reports_view',
       ]);
       onShowToast('👥 ইউজার ও শপ মডারেটর প্রি-সেট সিলেক্ট করা হয়েছে');
-    } else if (preset === 'marketplace') {
-      setSelectedPermissions([
-        'marketplace_manage',
-        'online_store_manage',
-        'payments_view',
-        'payments_approve_reject',
-        'users_view',
-        'support_view',
-        'support_reply',
-      ]);
-      onShowToast('🛍️ সেন্ট্রাল মার্কেটপ্লেস ম্যানেজার প্রি-সেট সিলেক্ট করা হয়েছে');
     } else if (preset === 'system') {
       setSelectedPermissions([
         'database_view',
@@ -728,13 +711,6 @@ export const StaffManagementTab: React.FC<StaffManagementTabProps> = ({
                     className="px-2.5 py-1 bg-slate-800 text-slate-200 border border-slate-700 rounded-xl hover:bg-indigo-600 hover:text-white transition cursor-pointer"
                   >
                     👥 মডারেটর
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPreset('marketplace')}
-                    className="px-2.5 py-1 bg-slate-800 text-slate-200 border border-slate-700 rounded-xl hover:bg-indigo-600 hover:text-white transition cursor-pointer"
-                  >
-                    🛍️ মার্কেটপ্লেস মল
                   </button>
                   <button
                     type="button"
