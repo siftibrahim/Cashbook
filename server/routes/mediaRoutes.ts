@@ -1,14 +1,13 @@
 import express, { Response } from 'express';
-import { getDbPool, inMemoryStore, saveInMemoryStoreToDisk } from '../db';
+import { COLLECTIONS, col } from '../db';
 import { authenticateUser, AuthenticatedRequest } from '../authMiddleware';
 
 const router = express.Router();
 
-// Fallback in-memory media cache for when database pool is not connected
-const localMediaCache = new Map<string, { mimeType: string; data: string }>();
+const MAX_MEDIA_BYTES = 750 * 1024; // 750 KB safe limit for Firestore 1 MiB document size
 
 /**
- * POST /api/media/upload - Upload an image permanently to PostgreSQL or local storage
+ * POST /api/media/upload - Upload an image permanently to Firebase Firestore
  */
 router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -22,7 +21,6 @@ router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: 
       return res.status(400).json({ error: 'ছবির ডাটা প্রদান করুন' });
     }
 
-    // Determine mime type and pure base64
     let detectedMime = mimeType || 'image/jpeg';
     let base64Data = data;
     if (data.startsWith('data:')) {
@@ -33,24 +31,25 @@ router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: 
       }
     }
 
-    const mediaId = `med_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const sizeBytes = Math.round((base64Data.length * 3) / 4);
-    const now = Date.now();
-    const pool = getDbPool();
-
-    if (pool) {
-      await pool.query(
-        `INSERT INTO media_storage (id, user_id, mime_type, file_name, data, size_bytes, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [mediaId, userId, detectedMime, fileName || 'upload.jpg', base64Data, sizeBytes, now]
-      );
-    } else {
-      // Store in memory cache & disk persistent store
-      localMediaCache.set(mediaId, { mimeType: detectedMime, data: base64Data });
-      if (!(inMemoryStore as any).media) (inMemoryStore as any).media = {};
-      (inMemoryStore as any).media[mediaId] = { mimeType: detectedMime, data: base64Data };
-      saveInMemoryStoreToDisk();
+    if (sizeBytes > MAX_MEDIA_BYTES) {
+      return res.status(413).json({
+        error: 'ছবির সাইজ ৭৫০ কিলোবাইটের বেশি হতে পারবে না। অনুগ্রহ করে ছোট বা কমপ্রেসড ছবি আপলোড করুন।',
+      });
     }
+
+    const mediaId = `med_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const now = Date.now();
+
+    await col(COLLECTIONS.MEDIA_STORAGE).doc(mediaId).set({
+      id: mediaId,
+      userId,
+      mimeType: detectedMime,
+      fileName: fileName || 'upload.jpg',
+      dataBase64: base64Data,
+      sizeBytes,
+      createdAt: now,
+    });
 
     const permanentUrl = `/api/media/${mediaId}`;
     return res.json({
@@ -66,36 +65,20 @@ router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: 
 });
 
 /**
- * GET /api/media/:id - Fetch permanently stored image
+ * GET /api/media/:id - Fetch permanently stored image from Firebase Firestore
  */
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const pool = getDbPool();
+    const snap = await col(COLLECTIONS.MEDIA_STORAGE).doc(id).get();
 
-    let mimeType = 'image/jpeg';
-    let rawBase64 = '';
-
-    if (pool) {
-      const result = await pool.query(
-        `SELECT mime_type, data FROM media_storage WHERE id = $1 LIMIT 1`,
-        [id]
-      );
-      if (result.rows.length > 0) {
-        mimeType = result.rows[0].mime_type || 'image/jpeg';
-        rawBase64 = result.rows[0].data;
-      }
+    if (!snap.exists) {
+      return res.status(404).send('Media not found');
     }
 
-    if (!rawBase64 && localMediaCache.has(id)) {
-      const cached = localMediaCache.get(id)!;
-      mimeType = cached.mimeType;
-      rawBase64 = cached.data;
-    } else if (!rawBase64 && (inMemoryStore as any).media?.[id]) {
-      const cached = (inMemoryStore as any).media[id];
-      mimeType = cached.mimeType || 'image/jpeg';
-      rawBase64 = cached.data;
-    }
+    const doc = snap.data() || {};
+    const mimeType = doc.mimeType || 'image/jpeg';
+    const rawBase64 = doc.dataBase64 || doc.data || '';
 
     if (!rawBase64) {
       return res.status(404).send('Media not found');

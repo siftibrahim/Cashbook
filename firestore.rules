@@ -68,19 +68,25 @@ service cloud.firestore {
     }
 
     function isValidExpense() {
-      return request.resource.data.keys().hasAll(['id', 'userId', 'title', 'amount']) &&
+      return request.resource.data.keys().hasAll(['id', 'userId', 'amount']) &&
              request.resource.data.id is string &&
              request.resource.data.userId is string &&
-             request.resource.data.title is string && request.resource.data.title.size() <= 200 &&
+             (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 200)) &&
+             (!('type' in request.resource.data) || (request.resource.data.type is string && request.resource.data.type.size() <= 60)) &&
+             (!('category' in request.resource.data) || (request.resource.data.category is string && request.resource.data.category.size() <= 120)) &&
+             (!('description' in request.resource.data) || (request.resource.data.description is string && request.resource.data.description.size() <= 500)) &&
              request.resource.data.amount is number && request.resource.data.amount >= 0;
     }
 
     function isValidProduct() {
-      return request.resource.data.keys().hasAll(['id', 'userId', 'name', 'sellPrice']) &&
+      return request.resource.data.keys().hasAll(['id', 'userId', 'name']) &&
              request.resource.data.id is string &&
              request.resource.data.userId is string &&
              request.resource.data.name is string && request.resource.data.name.size() <= 200 &&
-             request.resource.data.sellPrice is number && request.resource.data.sellPrice >= 0;
+             (
+               ('sellPrice' in request.resource.data && request.resource.data.sellPrice is number && request.resource.data.sellPrice >= 0) ||
+               ('salePrice' in request.resource.data && request.resource.data.salePrice is number && request.resource.data.salePrice >= 0)
+             );
     }
 
     function isValidStoreProfile() {
@@ -160,11 +166,19 @@ service cloud.firestore {
     }
 
     match /user_notification_reads/{readId} {
-      allow read, write: if isValidId(readId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow get: if isValidId(readId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(readId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidId(readId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(readId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
     }
 
     match /user_notification_dismissed/{dismissId} {
-      allow read, write: if isValidId(dismissId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow get: if isValidId(dismissId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(dismissId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidId(dismissId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(dismissId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
     }
 
     match /announcements/{annId} {
@@ -193,6 +207,10 @@ service cloud.firestore {
 
     match /password_reset_otps/{otpId} {
       allow read, write: if isValidId(otpId) && isAdmin();
+    }
+
+    match /trusted_devices/{deviceId} {
+      allow read, write: if isValidId(deviceId) && isAdmin();
     }
 
     match /media_storage/{mediaId} {

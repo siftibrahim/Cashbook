@@ -12,6 +12,8 @@ export interface AuthUserPayload {
   role: 'super_admin' | 'admin' | 'manager' | 'user' | 'staff';
   shopName?: string;
   permissions?: StaffPermission[];
+  isImpersonated?: boolean;
+  impersonatedBy?: string;
 }
 
 export interface AuthenticatedRequest extends Request {

@@ -1,5 +1,5 @@
 import { Router, Response, Request } from 'express';
-import { getDbPool, inMemoryStore } from '../db';
+import { COLLECTIONS, col, docToObject, getSystemConfig } from '../db';
 import { AuthenticatedRequest, authenticateUser, verifyToken } from '../authMiddleware';
 import { PaymentGatewayManager } from '../services/paymentProviders';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
@@ -13,7 +13,9 @@ const router = Router();
  * Provides real-time synchronization between Super Admin approval and User Panel
  */
 router.get('/events', (req: Request, res: Response) => {
-  const token = (req.query.token as string) || (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : '');
+  const token =
+    (req.query.token as string) ||
+    (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : '');
   const decoded = token ? verifyToken(token) : null;
   if (!decoded) {
     return res.status(401).json({ error: 'Unauthorized' });
@@ -60,19 +62,9 @@ router.get('/plans', async (_req, res) => {
 /**
  * GET /api/subscription/payment-settings (Public/Authenticated)
  */
-router.get('/payment-settings', async (req, res) => {
+router.get('/payment-settings', async (_req, res) => {
   try {
-    const pool = getDbPool();
-    let rawSettings: any = null;
-
-    if (pool) {
-      const result = await pool.query("SELECT data FROM system_config WHERE id = 'system_payment_settings'");
-      if (result.rows.length > 0 && result.rows[0].data) {
-        rawSettings = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-      }
-    } else if (inMemoryStore.system_config['system_payment_settings']) {
-      rawSettings = inMemoryStore.system_config['system_payment_settings'];
-    }
+    let rawSettings = await getSystemConfig<any>('system_payment_settings');
 
     if (!rawSettings) {
       rawSettings = {
@@ -151,42 +143,36 @@ router.post('/submit-payment', authenticateUser, async (_req: AuthenticatedReque
 router.get('/my-payments', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
-    const pool = getDbPool();
+    if (!userId) return res.status(401).json({ error: 'ব্যবহারকারী অনুমোদিত নয়' });
 
-    if (pool) {
-      const result = await pool.query(
-        'SELECT * FROM payments WHERE user_id = $1 ORDER BY created_at DESC',
-        [userId]
-      );
-      const payments = result.rows.map(row => ({
+    const snap = await col(COLLECTIONS.PAYMENTS).where('userId', '==', userId).get();
+    const payments = snap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .map((row) => ({
         id: row.id,
-        userId: row.user_id,
-        userName: row.user_name,
-        userPhone: row.user_phone,
-        senderNumber: row.sender_number || row.sender_phone,
-        shopName: row.shop_name,
-        planId: row.plan_id,
-        planName: row.plan_name,
-        durationDays: row.duration_days,
-        amount: parseFloat(row.amount) || 0,
-        paymentMethod: row.payment_method,
-        paymentMode: row.payment_mode,
-        trxId: row.trx_id,
+        userId: row.userId,
+        userName: row.userName,
+        userPhone: row.userPhone,
+        senderNumber: row.senderNumber || row.senderPhone,
+        shopName: row.shopName,
+        planId: row.planId,
+        planName: row.planName,
+        durationDays: row.durationDays,
+        amount: Number(row.amount) || 0,
+        paymentMethod: row.paymentMethod,
+        paymentMode: row.paymentMode,
+        trxId: row.trxId,
         status: row.status,
-        createdAt: Number(row.created_at),
-        approvedAt: row.approved_at ? Number(row.approved_at) : undefined,
-        rejectedReason: row.rejected_reason,
-        refundReason: row.refund_reason,
-        refundAmount: row.refund_amount ? parseFloat(row.refund_amount) : undefined,
-        adminNotes: row.admin_notes,
+        createdAt: Number(row.createdAt || 0),
+        approvedAt: row.approvedAt ? Number(row.approvedAt) : undefined,
+        rejectedReason: row.rejectedReason,
+        refundReason: row.refundReason,
+        refundAmount: row.refundAmount ? Number(row.refundAmount) : undefined,
+        adminNotes: row.adminNotes,
       }));
-      return res.json({ payments });
-    } else {
-      const list = inMemoryStore.payments
-        .filter(p => p.userId === userId)
-        .sort((a, b) => b.createdAt - a.createdAt);
-      return res.json({ payments: list });
-    }
+
+    return res.json({ payments });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -217,18 +203,19 @@ const handlePaymentlyCallback = async (req: any, res: Response) => {
     const isSmsType = req.query.type === 'sms' || paymentId.startsWith('pay_sms_') || paymentId.startsWith('sms_');
 
     if (statusParam.toLowerCase() === 'cancelled') {
-      if (paymentId) {
-        const pool = getDbPool();
-        if (isSmsType) {
-          if (pool) {
-            await pool.query(
-              "UPDATE sms_purchases SET status = 'cancelled', admin_note = 'গ্রাহক গেটওয়ে পেজে পেমেন্ট বাতিল করেছেন' WHERE id = $1 AND status IN ('initiated', 'pending')",
-              [paymentId]
-            ).catch(() => {});
-          } else {
-            const sp = (inMemoryStore.sms_purchases || []).find((x: any) => x.id === paymentId);
-            if (sp && (sp.status === 'initiated' || sp.status === 'pending')) sp.status = 'cancelled';
+      if (paymentId && isSmsType) {
+        try {
+          const ref = col(COLLECTIONS.SMS_PURCHASES).doc(paymentId);
+          const snap = await ref.get();
+          const st = snap.data()?.status;
+          if (snap.exists && (st === 'initiated' || st === 'pending')) {
+            await ref.set(
+              { status: 'cancelled', adminNote: 'গ্রাহক গেটওয়ে পেজে পেমেন্ট বাতিল করেছেন' },
+              { merge: true }
+            );
           }
+        } catch {
+          // non-blocking
         }
       }
       return res.redirect(`/?payment_status=cancelled&payment_id=${encodeURIComponent(paymentId)}${isSmsType ? '&type=sms' : ''}`);
@@ -236,15 +223,23 @@ const handlePaymentlyCallback = async (req: any, res: Response) => {
 
     if (!invoiceId) {
       if (paymentId && isSmsType) {
-        const pool = getDbPool();
-        if (pool) {
-          await pool.query(
-            "UPDATE sms_purchases SET status = 'cancelled', admin_note = 'পেমেন্ট ইনভয়েস ছাড়া সেশন সমাপ্ত / বাতিল' WHERE id = $1 AND status IN ('initiated', 'pending')",
-            [paymentId]
-          ).catch(() => {});
+        try {
+          const ref = col(COLLECTIONS.SMS_PURCHASES).doc(paymentId);
+          const snap = await ref.get();
+          const st = snap.data()?.status;
+          if (snap.exists && (st === 'initiated' || st === 'pending')) {
+            await ref.set(
+              { status: 'cancelled', adminNote: 'পেমেন্ট ইনভয়েস ছাড়া সেশন সমাপ্ত / বাতিল' },
+              { merge: true }
+            );
+          }
+        } catch {
+          // non-blocking
         }
       }
-      return res.redirect(`/?payment_status=cancelled&message=${encodeURIComponent('পেমেন্ট সেশন সম্পন্ন করা হয়নি')}${isSmsType ? '&type=sms' : ''}`);
+      return res.redirect(
+        `/?payment_status=cancelled&message=${encodeURIComponent('পেমেন্ট সেশন সম্পন্ন করা হয়নি')}${isSmsType ? '&type=sms' : ''}`
+      );
     }
 
     const verifyResult = await PaymentlyService.verifyAndActivatePayment(invoiceId, {
@@ -281,7 +276,6 @@ router.post('/paymently/callback', handlePaymentlyCallback);
 
 /**
  * 3. POST /api/subscription/paymently/verify (Authenticated)
- * Manual or programmatic verify endpoint
  */
 router.post('/paymently/verify', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -303,26 +297,24 @@ router.post('/paymently/verify', authenticateUser, async (req: AuthenticatedRequ
 
 /**
  * 3b. GET /api/subscription/paymently/status/:paymentId (Authenticated)
- * Poll status of an initiated payment
  */
 router.get('/paymently/status/:paymentId', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const paymentId = req.params.paymentId;
     const userId = req.user?.userId;
-    const pool = getDbPool();
 
-    let payment: any = null;
-    if (pool) {
-      const q = await pool.query('SELECT * FROM payments WHERE id = $1', [paymentId]);
-      if (q.rows.length > 0) {
-        payment = q.rows[0];
-      }
-    } else {
-      payment = inMemoryStore.payments.find((p) => p.id === paymentId);
+    let snap = await col(COLLECTIONS.PAYMENTS).doc(paymentId).get();
+    if (!snap.exists) {
+      snap = await col(COLLECTIONS.SMS_PURCHASES).doc(paymentId).get();
     }
 
-    if (!payment) {
+    if (!snap.exists) {
       return res.status(404).json({ error: 'পেমেন্ট রেকর্ড পাওয়া যায়নি' });
+    }
+
+    const payment = docToObject(snap)!;
+    if (payment.userId && payment.userId !== userId && req.user?.role !== 'super_admin' && req.user?.role !== 'staff') {
+      return res.status(403).json({ error: 'এই পেমেন্ট দেখার অনুমতি নেই' });
     }
 
     const userStatus = await SubscriptionEngine.getUserStatus(userId!);
@@ -331,9 +323,9 @@ router.get('/paymently/status/:paymentId', authenticateUser, async (req: Authent
       success: true,
       paymentId: payment.id,
       status: payment.status,
-      planName: payment.plan_name || payment.planName,
+      planName: payment.planName || (payment.smsCount ? `${payment.smsCount}টি SMS` : 'SMS প্যাকেজ'),
       amount: payment.amount,
-      trxId: payment.trx_id || payment.trxId,
+      trxId: payment.trxId,
       isSubscribed: !userStatus.isExpired,
       subscriptionStatus: userStatus.subscriptionStatus,
       subscriptionExpiresAt: userStatus.subscriptionExpiresAt,
@@ -346,7 +338,6 @@ router.get('/paymently/status/:paymentId', authenticateUser, async (req: Authent
 
 /**
  * 3c. POST /api/subscription/paymently/cancel (Authenticated)
- * User actively cancels or closes an uncompleted gateway checkout session
  */
 router.post('/paymently/cancel', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -356,31 +347,37 @@ router.post('/paymently/cancel', authenticateUser, async (req: AuthenticatedRequ
       return res.status(401).json({ error: 'অননুমোদিত অ্যাক্সেস' });
     }
 
-    const pool = getDbPool();
-    if (pool) {
-      if (paymentId) {
-        await pool.query(
-          "UPDATE payments SET status = 'cancelled', admin_notes = 'গ্রাহক পেমেন্ট সেশন বাতিল করেছেন' WHERE id = $1 AND user_id = $2 AND status IN ('initiated', 'pending')",
-          [paymentId, userId]
-        );
-      } else {
-        await pool.query(
-          "UPDATE payments SET status = 'cancelled', admin_notes = 'গ্রাহক পেমেন্ট সেশন বাতিল করেছেন' WHERE user_id = $1 AND (status = 'initiated' OR (status = 'pending' AND (payment_mode = 'automated_gateway' OR trx_id LIKE 'PL_INIT_%')))",
-          [userId]
-        );
+    if (paymentId) {
+      for (const colName of [COLLECTIONS.PAYMENTS, COLLECTIONS.SMS_PURCHASES]) {
+        const ref = col(colName).doc(paymentId);
+        const snap = await ref.get();
+        const data = snap.data();
+        if (snap.exists && data?.userId === userId && (data.status === 'initiated' || data.status === 'pending')) {
+          await ref.set(
+            { status: 'cancelled', adminNotes: 'গ্রাহক পেমেন্ট সেশন বাতিল করেছেন' },
+            { merge: true }
+          );
+        }
       }
     } else {
-      (inMemoryStore.payments || []).forEach((p) => {
-        if (
-          p.userId === userId &&
-          (p.id === paymentId || p.status === 'initiated' || (p.status === 'pending' && (p.paymentMode === 'automated_gateway' || String(p.trxId || '').startsWith('PL_INIT_'))))
-        ) {
-          p.status = 'cancelled';
+      for (const colName of [COLLECTIONS.PAYMENTS, COLLECTIONS.SMS_PURCHASES]) {
+        const snap = await col(colName).where('userId', '==', userId).get();
+        for (const d of snap.docs) {
+          const data = d.data() || {};
+          if (
+            data.status === 'initiated' ||
+            (data.status === 'pending' &&
+              (data.paymentMode === 'automated_gateway' || String(data.trxId || '').startsWith('PL_INIT_')))
+          ) {
+            await d.ref.set(
+              { status: 'cancelled', adminNotes: 'গ্রাহক পেমেন্ট সেশন বাতিল করেছেন' },
+              { merge: true }
+            );
+          }
         }
-      });
+      }
     }
 
-    // Return fresh user status
     const status = await SubscriptionEngine.getUserStatus(userId);
     return res.json({ success: true, message: 'পেমেন্ট সেশন সফলভাবে বাতিল করা হয়েছে', status });
   } catch (err: any) {
@@ -390,13 +387,10 @@ router.post('/paymently/cancel', authenticateUser, async (req: AuthenticatedRequ
 
 /**
  * 4. POST /api/subscription/paymently/webhook
- * Automated background instant IPN / Webhook from Paymently
  */
 router.post('/paymently/webhook', async (req, res) => {
   try {
     const payload = req.body || {};
-    console.log('[PAYMENTLY WEBHOOK] Incoming IPN notification:', payload);
-
     const invoiceId = payload.invoice_id || payload.invoiceId || payload.order_id;
     if (!invoiceId) {
       return res.status(400).json({ error: 'Missing invoice_id in webhook' });
@@ -416,7 +410,6 @@ router.post('/paymently/webhook', async (req, res) => {
 
 /**
  * 5. POST /api/subscription/paymently/test-connection (Authenticated)
- * Admin connection tester for Paymently gateway
  */
 router.post('/paymently/test-connection', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -430,7 +423,6 @@ router.post('/paymently/test-connection', authenticateUser, async (req: Authenti
 
 /**
  * 6. GET /api/subscription/paymently/sandbox-checkout
- * Developer & Sandbox simulation UI for testing Paymently integration
  */
 router.get('/paymently/sandbox-checkout', async (req, res) => {
   const { payment_id, amount, plan_name, notice, warning } = req.query;
@@ -443,22 +435,13 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
   let bqrMid = '01306908115';
   let bqrTitle = 'TWING হিসাবি / সুপার এডমিন';
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const q = await pool.query("SELECT data FROM system_config WHERE id = 'system_payment_settings'");
-      if (q.rows.length > 0 && q.rows[0].data) {
-        const raw = typeof q.rows[0].data === 'string' ? JSON.parse(q.rows[0].data) : q.rows[0].data;
-        if (raw?.banglaQr?.qrCodeUrl) bqrUrl = raw.banglaQr.qrCodeUrl;
-        if (raw?.banglaQr?.merchantId) bqrMid = raw.banglaQr.merchantId;
-        if (raw?.banglaQr?.accountTitle) bqrTitle = raw.banglaQr.accountTitle;
-      }
-    } else if (inMemoryStore.system_config?.['system_payment_settings']) {
-      const raw = inMemoryStore.system_config['system_payment_settings'];
-      if (raw?.banglaQr?.qrCodeUrl) bqrUrl = raw.banglaQr.qrCodeUrl;
-      if (raw?.banglaQr?.merchantId) bqrMid = raw.banglaQr.merchantId;
-      if (raw?.banglaQr?.accountTitle) bqrTitle = raw.banglaQr.accountTitle;
-    }
-  } catch (e) {}
+    const raw = await getSystemConfig<any>('system_payment_settings');
+    if (raw?.banglaQr?.qrCodeUrl) bqrUrl = raw.banglaQr.qrCodeUrl;
+    if (raw?.banglaQr?.merchantId) bqrMid = raw.banglaQr.merchantId;
+    if (raw?.banglaQr?.accountTitle) bqrTitle = raw.banglaQr.accountTitle;
+  } catch {
+    // ignore
+  }
 
   const hasKeyWarning = notice === 'invalid_api_key' || warning === 'invalid_key';
 
@@ -577,21 +560,16 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
 });
 
 /**
- * POST /api/subscription/webhook/:provider (Automated Payment Gateway Webhook Callback)
+ * POST /api/subscription/webhook/:provider
  */
 router.post('/webhook/:provider', async (req, res) => {
   try {
     const provider = req.params.provider;
     const payload = req.body;
-    console.log(`[PAYMENT WEBHOOK] Received webhook from ${provider}:`, payload);
-
-    // Verify through Gateway manager
     const verification = await PaymentGatewayManager.verifyAutomatedPayment(provider, payload);
     if (!verification.success || verification.status !== 'approved') {
       return res.status(400).json({ error: verification.message });
     }
-
-    // Auto-approve and activate user subscription if valid
     return res.json({ success: true, message: 'Webhook processed successfully' });
   } catch (err: any) {
     console.error('Webhook error:', err);
@@ -601,20 +579,10 @@ router.post('/webhook/:provider', async (req, res) => {
 
 /**
  * GET /api/subscription/ad-settings
- * Returns public Google Ads configuration so client knows whether ads are enabled and which slots to display
  */
-router.get('/ad-settings', async (req, res) => {
+router.get('/ad-settings', async (_req, res) => {
   try {
-    const pool = getDbPool();
-    let stored: any = null;
-    if (pool) {
-      const result = await pool.query("SELECT data FROM system_config WHERE id = 'system_ad_settings'");
-      if (result.rows.length > 0 && result.rows[0].data) {
-        stored = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-      }
-    } else if (inMemoryStore.system_config['system_ad_settings']) {
-      stored = inMemoryStore.system_config['system_ad_settings'];
-    }
+    const stored = await getSystemConfig<any>('system_ad_settings');
 
     const defaultAds = {
       isAdsEnabled: true,
@@ -654,26 +622,18 @@ router.get('/ad-settings', async (req, res) => {
 
 /**
  * GET /api/subscription/dashboard-banners
- * Returns public dashboard hero banner configuration for users (excluding subscription banners)
  */
-router.get('/dashboard-banners', async (req, res) => {
+router.get('/dashboard-banners', async (_req, res) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query("SELECT data FROM system_config WHERE id = 'dashboard_banner_settings'");
-      if (result.rows.length > 0 && result.rows[0].data) {
-        const data = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-        if (Array.isArray(data?.banners)) {
-          data.banners = data.banners.filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade');
-        }
-        return res.json({ settings: data });
+    const data = await getSystemConfig<any>('dashboard_banner_settings');
+    if (data) {
+      const cloned = { ...data };
+      if (Array.isArray(cloned.banners)) {
+        cloned.banners = cloned.banners.filter(
+          (b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade'
+        );
       }
-    } else if (inMemoryStore.system_config?.['dashboard_banner_settings']) {
-      const data = { ...inMemoryStore.system_config['dashboard_banner_settings'] };
-      if (Array.isArray(data?.banners)) {
-        data.banners = data.banners.filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade');
-      }
-      return res.json({ settings: data });
+      return res.json({ settings: cloned });
     }
 
     const defaultBanners = {

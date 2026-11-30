@@ -95,14 +95,16 @@
         "id": { "type": "string" },
         "userId": { "type": "string" },
         "title": { "type": "string" },
+        "type": { "type": "string" },
         "amount": { "type": "number" },
         "category": { "type": "string" },
+        "description": { "type": "string" },
         "date": { "type": "string" },
         "time": { "type": "string" },
         "note": { "type": "string" },
         "createdAt": { "type": "number" }
       },
-      "required": ["id", "userId", "title", "amount"]
+      "required": ["id", "userId", "amount"]
     },
     "Product": {
       "title": "Product",
@@ -116,12 +118,13 @@
         "category": { "type": "string" },
         "buyPrice": { "type": "number" },
         "sellPrice": { "type": "number" },
+        "salePrice": { "type": "number" },
         "stock": { "type": "number" },
         "unit": { "type": "string" },
         "createdAt": { "type": "number" },
         "updatedAt": { "type": "number" }
       },
-      "required": ["id", "userId", "name", "sellPrice"]
+      "required": ["id", "userId", "name"]
     },
     "Payment": {
       "title": "Payment",
@@ -291,6 +294,21 @@
         "createdAt": { "type": "number" }
       },
       "required": ["id", "mimeType", "dataBase64"]
+    },
+    "TrustedDevice": {
+      "title": "TrustedDevice",
+      "description": "Trusted admin/staff 2FA device bypass token record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "expiresAt": { "type": "number" }
+      },
+      "required": ["id", "email", "expiresAt"]
     }
   },
   "firestore": {
@@ -312,6 +330,7 @@
     "/system_config/{configId}": { "schema": { "$ref": "#/entities/SystemConfig" }, "description": "System configuration documents" },
     "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit logs" },
     "/password_reset_otps/{otpId}": { "schema": { "$ref": "#/entities/PasswordResetOtp" }, "description": "OTP verification codes" },
+    "/trusted_devices/{deviceId}": { "schema": { "$ref": "#/entities/TrustedDevice" }, "description": "Trusted admin/staff devices" },
     "/media_storage/{mediaId}": { "schema": { "$ref": "#/entities/MediaItem" }, "description": "Uploaded shop/profile media" }
   }
 }

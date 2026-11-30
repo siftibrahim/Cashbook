@@ -89,7 +89,7 @@ export const LiveDbViewerTab: React.FC<LiveDbViewerTabProps> = ({ onShowToast })
   const [autoRefresh, setAutoRefresh] = useState<boolean>(false);
 
   // Query Console State
-  const [customSql, setCustomSql] = useState<string>('SELECT id, name, phone, role, created_at FROM users ORDER BY registered_at DESC LIMIT 10;');
+  const [customSql, setCustomSql] = useState<string>('SELECT id, name, phone, role, registeredAt FROM users ORDER BY registeredAt DESC LIMIT 10;');
   const [queryRunning, setQueryRunning] = useState<boolean>(false);
   const [queryResult, setQueryResult] = useState<{
     columns: string[];
@@ -259,33 +259,27 @@ export const LiveDbViewerTab: React.FC<LiveDbViewerTabProps> = ({ onShowToast })
     return overview.tables.filter(t => t.name.toLowerCase().includes(tableFilterQuery.toLowerCase()));
   }, [overview?.tables, tableFilterQuery]);
 
-  // Pre-configured Queries
+  // Pre-configured Queries (Compatible with Firestore Read-Only SELECT Runner)
   const presetQueries = [
     {
       title: 'সর্বশেষ ১০ জন ইউজার',
-      sql: 'SELECT id, name, phone, email, role, shop_name, registered_at FROM users ORDER BY registered_at DESC LIMIT 10;',
+      sql: 'SELECT id, name, phone, email, role, shopName, registeredAt FROM users ORDER BY registeredAt DESC LIMIT 10;',
     },
     {
       title: 'সর্বশেষ ২০ টি লেনদেন',
-      sql: 'SELECT id, user_id, customer_id, type, amount, date, time, description FROM transactions ORDER BY created_at DESC LIMIT 20;',
+      sql: 'SELECT id, userId, customerId, type, amount, date, time, description FROM transactions ORDER BY createdAt DESC LIMIT 20;',
     },
     {
       title: 'সকল কাস্টমার তালিকা',
-      sql: 'SELECT id, user_id, name, phone, balance, credit_limit, created_at FROM customers ORDER BY created_at DESC LIMIT 25;',
+      sql: 'SELECT id, userId, name, phone, balance, creditLimit, createdAt FROM customers ORDER BY createdAt DESC LIMIT 25;',
     },
     {
-      title: 'টেবিল অনুযায়ী মোট রো সংখ্যা',
-      sql: `SELECT table_name, (xpath('/row/cnt/text()', xml_count))[1]::text::int as row_count
-FROM (
-  SELECT table_name, 
-         query_to_xml(format('select count(*) as cnt from %I', table_name), false, true, '') as xml_count
-  FROM information_schema.tables
-  WHERE table_schema = 'public'
-) t ORDER BY row_count DESC;`,
+      title: 'সাম্প্রতিক এসএমএস অর্ডার',
+      sql: 'SELECT id, userId, shopName, smsCount, amount, paymentMethod, status, createdAt FROM sms_purchases ORDER BY createdAt DESC LIMIT 20;',
     },
     {
       title: 'সুপার অ্যাডমিন সিকিউরিটি ও কনফিগ',
-      sql: 'SELECT id, data, updated_at, updated_by FROM system_config ORDER BY updated_at DESC;',
+      sql: 'SELECT id, data, updatedAt, updatedBy FROM system_config ORDER BY updatedAt DESC LIMIT 20;',
     },
   ];
 
@@ -305,15 +299,15 @@ FROM (
                 </h2>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                  CockroachDB Cloud লাইভ
+                  Firebase Firestore লাইভ
                 </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
                   <ShieldCheck className="w-3 h-3 text-blue-600" />
-                  TLS Encrypted
+                  Google Cloud TLS
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                ক্লাউড ডাটাবেজ (AWS ap-southeast-3) রিয়েল-টাইম টেবিল রেকর্ড, লাইভ স্কিমা ও নিরাপদ এসকিউএল ইন্সপেক্টর
+                ক্লাউড ফায়ারস্টোর (Google Cloud Firestore) রিয়েল-টাইম কালেকশন ডকুমেন্ট, লাইভ স্কিমা ও নিরাপদ রিড-অনলি ইন্সপেক্টর
               </p>
             </div>
           </div>
@@ -354,11 +348,11 @@ FROM (
         {/* 2. Top Summary Bento Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-100">
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-            <span className="text-[11px] font-bold text-slate-500 block">ডাটাবেজের মোট টেবিল</span>
+            <span className="text-[11px] font-bold text-slate-500 block">ডাটাবেজের মোট কালেকশন</span>
             <span className="text-lg font-black text-slate-900 mt-0.5 block">
-              {overview?.tables?.length || 25} টি
+              {overview?.tables?.length || 20} টি
             </span>
-            <span className="text-[10px] text-slate-400">public স্কিমায় বিদ্যমান</span>
+            <span className="text-[10px] text-slate-400">Firestore-এ বিদ্যমান</span>
           </div>
 
           <div className="p-3 bg-teal-50/60 rounded-xl border border-teal-100">
@@ -612,7 +606,7 @@ FROM (
                 {loadingTable ? (
                   <div className="p-12 text-center text-slate-500 space-y-2">
                     <RefreshCw className="w-6 h-6 animate-spin text-teal-700 mx-auto" />
-                    <p className="text-xs font-bold">CockroachDB থেকে ডাটা ফেচ হচ্ছে...</p>
+                    <p className="text-xs font-bold">Firebase Firestore থেকে ডাটা ফেচ হচ্ছে...</p>
                   </div>
                 ) : rows.length === 0 ? (
                   <div className="p-12 text-center text-slate-400 space-y-1">
@@ -750,7 +744,7 @@ FROM (
                 <span>রিড-অনলি এসকিউএল কুয়েরি কনসোল (Safe SELECT Runner)</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                সরাসরি CockroachDB ডাটাবেজে যে কোনো পাঠযোগ্য (SELECT) কুয়েরি রান করে লাইভ ফলাফল যাচাই করুন।
+                সরাসরি Firebase Firestore কালেকশনে যে কোনো পাঠযোগ্য (SELECT) কুয়েরি রান করে লাইভ ফলাফল যাচাই করুন।
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 self-start">
@@ -881,36 +875,36 @@ FROM (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
           <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
             <Server className="w-4 h-4 text-teal-700" />
-            <span>CockroachDB ক্লাউড আর্কিটেকচার ও কানেকশন স্পেসিফিকেশন</span>
+            <span>Firebase Firestore ক্লাউড আর্কিটেকচার ও কানেকশন স্পেসিফিকেশন</span>
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
-              <span className="text-xs font-black text-slate-800 block">হোস্টিং ও ক্লাস্টার ইনফরমেশন</span>
+              <span className="text-xs font-black text-slate-800 block">প্রজেক্ট ও ডাটাবেজ ইনফরমেশন</span>
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-200">
                   <span className="text-slate-500">ডাটাবেজ সার্ভিস:</span>
-                  <span className="font-bold text-slate-800">CockroachDB Serverless</span>
+                  <span className="font-bold text-slate-800">{overview?.dbEngine || 'Firebase Cloud Firestore'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500">ক্লাস্টার নাম:</span>
-                  <span className="font-mono font-bold text-slate-800">{overview?.cluster || 'twinghisabi-32789'}</span>
+                  <span className="text-slate-500">Firebase প্রজেক্ট:</span>
+                  <span className="font-mono font-bold text-slate-800">{overview?.cluster || 'twinghisabi2'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500">রিজিয়ন (Region):</span>
-                  <span className="font-bold text-emerald-700">{overview?.region || 'AWS ap-southeast-3 (Jakarta)'}</span>
+                  <span className="text-slate-500">ক্লাউড প্ল্যাটফর্ম:</span>
+                  <span className="font-bold text-emerald-700">{overview?.region || 'Google Cloud Firestore'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500">ডাটাবেজ নাম:</span>
-                  <span className="font-mono font-bold text-slate-800">{overview?.database || 'defaultdb'}</span>
+                  <span className="text-slate-500">ডাটাবেজ আইডি:</span>
+                  <span className="font-mono font-bold text-slate-800 truncate max-w-[200px]" title={overview?.database || ''}>{overview?.database || 'default'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200">
-                  <span className="text-slate-500">পোর্ট:</span>
-                  <span className="font-mono font-bold text-slate-800">26257 (PostgreSQL Wire Compatible)</span>
+                  <span className="text-slate-500">হোস্ট ও পোর্ট:</span>
+                  <span className="font-mono font-bold text-slate-800">{overview?.host || 'firestore.googleapis.com'}:{overview?.port || 443}</span>
                 </div>
                 <div className="flex justify-between py-1">
                   <span className="text-slate-500">নিরাপত্তা (SSL/TLS):</span>
-                  <span className="font-bold text-blue-700">TLS v1.3 Verified (End-to-End Encrypted)</span>
+                  <span className="font-bold text-blue-700">{overview?.ssl || 'TLS Managed by Google Cloud'}</span>
                 </div>
               </div>
             </div>
@@ -921,7 +915,7 @@ FROM (
                 <li className="flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                   <span>
-                    <strong>মাস্টার সার্ভারবিহীন ড্রপ-প্রুফ আর্কিটেকচার:</strong> CockroachDB ডাটা ৩টি আলাদা অ্যাভেইলেবিলিটি জোনে স্বয়ংক্রিয়ভাবে প্রতিলিপি (Replicate) করে রাখে।
+                    <strong>Firebase মাল্টি-জোন ক্লাউড আর্কিটেকচার:</strong> Google Cloud Firestore আপনার সকল হিসাব ও রেকর্ড স্বয়ংক্রিয়ভাবে সুরক্ষিত এবং রেপ্লিকেট করে রাখে।
                   </span>
                 </li>
                 <li className="flex items-start gap-2">

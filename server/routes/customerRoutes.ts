@@ -1,5 +1,11 @@
 import { Router, Response } from 'express';
-import { getDbPool, inMemoryStore, ensureUserExistsInPostgres, saveInMemoryStoreToDisk } from '../db';
+import {
+  COLLECTIONS,
+  col,
+  docToObject,
+  ensureUserDoc,
+  deleteDocsByQuery,
+} from '../db';
 import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
 
 const router = Router();
@@ -13,32 +19,26 @@ router.use(authenticateUser);
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
-    const pool = getDbPool();
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    if (pool) {
-      const result = await pool.query(
-        'SELECT * FROM customers WHERE user_id = $1 ORDER BY updated_at DESC',
-        [userId]
-      );
-      const customers = result.rows.map(row => ({
+    const snap = await col(COLLECTIONS.CUSTOMERS).where('userId', '==', userId).get();
+    const customers = snap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => ({
         id: row.id,
         name: row.name,
         phone: row.phone || '',
         address: row.address || '',
-        balance: parseFloat(row.balance) || 0,
+        balance: Number(row.balance) || 0,
         category: row.category || 'regular',
-        creditLimit: parseFloat(row.credit_limit) || 10000,
+        creditLimit: Number(row.creditLimit) || 10000,
         notes: row.notes || '',
-        createdAt: Number(row.created_at),
-        updatedAt: Number(row.updated_at),
-      }));
-      return res.json({ customers });
-    } else {
-      const list = inMemoryStore.customers
-        .filter(c => c.userId === userId)
-        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      return res.json({ customers: list });
-    }
+        createdAt: Number(row.createdAt) || 0,
+        updatedAt: Number(row.updatedAt) || 0,
+      }))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    return res.json({ customers });
   } catch (err: any) {
     console.error('Error fetching customers:', err);
     return res.status(500).json({ error: err.message });
@@ -51,9 +51,10 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
 router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
-    const { id, name, phone, address, balance, category, creditLimit, notes } = req.body;
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    if (!name) {
+    const { id, name, phone, address, balance, category, creditLimit, notes } = req.body;
+    if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'কাস্টমারের নাম আবশ্যক' });
     }
 
@@ -62,68 +63,51 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const cleanBalance = parseFloat(balance) || 0;
     const cleanCreditLimit = parseFloat(creditLimit) || 10000;
 
-    const pool = getDbPool();
-    if (pool) {
-      const validUserId = await ensureUserExistsInPostgres(pool, userId, req.user);
-      await pool.query(`
-        INSERT INTO customers (
-          id, user_id, name, phone, address, balance, category, credit_limit, notes, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          phone = EXCLUDED.phone,
-          address = EXCLUDED.address,
-          balance = EXCLUDED.balance,
-          category = EXCLUDED.category,
-          credit_limit = EXCLUDED.credit_limit,
-          notes = EXCLUDED.notes,
-          updated_at = EXCLUDED.updated_at
-      `, [
-        customerId, validUserId, name.trim(), phone || '', address || '',
-        cleanBalance, category || 'regular', cleanCreditLimit, notes || '',
-        now, now
-      ]);
+    await ensureUserDoc(userId, {
+      name: req.user?.name,
+      email: req.user?.email,
+      phone: req.user?.phone,
+      shopName: req.user?.shopName,
+    });
 
-      // Update total customers count on user
-      const countRes = await pool.query('SELECT COUNT(*) FROM customers WHERE user_id = $1', [validUserId]);
-      const totalCust = parseInt(countRes.rows[0].count, 10);
-      await pool.query('UPDATE users SET total_customers = $1 WHERE id = $2', [totalCust, validUserId]);
-    } else {
-      const idx = inMemoryStore.customers.findIndex(c => c.id === customerId);
-      const custObj = {
-        id: customerId,
-        userId,
-        name: name.trim(),
-        phone: phone || '',
-        address: address || '',
-        balance: cleanBalance,
-        category: category || 'regular',
-        creditLimit: cleanCreditLimit,
-        notes: notes || '',
-        createdAt: idx >= 0 ? inMemoryStore.customers[idx].createdAt : now,
-        updatedAt: now,
-      };
-
-      if (idx >= 0) {
-        inMemoryStore.customers[idx] = custObj;
-      } else {
-        inMemoryStore.customers.push(custObj);
-      }
-      saveInMemoryStoreToDisk();
+    const custRef = col(COLLECTIONS.CUSTOMERS).doc(customerId);
+    const existingSnap = await custRef.get();
+    if (existingSnap.exists && existingSnap.data()?.userId && existingSnap.data()?.userId !== userId) {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
     }
+
+    const createdAt = existingSnap.exists ? Number(existingSnap.data()?.createdAt || now) : now;
+    const custData = {
+      id: customerId,
+      userId,
+      name: String(name).trim(),
+      phone: phone || '',
+      address: address || '',
+      balance: cleanBalance,
+      category: category || 'regular',
+      creditLimit: cleanCreditLimit,
+      notes: notes || '',
+      createdAt,
+      updatedAt: now,
+    };
+
+    await custRef.set(custData, { merge: true });
+
+    const countSnap = await col(COLLECTIONS.CUSTOMERS).where('userId', '==', userId).get();
+    await col(COLLECTIONS.USERS).doc(userId).set({ totalCustomers: countSnap.size }, { merge: true });
 
     return res.json({
       message: '✅ কাস্টমার তথ্য সংরক্ষিত হয়েছে',
       customer: {
         id: customerId,
-        name: name.trim(),
-        phone: phone || '',
-        address: address || '',
+        name: custData.name,
+        phone: custData.phone,
+        address: custData.address,
         balance: cleanBalance,
-        category: category || 'regular',
+        category: custData.category,
         creditLimit: cleanCreditLimit,
-        notes: notes || '',
-        createdAt: now,
+        notes: custData.notes,
+        createdAt,
         updatedAt: now,
       },
     });
@@ -139,22 +123,27 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
 router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
-    const customerId = req.params.id;
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const pool = getDbPool();
-    if (pool) {
-      // Cascading delete deletes transactions automatically
-      await pool.query('DELETE FROM customers WHERE id = $1 AND user_id = $2', [customerId, userId]);
-      await pool.query('DELETE FROM transactions WHERE customer_id = $1 AND user_id = $2', [customerId, userId]);
-      
-      const countRes = await pool.query('SELECT COUNT(*) FROM customers WHERE user_id = $1', [userId]);
-      const totalCust = parseInt(countRes.rows[0].count, 10);
-      await pool.query('UPDATE users SET total_customers = $1 WHERE id = $2', [totalCust, userId]);
-    } else {
-      inMemoryStore.customers = inMemoryStore.customers.filter(c => !(c.id === customerId && (c.userId === userId || !c.userId)));
-      inMemoryStore.transactions = inMemoryStore.transactions.filter(t => !(t.customerId === customerId && (t.userId === userId || !t.userId)));
-      saveInMemoryStoreToDisk();
+    const customerId = req.params.id;
+    const custRef = col(COLLECTIONS.CUSTOMERS).doc(customerId);
+    const custSnap = await custRef.get();
+    if (custSnap.exists && custSnap.data()?.userId !== userId) {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
     }
+
+    if (custSnap.exists) {
+      await custRef.delete();
+    }
+
+    const txSnap = await col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get();
+    const matchingDocs = txSnap.docs.filter((d) => d.data()?.customerId === customerId);
+    for (const d of matchingDocs) {
+      await d.ref.delete();
+    }
+
+    const countSnap = await col(COLLECTIONS.CUSTOMERS).where('userId', '==', userId).get();
+    await col(COLLECTIONS.USERS).doc(userId).set({ totalCustomers: countSnap.size }, { merge: true });
 
     return res.json({ message: '✅ কাস্টমার এবং তার সকল লেনদেন ডিলিট করা হয়েছে' });
   } catch (err: any) {

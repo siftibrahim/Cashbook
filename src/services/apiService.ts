@@ -1,6 +1,6 @@
 /**
  * Twing Ledger Backend API Client
- * Replaces Firebase with Node.js Express + Neon PostgreSQL Backend
+ * Powered by Node.js Express + Firebase Cloud Firestore Backend
  */
 
 import { Customer, Transaction, StoreProfile, DailyExpense, TagadaTemplate } from '../types';
@@ -1399,13 +1399,6 @@ export const adminApi = {
     }
   },
 
-  async setDatabaseUrl(databaseUrl: string): Promise<{ success: boolean; message: string; databaseName?: string; userCount?: number }> {
-    return await apiRequest<{ success: boolean; message: string; databaseName?: string; userCount?: number }>('/admin/set-database-url', {
-      method: 'POST',
-      body: JSON.stringify({ databaseUrl }),
-    });
-  },
-
   async getDataSummary(): Promise<{
     databaseConnected: boolean;
     postgresCounts: Record<string, number> | null;
@@ -1448,17 +1441,6 @@ export const adminApi = {
     return await apiRequest('/admin/data/import-table', {
       method: 'POST',
       body: JSON.stringify({ tableName, rows, mode }),
-    });
-  },
-
-  async migrateRemoteDatabase(sourceUrl: string): Promise<{
-    success: boolean;
-    message: string;
-    summary: Record<string, number>;
-  }> {
-    return await apiRequest('/admin/data/migrate-remote', {
-      method: 'POST',
-      body: JSON.stringify({ sourceUrl }),
     });
   },
 
@@ -1947,61 +1929,3 @@ export const publicAdApi = {
   },
 };
 
-// ---------------- GOOGLE DRIVE PERSISTENT DATABASE API ----------------
-export const googleDriveApi = {
-  async getStatus(): Promise<{
-    success: boolean;
-    isEnabled: boolean;
-    driveEmail: string;
-    folderName: string;
-    hasCredentials: boolean;
-    autoSyncMinutes: number;
-    lastSyncTime: string | null;
-    lastSyncStatus: string;
-    lastSyncMessage: string;
-    driveFileId?: string | null;
-    driveFolderId?: string | null;
-  }> {
-    return await apiRequest('/admin/google-drive/status');
-  },
-
-  async saveConfig(params: {
-    isEnabled?: boolean;
-    driveEmail?: string;
-    folderName?: string;
-    serviceAccountKeyJson?: string;
-    driveWebhookUrl?: string;
-    autoSyncMinutes?: number;
-  }): Promise<{
-    success: boolean;
-    message: string;
-    config: any;
-  }> {
-    return await apiRequest('/admin/google-drive/config', {
-      method: 'POST',
-      body: JSON.stringify(params),
-    });
-  },
-
-  async syncNow(): Promise<{
-    success: boolean;
-    message: string;
-    counts?: any;
-    error?: string;
-  }> {
-    return await apiRequest('/admin/google-drive/sync-now', {
-      method: 'POST',
-    });
-  },
-
-  async restoreNow(): Promise<{
-    success: boolean;
-    message: string;
-    restored?: any;
-    error?: string;
-  }> {
-    return await apiRequest('/admin/google-drive/restore-now', {
-      method: 'POST',
-    });
-  },
-};

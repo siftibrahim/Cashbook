@@ -3,8 +3,10 @@
   "appId": "1:149212029059:web:39be1619c919d7d6627bb6",
   "apiKey": "AIzaSyC0jerGprq06-p3j6jUSQH3XStpWHiue-o",
   "authDomain": "twinghisabi2.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-cashbook-aadf9954-ac04-4f3b-8664-da665851d40a",
   "storageBucket": "twinghisabi2.firebasestorage.app",
   "messagingSenderId": "149212029059",
   "measurementId": "G-WZZKYH51BV",
-  "firestoreDatabaseId": "(default)"
+  "oAuthClientId": "149212029059-f7riqaous44hgukmqgf6632s07pvl61v.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

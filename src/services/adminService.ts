@@ -245,7 +245,7 @@ export const INITIAL_NOTIFICATIONS: AdminNotification[] = [
   {
     id: 'notif_1',
     title: 'স্বাগত বার্তা ও সিস্টেম আপডেট',
-    message: 'TWING হিসাবি অ্যাপ্লিকেশনে আপনাকে স্বাগতম। আপনার সকল হিসাব এখন সুরক্ষিত Neon PostgreSQL ক্লাউডে সিঙ্ক হচ্ছে।',
+    message: 'TWING হিসাবি অ্যাপ্লিকেশনে আপনাকে স্বাগতম। আপনার সকল হিসাব এখন সুরক্ষিত Firebase Firestore ক্লাউডে সিঙ্ক হচ্ছে।',
     type: 'general',
     target: 'all',
     priority: 'normal',
@@ -274,7 +274,7 @@ export const INITIAL_APP_UPDATE: AppUpdateConfig = {
   minRequiredVersion: '2.0.0',
   isForceUpdate: false,
   updateTitle: 'খাতা অ্যাপের নতুন সংস্করণ উপলব্ধ!',
-  releaseNotes: '• নতুন Neon PostgreSQL ক্লাউড ডাটাবেজ ব্যাকএন্ড\n• অফলাইন ও অনলাইন অটোমেটিক ডাটা সিঙ্ক\n• দ্রুত ইনভয়েস প্রিন্টিং ও পিওএস সেলস',
+  releaseNotes: '• নতুন Firebase Firestore ক্লাউড ডাটাবেজ ব্যাকএন্ড\n• অফলাইন ও অনলাইন অটোমেটিক ডাটা সিঙ্ক\n• দ্রুত ইনভয়েস প্রিন্টিং ও পিওএস সেলস',
   downloadUrl: 'https://ibrahim-general-store.web.app',
   updatedAt: NOW,
 };
@@ -285,7 +285,7 @@ export const INITIAL_LOGS: AdminActivityLog[] = [
     adminEmail: ADMIN_EMAIL,
     action: 'SYSTEM_BOOT',
     targetEntity: 'System',
-    details: 'Neon PostgreSQL ব্যাকএন্ড ও এপিআই সার্ভিস সক্রিয় করা হয়েছে।',
+    details: 'Firebase Firestore ব্যাকএন্ড ও এপিআই সার্ভিস সক্রিয় করা হয়েছে।',
     timestamp: NOW - ONE_DAY_MS * 3,
   },
 ];

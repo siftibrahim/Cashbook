@@ -1,35 +1,40 @@
 import { Router, Response } from 'express';
-import { getDbPool, inMemoryStore, ensureUserExistsInPostgres, saveInMemoryStoreToDisk } from '../db';
+import {
+  COLLECTIONS,
+  col,
+  docToObject,
+  ensureUserDoc,
+  commitChunkedOperations,
+  BatchWriteOperation,
+} from '../db';
 import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
 
 const router = Router();
-
-// Protect all product routes with user authentication
 router.use(authenticateUser);
 
-function mapRowToProduct(row: any) {
+function mapDocToProduct(row: any) {
   return {
     id: row.id,
     name: row.name,
     category: row.category || 'সাধারণ',
     unit: row.unit || 'পিস',
-    buyPrice: parseFloat(row.buy_price) || 0,
-    salePrice: parseFloat(row.sale_price) || 0,
-    stock: parseFloat(row.stock) || 0,
-    minStockAlert: parseFloat(row.min_stock_alert) || 5,
+    buyPrice: Number(row.buyPrice) || 0,
+    salePrice: Number(row.salePrice ?? row.sellPrice) || 0,
+    stock: Number(row.stock) || 0,
+    minStockAlert: Number(row.minStockAlert) || 5,
     sku: row.sku || row.id,
-    qrCode: row.qr_code || '',
-    imageUrl: row.image_url || '',
+    qrCode: row.qrCode || '',
+    imageUrl: row.imageUrl || '',
     description: row.description || '',
-    originalPrice: row.original_price ? parseFloat(row.original_price) : undefined,
-    discountPercent: row.discount_percent ? parseFloat(row.discount_percent) : undefined,
-    isPublishedOnline: row.is_published_online !== false,
-    isListedOnMarketplace: row.is_listed_on_marketplace === true,
-    rating: row.rating ? parseFloat(row.rating) : 5.0,
-    reviewCount: row.review_count ? parseInt(row.review_count, 10) : 0,
-    userId: row.user_id,
-    vendorId: row.user_id,
-    updatedAt: Number(row.updated_at),
+    originalPrice: row.originalPrice !== undefined && row.originalPrice !== null ? Number(row.originalPrice) : undefined,
+    discountPercent: row.discountPercent !== undefined && row.discountPercent !== null ? Number(row.discountPercent) : undefined,
+    isPublishedOnline: row.isPublishedOnline !== false,
+    isListedOnMarketplace: row.isListedOnMarketplace === true,
+    rating: row.rating ? Number(row.rating) : 5.0,
+    reviewCount: row.reviewCount ? Number(row.reviewCount) : 0,
+    userId: row.userId,
+    vendorId: row.userId,
+    updatedAt: Number(row.updatedAt) || 0,
   };
 }
 
@@ -41,20 +46,12 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query(
-        'SELECT * FROM products WHERE user_id = $1 ORDER BY updated_at DESC',
-        [userId]
-      );
-      const products = result.rows.map(mapRowToProduct);
-      return res.json({ products });
-    } else {
-      const list = (inMemoryStore.products || [])
-        .filter(p => p.userId === userId)
-        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      return res.json({ products: list });
-    }
+    const snap = await col(COLLECTIONS.PRODUCTS).where('userId', '==', userId).get();
+    const products = snap.docs
+      .map((d) => mapDocToProduct(docToObject(d)!))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    return res.json({ products });
   } catch (err: any) {
     console.error('Error fetching products:', err);
     return res.status(500).json({ error: err.message });
@@ -71,29 +68,17 @@ router.get('/by-code/:code', async (req: AuthenticatedRequest, res: Response) =>
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
     if (!code) return res.status(400).json({ error: 'কোড আবশ্যক' });
 
-    const cleanCode = code.trim();
-    const pool = getDbPool();
+    const cleanCode = code.trim().toLowerCase();
+    const snap = await col(COLLECTIONS.PRODUCTS).where('userId', '==', userId).get();
+    const match = snap.docs
+      .map((d) => mapDocToProduct(docToObject(d)!))
+      .find((p) => p.id.toLowerCase() === cleanCode || (p.sku && p.sku.toLowerCase() === cleanCode));
 
-    if (pool) {
-      const result = await pool.query(
-        `SELECT * FROM products 
-         WHERE user_id = $1 AND (id = $2 OR sku = $2 OR LOWER(sku) = LOWER($2))
-         LIMIT 1`,
-        [userId, cleanCode]
-      );
-
-      if (result.rows.length === 0) {
-        return res.status(404).json({ error: 'পণ্যটি পাওয়া যায়নি' });
-      }
-
-      return res.json({ product: mapRowToProduct(result.rows[0]) });
-    } else {
-      const p = (inMemoryStore.products || []).find(
-        x => x.userId === userId && (x.id === cleanCode || (x.sku && x.sku.toLowerCase() === cleanCode.toLowerCase()))
-      );
-      if (!p) return res.status(404).json({ error: 'পণ্যটি পাওয়া যায়নি' });
-      return res.json({ product: p });
+    if (!match) {
+      return res.status(404).json({ error: 'পণ্যটি পাওয়া যায়নি' });
     }
+
+    return res.json({ product: match });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -114,6 +99,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       unit,
       buyPrice,
       salePrice,
+      sellPrice,
       stock,
       minStockAlert,
       sku,
@@ -127,137 +113,70 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       rating,
     } = req.body;
 
-    if (!name || !name.trim()) {
+    if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'পণ্যের নাম আবশ্যক' });
     }
 
     const prodId = id || 'prod_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
-    const assignedSku = sku ? sku.trim() : `PRD-${Date.now().toString().slice(-6)}`;
+    const assignedSku = sku ? String(sku).trim() : `PRD-${Date.now().toString().slice(-6)}`;
     const now = Date.now();
 
     const cleanBuy = parseFloat(buyPrice) || 0;
-    const cleanSale = parseFloat(salePrice) || 0;
+    const cleanSale = parseFloat(salePrice ?? sellPrice) || 0;
     const cleanStock = parseFloat(stock) || 0;
     const cleanAlert = parseFloat(minStockAlert) || 5;
-    const cleanOriginal = originalPrice !== undefined && originalPrice !== null ? parseFloat(originalPrice) : null;
-    const cleanDiscount = discountPercent !== undefined && discountPercent !== null ? parseFloat(discountPercent) : null;
+    const cleanOriginal = originalPrice !== undefined && originalPrice !== null ? parseFloat(originalPrice) : undefined;
+    const cleanDiscount = discountPercent !== undefined && discountPercent !== null ? parseFloat(discountPercent) : undefined;
     const cleanOnline = isPublishedOnline !== false;
     const cleanMarketplace = isListedOnMarketplace === true;
     const cleanRating = rating ? parseFloat(rating) : 5.0;
 
-    const pool = getDbPool();
-    if (pool) {
-      const validUserId = await ensureUserExistsInPostgres(pool, userId, req.user);
+    await ensureUserDoc(userId, {
+      name: req.user?.name,
+      email: req.user?.email,
+      phone: req.user?.phone,
+      shopName: req.user?.shopName,
+    });
 
-      // Multi-tenant check: if product ID is provided, verify it does NOT belong to another tenant
-      if (id) {
-        const existingCheck = await pool.query('SELECT user_id FROM products WHERE id = $1', [id]);
-        if (existingCheck.rows.length > 0 && existingCheck.rows[0].user_id !== validUserId) {
-          return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত: আপনি অন্য ভেন্ডরের পণ্য পরিবর্তন করতে পারবেন না।' });
-        }
-      }
-
-      await pool.query(`
-        INSERT INTO products (
-          id, user_id, name, category, unit, buy_price, sale_price, stock, min_stock_alert, sku, qr_code,
-          image_url, description, original_price, discount_percent, is_published_online, is_listed_on_marketplace, rating, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          category = EXCLUDED.category,
-          unit = EXCLUDED.unit,
-          buy_price = EXCLUDED.buy_price,
-          sale_price = EXCLUDED.sale_price,
-          stock = EXCLUDED.stock,
-          min_stock_alert = EXCLUDED.min_stock_alert,
-          sku = EXCLUDED.sku,
-          qr_code = EXCLUDED.qr_code,
-          image_url = CASE WHEN EXCLUDED.image_url IS NOT NULL AND EXCLUDED.image_url != '' THEN EXCLUDED.image_url ELSE products.image_url END,
-          description = EXCLUDED.description,
-          original_price = EXCLUDED.original_price,
-          discount_percent = EXCLUDED.discount_percent,
-          is_published_online = EXCLUDED.is_published_online,
-          is_listed_on_marketplace = CASE 
-            WHEN EXCLUDED.is_listed_on_marketplace IS NOT NULL THEN EXCLUDED.is_listed_on_marketplace 
-            ELSE products.is_listed_on_marketplace 
-          END,
-          rating = EXCLUDED.rating,
-          updated_at = EXCLUDED.updated_at
-        WHERE products.user_id = EXCLUDED.user_id
-      `, [
-        prodId, validUserId, name.trim(), category || 'সাধারণ', unit || 'পিস',
-        cleanBuy, cleanSale, cleanStock, cleanAlert, assignedSku, qrCode || '',
-        imageUrl || '', description || '', cleanOriginal, cleanDiscount, cleanOnline, cleanMarketplace, cleanRating, now
-      ]);
-    } else {
-      if (!inMemoryStore.products) inMemoryStore.products = [];
-
-      if (id) {
-        const memExisting = inMemoryStore.products.find(p => p.id === id);
-        if (memExisting && memExisting.userId !== userId) {
-          return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত: আপনি অন্য ভেন্ডরের পণ্য পরিবর্তন করতে পারবেন না।' });
-        }
-      }
-
-      const idx = inMemoryStore.products.findIndex(p => p.id === prodId && p.userId === userId);
-      const memExisting = idx >= 0 ? inMemoryStore.products[idx] : null;
-      const finalImg = imageUrl && imageUrl.trim() ? imageUrl.trim() : (memExisting?.imageUrl || '');
-      // Product is only published on Central Marketplace if Super Admin approves it
-      const existingMarketplaceStatus = memExisting?.marketplaceStatus || 'pending';
-      const isApprovedByAdmin = existingMarketplaceStatus === 'approved';
-      const finalMarketplace = isApprovedByAdmin && (isListedOnMarketplace !== false);
-
-      const prodObj = {
-        id: prodId,
-        userId,
-        name: name.trim(),
-        category: category || 'সাধারণ',
-        unit: unit || 'পিস',
-        buyPrice: cleanBuy,
-        salePrice: cleanSale,
-        stock: cleanStock,
-        minStockAlert: cleanAlert,
-        sku: assignedSku,
-        qrCode: qrCode || '',
-        imageUrl: finalImg,
-        description: description || '',
-        originalPrice: cleanOriginal ?? undefined,
-        discountPercent: cleanDiscount ?? undefined,
-        isPublishedOnline: cleanOnline,
-        isListedOnMarketplace: finalMarketplace,
-        marketplaceStatus: existingMarketplaceStatus,
-        rating: cleanRating,
-        updatedAt: now,
-      };
-      if (idx >= 0) inMemoryStore.products[idx] = prodObj;
-      else inMemoryStore.products.unshift(prodObj);
-
-      // Persist permanently to disk so products never disappear on restart
-      saveInMemoryStoreToDisk();
+    const prodRef = col(COLLECTIONS.PRODUCTS).doc(prodId);
+    const existingSnap = await prodRef.get();
+    if (existingSnap.exists && existingSnap.data()?.userId && existingSnap.data()?.userId !== userId) {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত: আপনি অন্য ভেন্ডরের পণ্য পরিবর্তন করতে পারবেন না।' });
     }
 
-    const savedProduct = {
+    const existing = existingSnap.exists ? existingSnap.data() : null;
+    const finalImg = imageUrl && String(imageUrl).trim() ? String(imageUrl).trim() : (existing?.imageUrl || '');
+
+    const productDoc = {
       id: prodId,
-      name: name.trim(),
+      userId,
+      name: String(name).trim(),
       category: category || 'সাধারণ',
       unit: unit || 'পিস',
       buyPrice: cleanBuy,
       salePrice: cleanSale,
+      sellPrice: cleanSale,
       stock: cleanStock,
       minStockAlert: cleanAlert,
       sku: assignedSku,
       qrCode: qrCode || '',
-      imageUrl: imageUrl || '',
+      imageUrl: finalImg,
       description: description || '',
-      originalPrice: cleanOriginal ?? undefined,
-      discountPercent: cleanDiscount ?? undefined,
+      originalPrice: cleanOriginal ?? null,
+      discountPercent: cleanDiscount ?? null,
       isPublishedOnline: cleanOnline,
       isListedOnMarketplace: cleanMarketplace,
       rating: cleanRating,
+      createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
 
-    return res.json({ message: '✅ পণ্য সফলভাবে ডাটাবেজে সংরক্ষণ করা হয়েছে', product: savedProduct });
+    await prodRef.set(productDoc, { merge: true });
+
+    return res.json({
+      message: '✅ পণ্য সফলভাবে ডাটাবেজে সংরক্ষণ করা হয়েছে',
+      product: mapDocToProduct(productDoc),
+    });
   } catch (err: any) {
     console.error('Error saving product:', err);
     return res.status(500).json({ error: err.message });
@@ -273,27 +192,16 @@ router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query('DELETE FROM products WHERE id = $1 AND user_id = $2 RETURNING id', [id, userId]);
-      if (result.rows.length === 0) {
-        const otherCheck = await pool.query('SELECT user_id FROM products WHERE id = $1', [id]);
-        if (otherCheck.rows.length > 0) {
-          return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত: আপনি অন্য ভেন্ডরের পণ্য মুছতে পারবেন না।' });
-        }
-        return res.status(404).json({ error: 'পণ্যটি পাওয়া যায়নি' });
-      }
-    } else {
-      if (inMemoryStore.products) {
-        const existing = inMemoryStore.products.find(p => p.id === id);
-        if (existing && existing.userId !== userId) {
-          return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত: আপনি অন্য ভেন্ডরের পণ্য মুছতে পারবেন না।' });
-        }
-        inMemoryStore.products = inMemoryStore.products.filter(p => !(p.id === id && p.userId === userId));
-        saveInMemoryStoreToDisk();
-      }
+    const prodRef = col(COLLECTIONS.PRODUCTS).doc(id);
+    const snap = await prodRef.get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'পণ্যটি পাওয়া যায়নি' });
+    }
+    if (snap.data()?.userId !== userId) {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত: আপনি অন্য ভেন্ডরের পণ্য মুছতে পারবেন না।' });
     }
 
+    await prodRef.delete();
     return res.json({ message: '✅ পণ্য মুছে ফেলা হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -310,80 +218,50 @@ router.post('/batch', async (req: AuthenticatedRequest, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
     if (!Array.isArray(products)) return res.status(400).json({ error: 'অবৈধ পণ্য তালিকা' });
 
-    const pool = getDbPool();
-    const now = Date.now();
+    await ensureUserDoc(userId, {
+      name: req.user?.name,
+      email: req.user?.email,
+      phone: req.user?.phone,
+      shopName: req.user?.shopName,
+    });
 
-    if (pool) {
-      const validUserId = await ensureUserExistsInPostgres(pool, userId, req.user);
-      for (const p of products) {
-        if (!p || !p.name) continue;
-        const prodId = p.id || 'prod_' + Math.random().toString(36).substring(2, 8);
-        const assignedSku = p.sku ? p.sku.trim() : `PRD-${Date.now().toString().slice(-6)}`;
-        await pool.query(`
-          INSERT INTO products (
-            id, user_id, name, category, unit, buy_price, sale_price, stock, min_stock_alert, sku, qr_code,
-            image_url, description, original_price, discount_percent, is_published_online, is_listed_on_marketplace, rating, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
-          ON CONFLICT (id) DO UPDATE SET
-            name = EXCLUDED.name,
-            category = EXCLUDED.category,
-            unit = EXCLUDED.unit,
-            buy_price = EXCLUDED.buy_price,
-            sale_price = EXCLUDED.sale_price,
-            stock = EXCLUDED.stock,
-            min_stock_alert = EXCLUDED.min_stock_alert,
-            sku = EXCLUDED.sku,
-            qr_code = EXCLUDED.qr_code,
-            image_url = CASE WHEN EXCLUDED.image_url IS NOT NULL AND EXCLUDED.image_url != '' THEN EXCLUDED.image_url ELSE products.image_url END,
-            description = EXCLUDED.description,
-            original_price = EXCLUDED.original_price,
-            discount_percent = EXCLUDED.discount_percent,
-            is_published_online = EXCLUDED.is_published_online,
-            is_listed_on_marketplace = EXCLUDED.is_listed_on_marketplace,
-            rating = EXCLUDED.rating,
-            updated_at = EXCLUDED.updated_at
-          WHERE products.user_id = EXCLUDED.user_id
-        `, [
-          prodId,
-          validUserId,
-          p.name.trim(),
-          p.category || 'সাধারণ',
-          p.unit || 'পিস',
-          parseFloat(p.buyPrice) || 0,
-          parseFloat(p.salePrice) || 0,
-          parseFloat(p.stock) || 0,
-          parseFloat(p.minStockAlert) || 5,
-          assignedSku,
-          p.qrCode || '',
-          p.imageUrl || '',
-          p.description || '',
-          p.originalPrice !== undefined ? parseFloat(p.originalPrice) : null,
-          p.discountPercent !== undefined ? parseFloat(p.discountPercent) : null,
-          p.isPublishedOnline !== false,
-          p.isListedOnMarketplace === true,
-          p.rating ? parseFloat(p.rating) : 5.0,
-          p.updatedAt || now,
-        ]);
-      }
-    } else {
-      if (!inMemoryStore.products) inMemoryStore.products = [];
-      for (const p of products) {
-        if (!p || !p.name) continue;
-        const prodId = p.id || 'prod_' + Math.random().toString(36).substring(2, 8);
-        const idx = inMemoryStore.products.findIndex(x => x.id === prodId && x.userId === userId);
-        const item = {
-          ...p,
+    const now = Date.now();
+    const ops: BatchWriteOperation[] = [];
+    for (const p of products) {
+      if (!p || !p.name) continue;
+      const prodId = p.id || 'prod_' + Math.random().toString(36).substring(2, 8);
+      const assignedSku = p.sku ? String(p.sku).trim() : `PRD-${Date.now().toString().slice(-6)}`;
+      const sale = parseFloat(p.salePrice ?? p.sellPrice) || 0;
+      ops.push({
+        type: 'set',
+        ref: col(COLLECTIONS.PRODUCTS).doc(prodId),
+        data: {
           id: prodId,
           userId,
-          sku: p.sku || `PRD-${Date.now().toString().slice(-6)}`,
+          name: String(p.name).trim(),
+          category: p.category || 'সাধারণ',
+          unit: p.unit || 'পিস',
+          buyPrice: parseFloat(p.buyPrice) || 0,
+          salePrice: sale,
+          sellPrice: sale,
+          stock: parseFloat(p.stock) || 0,
+          minStockAlert: parseFloat(p.minStockAlert) || 5,
+          sku: assignedSku,
+          qrCode: p.qrCode || '',
+          imageUrl: p.imageUrl || '',
+          description: p.description || '',
+          originalPrice: p.originalPrice !== undefined ? parseFloat(p.originalPrice) : null,
+          discountPercent: p.discountPercent !== undefined ? parseFloat(p.discountPercent) : null,
+          isPublishedOnline: p.isPublishedOnline !== false,
+          isListedOnMarketplace: p.isListedOnMarketplace === true,
+          rating: p.rating ? parseFloat(p.rating) : 5.0,
           updatedAt: p.updatedAt || now,
-        };
-        if (idx >= 0) inMemoryStore.products[idx] = item;
-        else inMemoryStore.products.push(item);
-      }
-      saveInMemoryStoreToDisk();
+        },
+        merge: true,
+      });
     }
 
+    await commitChunkedOperations(ops);
     return res.json({ message: `✅ ${products.length}টি পণ্য সফলভাবে সিঙ্ক হয়েছে` });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

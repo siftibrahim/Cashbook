@@ -936,7 +936,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </h5>
                 </div>
                 <p className="text-[11.5px] text-slate-500 mb-3">
-                  আপনার নতুন ৪-৬ সংখ্যার গোপন পিন (PIN) টাইপ করে সরাসরি PostgreSQL ক্লাউড ডেটাবেজে সংরক্ষণ করুন।
+                  আপনার নতুন ৪-৬ সংখ্যার গোপন পিন (PIN) টাইপ করে সরাসরি Firebase Firestore ক্লাউড ডেটাবেজে সংরক্ষণ করুন।
                 </p>
 
                 <div className="space-y-3">

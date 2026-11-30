@@ -1,6 +1,6 @@
 /**
  * Backend & Offline Sync Service
- * Seamlessly manages offline queue and PostgreSQL Backend APIs
+ * Seamlessly manages offline queue and Firebase Firestore Backend APIs
  */
 
 import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../types';

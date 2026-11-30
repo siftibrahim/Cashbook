@@ -1,121 +1,86 @@
-import { getDbPool, inMemoryStore } from '../db';
+import { col, COLLECTIONS } from '../db';
 
-export interface SubscriptionStatusResult {
-  subscriptionExpiresAt: number;
-  subscriptionPlan: string;
-  subscriptionStatus: 'FREE' | 'PENDING_VERIFICATION' | 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'CANCELLED' | 'SUSPENDED';
-  isExpired: boolean;
-  daysRemaining: number;
-  hoursRemaining: number;
-  msRemaining: number;
-  canRenew: boolean;
-  isTrial: boolean;
-  eligibleForEarlyBonus: boolean;
-  hasPendingPayment: boolean;
-  pendingPayment: any | null;
-  status: 'FREE' | 'PENDING_VERIFICATION' | 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'CANCELLED' | 'SUSPENDED';
-  isSubscriptionSystemEnabled?: boolean;
-}
-
-const FREE_UNLIMITED_DAYS = 36500; // ~100 years permanent free access
-
+/**
+ * Subscription Engine (Disabled — Free Unlimited Access)
+ * All users operate on the permanent 'ফ্রি আনলিমিটেড' tier stored in Firestore.
+ */
 export class SubscriptionEngine {
-  /**
-   * Subscriptions are permanently disabled — all registered users enjoy free unlimited access.
-   */
-  public static start() {
-    console.log('[FREE ACCESS] All subscriptions disabled — open unlimited free access active');
+  private static isRunning = false;
+
+  static start() {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    console.log('ℹ️ Subscription Engine: Free Unlimited Access active on Firebase Firestore.');
   }
 
-  public static async recalculateAndSyncUserSubscription(_userId: string): Promise<{
-    subscriptionExpiresAt: number;
+  static stop() {
+    this.isRunning = false;
+  }
+
+  static async getUserStatus(userId: string): Promise<{
+    isSubscribed: boolean;
+    isExpired: boolean;
     subscriptionPlan: string;
     subscriptionStatus: string;
-    totalApprovedDays: number;
-    isSubscriptionSystemEnabled?: boolean;
+    subscriptionExpiresAt: number;
+    daysRemaining: number;
+  }> {
+    const synced = await this.recalculateAndSyncUserSubscription(userId);
+    return {
+      isSubscribed: true,
+      isExpired: false,
+      subscriptionPlan: synced.subscriptionPlan,
+      subscriptionStatus: synced.subscriptionStatus,
+      subscriptionExpiresAt: synced.subscriptionExpiresAt,
+      daysRemaining: 36500,
+    };
+  }
+
+  static async recalculateAndSyncUserSubscription(userId: string): Promise<{
+    subscriptionPlan: string;
+    subscriptionStatus: string;
+    subscriptionExpiresAt: number;
   }> {
     const now = Date.now();
-    return {
-      subscriptionExpiresAt: now + FREE_UNLIMITED_DAYS * 86400000,
-      subscriptionPlan: 'ফ্রি আনলিমিটেড',
-      subscriptionStatus: 'active',
-      totalApprovedDays: FREE_UNLIMITED_DAYS,
-      isSubscriptionSystemEnabled: false,
-    };
-  }
+    const unlimitedExpiresAt = now + 36500 * 86400000;
+    const plan = 'ফ্রি আনলিমিটেড';
+    const status = 'active';
 
-  public static async getUserStatus(_userId: string): Promise<SubscriptionStatusResult> {
-    const now = Date.now();
-    const farFuture = now + FREE_UNLIMITED_DAYS * 86400000;
+    if (userId) {
+      try {
+        const userRef = col(COLLECTIONS.USERS).doc(userId);
+        const snap = await userRef.get();
+        if (snap.exists) {
+          await userRef.set(
+            {
+              subscriptionPlan: plan,
+              subscriptionStatus: status,
+              subscriptionExpiresAt: unlimitedExpiresAt,
+            },
+            { merge: true }
+          );
+        }
 
-    return {
-      subscriptionExpiresAt: farFuture,
-      subscriptionPlan: 'ফ্রি আনলিমিটেড',
-      subscriptionStatus: 'ACTIVE',
-      isExpired: false,
-      daysRemaining: FREE_UNLIMITED_DAYS,
-      hoursRemaining: FREE_UNLIMITED_DAYS * 24,
-      msRemaining: FREE_UNLIMITED_DAYS * 86400000,
-      canRenew: false,
-      isTrial: false,
-      eligibleForEarlyBonus: false,
-      hasPendingPayment: false,
-      pendingPayment: null,
-      status: 'ACTIVE',
-      isSubscriptionSystemEnabled: false,
-    };
-  }
-
-  public static async runEngineCycle() {
-    // No-op: no subscription expiration notifications or locking
-  }
-
-  public static async createUserNotification(params: {
-    userId: string;
-    userName?: string;
-    title: string;
-    message: string;
-    type: string;
-    priority?: string;
-  }) {
-    const pool = getDbPool();
-    const now = Date.now();
-    const notifId = 'notif_' + now + '_' + Math.random().toString(36).substring(2, 6);
-
-    if (pool) {
-      await pool.query(
-        `INSERT INTO notifications (
-          id, title, message, type, target, target_user_id, target_user_name, priority, is_read, scope, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [
-          notifId,
-          params.title,
-          params.message,
-          params.type,
-          'specific',
-          params.userId,
-          params.userName || null,
-          params.priority || 'normal',
-          false,
-          'USER',
-          now,
-        ]
-      );
-    } else {
-      if (!inMemoryStore.notifications) inMemoryStore.notifications = [];
-      inMemoryStore.notifications.unshift({
-        id: notifId,
-        title: params.title,
-        message: params.message,
-        type: params.type,
-        target: 'specific',
-        targetUserId: params.userId,
-        targetUserName: params.userName,
-        priority: params.priority || 'normal',
-        isRead: false,
-        scope: 'USER',
-        createdAt: now,
-      });
+        const storeRef = col(COLLECTIONS.STORE_PROFILES).doc(userId);
+        const storeSnap = await storeRef.get();
+        if (storeSnap.exists) {
+          await storeRef.set(
+            {
+              subscriptionPlan: plan,
+              subscriptionExpiresAt: unlimitedExpiresAt,
+            },
+            { merge: true }
+          );
+        }
+      } catch (err: any) {
+        console.warn('⚠️ Subscription sync warning:', err?.message || err);
+      }
     }
+
+    return {
+      subscriptionPlan: plan,
+      subscriptionStatus: status,
+      subscriptionExpiresAt: unlimitedExpiresAt,
+    };
   }
 }

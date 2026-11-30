@@ -16,7 +16,6 @@ import {
   Eye,
   Database,
   RefreshCw,
-  Plug,
   Bell,
   Users,
   Copy,
@@ -29,7 +28,7 @@ import { adminApi } from '../../services/apiService';
 interface UserManagementTabProps {
   users: AppUser[];
   dbStatus?: { connected: boolean; provider: string; message: string; userCount?: number; databaseName?: string } | null;
-  onOpenDbModal?: () => void;
+  onOpenLiveDb?: () => void;
   onRefreshDb?: () => void;
   onSaveUser: (user: AppUser) => Promise<void>;
   onUpdateStatus: (userId: string, status: UserStatus, note?: string) => Promise<void>;
@@ -42,7 +41,7 @@ interface UserManagementTabProps {
 export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   users,
   dbStatus,
-  onOpenDbModal,
+  onOpenLiveDb,
   onRefreshDb,
   onSaveUser,
   onUpdateStatus,
@@ -334,8 +333,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               </div>
               <p className="text-[11px] text-slate-300 mt-0.5">
                 {dbStatus.connected
-                  ? `ডাটাবেজ: ${dbStatus.databaseName || 'local-db.json'} • সর্বমোট সংরক্ষিত ইউজার: ${users.length} জন`
-                  : 'ডাটাবেজে পুনরায় কানেক্ট করে লাইভ সিঙ্ক নিশ্চিত করুন।'}
+                  ? `ডাটাবেজ: ${dbStatus.databaseName || 'Firebase Firestore'} • সর্বমোট সংরক্ষিত ইউজার: ${users.length} জন`
+                  : 'Firebase Firestore কানেকশন যাচাই করুন।'}
               </p>
             </div>
           </div>
@@ -352,18 +351,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                 <span>রিফ্রেশ</span>
               </button>
             )}
-            {onOpenDbModal && (
+            {onOpenLiveDb && (
               <button
                 type="button"
-                onClick={onOpenDbModal}
-                className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md transition active:scale-95 cursor-pointer ${
-                  dbStatus.connected
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
-                    : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-amber-500/30'
-                }`}
+                onClick={onOpenLiveDb}
+                className="px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md transition active:scale-95 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30"
               >
-                <Plug className="w-3.5 h-3.5" />
-                <span>{dbStatus.connected ? 'ডাটাবেজ কনফিগ' : '🔌 ডাটাবেজ কানেক্ট করুন'}</span>
+                <Database className="w-3.5 h-3.5" />
+                <span>লাইভ ফায়ারবেজ ভিউয়ার</span>
               </button>
             )}
           </div>

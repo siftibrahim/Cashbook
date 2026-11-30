@@ -1,10 +1,8 @@
 import { Router, Response } from 'express';
-import { getDbPool, inMemoryStore, ensureUserExistsInPostgres, saveInMemoryStoreToDisk } from '../db';
+import { firestore, COLLECTIONS, col, docToObject, ensureUserDoc } from '../db';
 import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
 
 const router = Router();
-
-// Protect with user auth
 router.use(authenticateUser);
 
 /**
@@ -13,65 +11,47 @@ router.use(authenticateUser);
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
+
     const { customerId } = req.query;
-    const pool = getDbPool();
+    const snap = await col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get();
 
-    if (pool) {
-      let queryText = 'SELECT * FROM transactions WHERE user_id = $1';
-      const params: any[] = [userId];
-
-      if (customerId) {
-        queryText += ' AND customer_id = $2';
-        params.push(customerId);
-      }
-
-      queryText += ' ORDER BY created_at DESC';
-
-      const result = await pool.query(queryText, params);
-      const list = result.rows.map(row => ({
+    let list = snap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => ({
         id: row.id,
-        customerId: row.customer_id,
+        customerId: row.customerId,
         type: row.type,
-        amount: parseFloat(row.amount) || 0,
+        amount: Number(row.amount) || 0,
         description: row.description || '',
         date: row.date,
         time: row.time,
-        balanceAfter: parseFloat(row.balance_after) || 0,
-        paymentMethod: row.payment_method,
-        items: typeof row.items === 'string' ? JSON.parse(row.items) : (row.items || []),
-        receiptNo: row.receipt_no,
-        subtotal: row.subtotal ? parseFloat(row.subtotal) : undefined,
-        discount: row.discount ? parseFloat(row.discount) : undefined,
-        netAmount: row.net_amount ? parseFloat(row.net_amount) : undefined,
-        paidAmount: row.paid_amount ? parseFloat(row.paid_amount) : undefined,
-        dueAmount: row.due_amount ? parseFloat(row.due_amount) : undefined,
-        prevBalance: row.prev_balance ? parseFloat(row.prev_balance) : undefined,
-        createdAt: Number(row.created_at),
+        balanceAfter: Number(row.balanceAfter) || 0,
+        paymentMethod: row.paymentMethod || 'cash',
+        items: Array.isArray(row.items) ? row.items : [],
+        receiptNo: row.receiptNo,
+        subtotal: row.subtotal !== undefined && row.subtotal !== null ? Number(row.subtotal) : undefined,
+        discount: row.discount !== undefined && row.discount !== null ? Number(row.discount) : undefined,
+        netAmount: row.netAmount !== undefined && row.netAmount !== null ? Number(row.netAmount) : undefined,
+        paidAmount: row.paidAmount !== undefined && row.paidAmount !== null ? Number(row.paidAmount) : undefined,
+        dueAmount: row.dueAmount !== undefined && row.dueAmount !== null ? Number(row.dueAmount) : undefined,
+        prevBalance: row.prevBalance !== undefined && row.prevBalance !== null ? Number(row.prevBalance) : undefined,
+        createdAt: Number(row.createdAt) || 0,
       }));
 
-      // Return both flat list and map by customerId
-      const map: Record<string, any[]> = {};
-      list.forEach(tx => {
-        if (!map[tx.customerId]) map[tx.customerId] = [];
-        map[tx.customerId].push(tx);
-      });
-
-      return res.json({ transactions: list, transactionsMap: map });
-    } else {
-      let list = inMemoryStore.transactions.filter(t => t.userId === userId);
-      if (customerId) {
-        list = list.filter(t => t.customerId === customerId);
-      }
-      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-
-      const map: Record<string, any[]> = {};
-      list.forEach(tx => {
-        if (!map[tx.customerId]) map[tx.customerId] = [];
-        map[tx.customerId].push(tx);
-      });
-
-      return res.json({ transactions: list, transactionsMap: map });
+    if (customerId) {
+      list = list.filter((t) => t.customerId === String(customerId));
     }
+
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    const map: Record<string, any[]> = {};
+    for (const tx of list) {
+      if (!map[tx.customerId]) map[tx.customerId] = [];
+      map[tx.customerId].push(tx);
+    }
+
+    return res.json({ transactions: list, transactionsMap: map });
   } catch (err: any) {
     console.error('Error fetching transactions:', err);
     return res.status(500).json({ error: err.message });
@@ -84,6 +64,8 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
 router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
+
     const {
       id,
       customerId,
@@ -112,118 +94,77 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const now = Date.now();
     const cleanAmount = parseFloat(amount) || 0;
     const cleanBalanceAfter = parseFloat(balanceAfter) || 0;
+    const cleanDate = date || new Date().toISOString().split('T')[0];
+    const cleanTime = time || new Date().toLocaleTimeString();
 
-    const pool = getDbPool();
-    if (pool) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
+    await ensureUserDoc(userId, {
+      name: req.user?.name,
+      email: req.user?.email,
+      phone: req.user?.phone,
+      shopName: req.user?.shopName,
+    });
 
-        // Ensure user exists
-        const validUserId = await ensureUserExistsInPostgres(client, userId, req.user);
+    const txRef = col(COLLECTIONS.TRANSACTIONS).doc(txId);
+    const custRef = col(COLLECTIONS.CUSTOMERS).doc(customerId);
 
-        // Ensure customer exists if customerId is specified
-        if (customerId) {
-          const custCheck = await client.query('SELECT id FROM customers WHERE id = $1', [customerId]);
-          if (custCheck.rows.length === 0) {
-            await client.query(`
-              INSERT INTO customers (id, user_id, name, phone, address, balance, created_at, updated_at)
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-              ON CONFLICT (id) DO NOTHING
-            `, [customerId, validUserId, 'কাস্টমার', '', '', cleanBalanceAfter, now, now]);
-          }
-        }
-
-        // Insert / Update transaction
-        await client.query(`
-          INSERT INTO transactions (
-            id, user_id, customer_id, type, amount, description, date, time, balance_after,
-            payment_method, items, receipt_no, subtotal, discount, net_amount,
-            paid_amount, due_amount, prev_balance, created_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
-          ON CONFLICT (id) DO UPDATE SET
-            type = EXCLUDED.type,
-            amount = EXCLUDED.amount,
-            description = EXCLUDED.description,
-            date = EXCLUDED.date,
-            time = EXCLUDED.time,
-            balance_after = EXCLUDED.balance_after,
-            payment_method = EXCLUDED.payment_method,
-            items = EXCLUDED.items,
-            receipt_no = EXCLUDED.receipt_no,
-            subtotal = EXCLUDED.subtotal,
-            discount = EXCLUDED.discount,
-            net_amount = EXCLUDED.net_amount,
-            paid_amount = EXCLUDED.paid_amount,
-            due_amount = EXCLUDED.due_amount,
-            prev_balance = EXCLUDED.prev_balance
-        `, [
-          txId, validUserId, customerId, type, cleanAmount, description || '',
-          date || new Date().toISOString().split('T')[0],
-          time || new Date().toLocaleTimeString(),
-          cleanBalanceAfter, paymentMethod || 'cash',
-          JSON.stringify(items || []), receiptNo || null,
-          subtotal || null, discount || null, netAmount || null,
-          paidAmount || null, dueAmount || null, prevBalance || null,
-          now
-        ]);
-
-        // Update customer's latest balance and updatedAt
-        if (customerId) {
-          await client.query(`
-            UPDATE customers
-            SET balance = $1, updated_at = $2
-            WHERE id = $3 AND (user_id = $4 OR user_id = $5)
-          `, [cleanBalanceAfter, now, customerId, validUserId, userId]);
-        }
-
-        // Update user total transactions count
-        const txCountRes = await client.query('SELECT COUNT(*) FROM transactions WHERE user_id = $1', [validUserId]);
-        const totalTx = parseInt(txCountRes.rows[0].count, 10);
-        await client.query('UPDATE users SET total_transactions = $1 WHERE id = $2', [totalTx, validUserId]);
-
-        await client.query('COMMIT');
-      } catch (e) {
-        await client.query('ROLLBACK');
-        throw e;
-      } finally {
-        client.release();
+    await firestore.runTransaction(async (t) => {
+      const existingTxSnap = await t.get(txRef);
+      if (existingTxSnap.exists && existingTxSnap.data()?.userId && existingTxSnap.data()?.userId !== userId) {
+        throw new Error('অ্যাক্সেস অস্বীকৃত');
       }
-    } else {
-      // In-memory update
-      const newTx = {
-        id: txId,
-        userId,
-        customerId,
-        type,
-        amount: cleanAmount,
-        description: description || '',
-        date: date || new Date().toISOString().split('T')[0],
-        time: time || new Date().toLocaleTimeString(),
-        balanceAfter: cleanBalanceAfter,
-        paymentMethod: paymentMethod || 'cash',
-        items: items || [],
-        receiptNo,
-        subtotal,
-        discount,
-        netAmount,
-        paidAmount,
-        dueAmount,
-        prevBalance,
-        createdAt: now,
-      };
 
-      const idx = inMemoryStore.transactions.findIndex(t => t.id === txId);
-      if (idx >= 0) inMemoryStore.transactions[idx] = newTx;
-      else inMemoryStore.transactions.push(newTx);
-
-      const cust = inMemoryStore.customers.find(c => c.id === customerId);
-      if (cust) {
-        cust.balance = cleanBalanceAfter;
-        cust.updatedAt = now;
+      const custSnap = await t.get(custRef);
+      if (!custSnap.exists) {
+        t.set(custRef, {
+          id: customerId,
+          userId,
+          name: 'কাস্টমার',
+          phone: '',
+          address: '',
+          balance: cleanBalanceAfter,
+          category: 'regular',
+          creditLimit: 10000,
+          notes: '',
+          createdAt: now,
+          updatedAt: now,
+        });
+      } else if (custSnap.data()?.userId === userId) {
+        t.update(custRef, {
+          balance: cleanBalanceAfter,
+          updatedAt: now,
+        });
       }
-      saveInMemoryStoreToDisk();
-    }
+
+      const createdAt = existingTxSnap.exists ? Number(existingTxSnap.data()?.createdAt || now) : now;
+      t.set(
+        txRef,
+        {
+          id: txId,
+          userId,
+          customerId,
+          type,
+          amount: cleanAmount,
+          description: description || '',
+          date: cleanDate,
+          time: cleanTime,
+          balanceAfter: cleanBalanceAfter,
+          paymentMethod: paymentMethod || 'cash',
+          items: Array.isArray(items) ? items : [],
+          receiptNo: receiptNo || null,
+          subtotal: subtotal !== undefined && subtotal !== null ? Number(subtotal) : null,
+          discount: discount !== undefined && discount !== null ? Number(discount) : null,
+          netAmount: netAmount !== undefined && netAmount !== null ? Number(netAmount) : null,
+          paidAmount: paidAmount !== undefined && paidAmount !== null ? Number(paidAmount) : null,
+          dueAmount: dueAmount !== undefined && dueAmount !== null ? Number(dueAmount) : null,
+          prevBalance: prevBalance !== undefined && prevBalance !== null ? Number(prevBalance) : null,
+          createdAt,
+        },
+        { merge: true }
+      );
+    });
+
+    const txCountSnap = await col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get();
+    await col(COLLECTIONS.USERS).doc(userId).set({ totalTransactions: txCountSnap.size }, { merge: true });
 
     return res.json({
       message: '✅ লেনদেন সফলভাবে সংরক্ষিত হয়েছে',
@@ -233,11 +174,11 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         type,
         amount: cleanAmount,
         description: description || '',
-        date,
-        time,
+        date: cleanDate,
+        time: cleanTime,
         balanceAfter: cleanBalanceAfter,
-        paymentMethod,
-        items,
+        paymentMethod: paymentMethod || 'cash',
+        items: Array.isArray(items) ? items : [],
         receiptNo,
         createdAt: now,
       },
@@ -254,19 +195,20 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
 router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.userId;
-    const txId = req.params.id;
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const pool = getDbPool();
-    if (pool) {
-      await pool.query('DELETE FROM transactions WHERE id = $1 AND user_id = $2', [txId, userId]);
-      
-      const countRes = await pool.query('SELECT COUNT(*) FROM transactions WHERE user_id = $1', [userId]);
-      const totalTx = parseInt(countRes.rows[0].count, 10);
-      await pool.query('UPDATE users SET total_transactions = $1 WHERE id = $2', [totalTx, userId]);
-    } else {
-      inMemoryStore.transactions = inMemoryStore.transactions.filter(t => !(t.id === txId && (t.userId === userId || !t.userId)));
-      saveInMemoryStoreToDisk();
+    const txId = req.params.id;
+    const txRef = col(COLLECTIONS.TRANSACTIONS).doc(txId);
+    const snap = await txRef.get();
+    if (snap.exists && snap.data()?.userId !== userId) {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
     }
+    if (snap.exists) {
+      await txRef.delete();
+    }
+
+    const txCountSnap = await col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get();
+    await col(COLLECTIONS.USERS).doc(userId).set({ totalTransactions: txCountSnap.size }, { merge: true });
 
     return res.json({ message: '✅ লেনদেন মুছে ফেলা হয়েছে' });
   } catch (err: any) {

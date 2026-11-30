@@ -312,7 +312,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // Load current user's specific data from PostgreSQL backend
+  // Load current user's specific data from Firebase Firestore backend
   const loadUserAccountData = async (uid?: string) => {
     const user = getStoredUser();
     const userId = uid || user?.id || 'guest';
@@ -562,7 +562,7 @@ export const App: React.FC = () => {
     saveDailyExpenses(expenses);
   }, [expenses]);
 
-  // Real-time PostgreSQL Backend Subscriptions (Scoped to Authenticated User)
+  // Real-time Firebase Firestore Backend Subscriptions (Scoped to Authenticated User)
   useEffect(() => {
     if (!isLoggedIn) return;
 

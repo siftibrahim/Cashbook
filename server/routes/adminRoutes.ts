@@ -1,8 +1,23 @@
 import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { getDbPool, inMemoryStore, setAndConnectDatabaseUrl, getIsDbQuotaExceeded, markDbQuotaExceeded, recordAdminAuditLog, saveInMemoryStoreToDisk } from '../db';
+import {
+  COLLECTIONS,
+  ALL_COLLECTION_NAMES,
+  col,
+  docToObject,
+  stripSensitiveUserFields,
+  firestore,
+  firebaseProjectId,
+  firestoreDatabaseId,
+  getSystemConfig,
+  setSystemConfig,
+  checkFirestoreHealth,
+  recordAdminAuditLog,
+  deleteDocsByQuery,
+} from '../db';
 import {
   AuthenticatedRequest,
+  generateToken,
   requireAdminOrStaff,
   requireSuperAdmin,
   requireStaffPermission,
@@ -20,8 +35,23 @@ import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { DEFAULT_SMS_PACKAGES, getDynamicSmsPackages, DEFAULT_TAGADA_TEMPLATES, getDynamicTagadaTemplates } from './smsRoutes';
 import { DEFAULT_PAYMENTLY_CONFIG, normalizePaymentlyKey } from '../services/paymentlyService';
 import { realtimeEvents } from '../services/realtimeEvents';
+import {
+  getSystemDataSummary,
+  exportMasterBackup,
+  importMasterBackup,
+  importSpecificTable,
+} from '../services/adminDataService';
 
 const router = Router();
+
+function maskSensitiveRow(row: Record<string, any>): Record<string, any> {
+  const clone = { ...row };
+  if (clone.passwordHash) clone.passwordHash = '🔒 [Bcrypt Hash Secured]';
+  if (clone.password_hash) clone.password_hash = '🔒 [Bcrypt Hash Secured]';
+  if (clone.password) clone.password = '🔒 [Secured]';
+  if (clone.pin) clone.pin = '🔒 [Secured]';
+  return clone;
+}
 
 /**
  * Live Test SMS endpoint (accessible with optionalAuth for testing from admin panel or dev)
@@ -53,138 +83,104 @@ router.use(requireAdminOrStaff);
 /**
  * 1. GET /api/admin/users - List all users / shops
  */
-router.get('/users', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/users', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      // Fetch users with resilient fallback from Neon PostgreSQL (excluding super_admin accounts)
-      let rows: any[] = [];
-      try {
-        const result = await pool.query(`
-          SELECT 
-            u.*,
-            COALESCE((SELECT COUNT(*) FROM customers c WHERE c.user_id = u.id), 0) as total_customers,
-            COALESCE((SELECT COUNT(*) FROM transactions t WHERE t.user_id = u.id), 0) as total_transactions
-          FROM users u 
-          WHERE u.role != 'super_admin' AND u.id != 'usr_super_admin' AND LOWER(TRIM(u.email)) NOT IN ('siftibrahim@gmail.com', 'admin@twing.com')
-          ORDER BY COALESCE(u.registered_at, 0) DESC
-        `);
-        rows = result.rows;
-      } catch (subErr) {
-        console.warn('Fallback basic user query in /api/admin/users:', subErr);
-        const basicResult = await pool.query(`
-          SELECT * FROM users 
-          WHERE role != 'super_admin' AND id != 'usr_super_admin' AND LOWER(TRIM(email)) NOT IN ('siftibrahim@gmail.com', 'admin@twing.com')
-          ORDER BY registered_at DESC
-        `);
-        rows = basicResult.rows;
-      }
+    const [usersSnap, custSnap, txSnap] = await Promise.all([
+      col(COLLECTIONS.USERS).get(),
+      col(COLLECTIONS.CUSTOMERS).get(),
+      col(COLLECTIONS.TRANSACTIONS).get(),
+    ]);
 
-      const users = rows.map((row: any) => ({
+    const customerCounts = new Map<string, number>();
+    custSnap.docs.forEach((d) => {
+      const uid = d.data()?.userId;
+      if (uid) customerCounts.set(uid, (customerCounts.get(uid) || 0) + 1);
+    });
+
+    const txCounts = new Map<string, number>();
+    txSnap.docs.forEach((d) => {
+      const uid = d.data()?.userId;
+      if (uid) txCounts.set(uid, (txCounts.get(uid) || 0) + 1);
+    });
+
+    const users = usersSnap.docs
+      .map((d) => docToObject(d)!)
+      .filter((u) => {
+        const email = String(u.email || '').toLowerCase().trim();
+        return (
+          u.role !== 'super_admin' &&
+          u.id !== 'usr_super_admin' &&
+          email !== 'siftibrahim@gmail.com' &&
+          email !== 'admin@twing.com'
+        );
+      })
+      .sort((a, b) => Number(b.registeredAt || 0) - Number(a.registeredAt || 0))
+      .map((row) => ({
         id: String(row.id || ''),
         name: row.name || 'ইউজার',
         phone: row.phone || '',
         email: row.email || '',
-        shopName: row.shop_name || 'আমার দোকান',
-        businessType: row.business_type || 'জেনারেল স্টোর',
+        shopName: row.shopName || row.shop_name || 'আমার দোকান',
+        businessType: row.businessType || row.business_type || 'জেনারেল স্টোর',
         address: row.address || 'বাংলাদেশ',
         role: row.role || 'user',
         status: row.status || 'active',
-        subscriptionPlan: row.subscription_plan || 'ফ্রি ট্রায়াল (১৪ দিন)',
-        subscriptionStatus: row.subscription_status || 'active',
-        subscriptionExpiresAt: row.subscription_expires_at !== null && row.subscription_expires_at !== undefined ? Number(row.subscription_expires_at) : 0,
-        registeredAt: Number(row.registered_at) || Date.now(),
-        lastActiveAt: Number(row.last_active_at) || Date.now(),
-        smsBalance: row.sms_balance !== null && row.sms_balance !== undefined ? Number(row.sms_balance) : 0,
-        totalCustomers: parseInt(row.total_customers || '0', 10),
-        totalTransactions: parseInt(row.total_transactions || '0', 10),
+        subscriptionPlan: row.subscriptionPlan || row.subscription_plan || 'ফ্রি আনলিমিটেড',
+        subscriptionStatus: row.subscriptionStatus || row.subscription_status || 'active',
+        subscriptionExpiresAt: Number(row.subscriptionExpiresAt ?? row.subscription_expires_at ?? 0),
+        registeredAt: Number(row.registeredAt ?? row.registered_at ?? Date.now()),
+        lastActiveAt: Number(row.lastActiveAt ?? row.last_active_at ?? Date.now()),
+        smsBalance: Number(row.smsBalance ?? row.sms_balance ?? 0),
+        totalCustomers: customerCounts.get(row.id) ?? Number(row.totalCustomers || 0),
+        totalTransactions: txCounts.get(row.id) ?? Number(row.totalTransactions || 0),
         notes: row.notes || '',
-        deviceInfo: row.device_info || '',
-        appVersion: row.app_version || '2.5.0',
+        deviceInfo: row.deviceInfo || '',
+        appVersion: row.appVersion || '2.5.0',
       }));
 
-      return res.json({ users, isPostgresConnected: true, totalCount: users.length });
-    } else {
-      const filteredInMemory = inMemoryStore.users
-        .filter(u => u.role !== 'super_admin' && u.id !== 'usr_super_admin' && u.email !== 'siftibrahim@gmail.com' && u.email !== 'admin@twing.com')
-        .map(u => ({
-          ...u,
-        }));
-
-      return res.json({ users: filteredInMemory, isPostgresConnected: false, totalCount: filteredInMemory.length });
-    }
-  } catch (err: any) {
-    console.error('❌ Error fetching users from DB in /api/admin/users:', err);
-    return res.status(500).json({ error: err.message, users: inMemoryStore.users, isPostgresConnected: false });
-  }
-});
-
-/**
- * POST /api/admin/set-database-url - Connect & configure live Neon PostgreSQL
- */
-router.post('/set-database-url', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { databaseUrl } = req.body;
-    if (!databaseUrl) {
-      return res.status(400).json({ error: 'DATABASE_URL (Connection String) প্রদান করুন' });
-    }
-
-    const result = await setAndConnectDatabaseUrl(databaseUrl);
-    await recordAdminAuditLog({
-      adminEmail: req.user?.email || 'super_admin',
-      action: 'UPDATE_DATABASE_URL',
-      targetEntity: 'Database',
-      targetId: 'database_connection',
-      targetName: result?.databaseName || 'Cloud Database',
-      details: `ক্লাউড ডাটাবেজ কানেকশন কনফিগার ও সংযুক্ত করা হয়েছে (${result?.databaseName || 'Connected'})`,
-    });
-    return res.json(result);
-  } catch (err: any) {
-    return res.status(400).json({ error: err.message || 'ডাটাবেজে কানেক্ট করা সম্ভব হয়নি' });
-  }
-});
-
-/**
- * GET /api/admin/db-status - Check database connection status
- */
-router.get('/db-status', async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const isQuota = getIsDbQuotaExceeded();
-    const pool = getDbPool();
-    if (!pool) {
-      const totalCount = inMemoryStore.users.length;
-      return res.json({
-        connected: true,
-        message: '✅ লোকাল পারসিস্টেন্ট ডাটাবেজ সক্রিয় ও সংযুক্ত। আপনার সকল ডাটা সুরক্ষিতভাবে সেভ হচ্ছে।',
-        provider: 'TWING লোকাল পারসিস্টেন্ট ডাটাবেজ',
-        databaseName: 'local-db.json',
-        userCount: totalCount,
-        isQuotaExceeded: false,
-        isLocalPersistent: true,
-      });
-    }
-
-    const dbUrl = process.env.DATABASE_URL || '';
-    const isCockroach = dbUrl.includes('cockroachlabs.cloud');
-    const providerName = isCockroach ? 'CockroachDB Cloud' : (dbUrl.includes('neon.tech') ? 'Neon PostgreSQL' : 'PostgreSQL');
-
-    const check = await pool.query('SELECT current_database(), count(*) as user_count FROM users');
     return res.json({
-      connected: true,
-      message: `✅ ${providerName} ক্লাউড ডাটাবেজ সফলভাবে সংযুক্ত রয়েছে!`,
-      provider: providerName,
-      databaseName: check.rows[0]?.current_database || 'neondb',
-      userCount: parseInt(check.rows[0]?.user_count || '0', 10),
+      users,
+      isFirestoreConnected: true,
+      isPostgresConnected: true,
+      totalCount: users.length,
+    });
+  } catch (err: any) {
+    console.error('❌ Error fetching users from Firestore in /api/admin/users:', err);
+    return res.status(500).json({ error: err.message, users: [], isFirestoreConnected: false });
+  }
+});
+
+/**
+ * GET /api/admin/db-status - Check Firebase Firestore database connection status
+ */
+router.get('/db-status', async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const [health, usersCountSnap] = await Promise.all([
+      checkFirestoreHealth(),
+      col(COLLECTIONS.USERS).count().get().catch(() => ({ data: () => ({ count: 0 }) })),
+    ]);
+
+    return res.json({
+      connected: health.connected,
+      message: health.connected
+        ? `✅ Firebase Firestore ডাটাবেজ (${health.databaseId}) সফলভাবে সংযুক্ত রয়েছে!`
+        : `⚠️ Firestore সংযোগে সমস্যা: ${health.error || 'অজানা ত্রুটি'}`,
+      provider: 'Firebase Firestore',
+      projectId: health.projectId,
+      databaseName: health.databaseId,
+      userCount: usersCountSnap.data().count || 0,
+      latencyMs: health.latencyMs,
       isQuotaExceeded: false,
       isLocalPersistent: false,
     });
   } catch (err: any) {
-    return res.json({
-      connected: true,
-      provider: 'TWING লোকাল পারসিস্টেন্ট ডাটাবেজ',
-      message: '✅ লোকাল ফাইল ডাটাবেজ সক্রিয় এবং সংযুক্ত।',
-      userCount: inMemoryStore.users.length,
-      isLocalPersistent: true,
+    return res.status(500).json({
+      connected: false,
+      provider: 'Firebase Firestore',
+      databaseName: firestoreDatabaseId,
+      projectId: firebaseProjectId,
+      message: err?.message || 'ডাটাবেজ স্ট্যাটাস চেক ব্যর্থ হয়েছে',
+      isLocalPersistent: false,
       isQuotaExceeded: false,
     });
   }
@@ -197,77 +193,38 @@ router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
     const { name, phone, shopName, status, role, subscriptionPlan, subscriptionStatus, subscriptionExpiresAt, notes } = req.body;
-    const pool = getDbPool();
 
-    if (pool) {
-      await pool.query(`
-        UPDATE users SET
-          name = COALESCE($1, name),
-          phone = COALESCE($2, phone),
-          shop_name = COALESCE($3, shop_name),
-          status = COALESCE($4, status),
-          role = COALESCE($5, role),
-          subscription_plan = COALESCE($6, subscription_plan),
-          subscription_status = COALESCE($7, subscription_status),
-          subscription_expires_at = COALESCE($8, subscription_expires_at),
-          notes = COALESCE($9, notes),
-          updated_at = NOW()
-        WHERE id = $10
-      `, [name, phone, shopName, status, role, subscriptionPlan, subscriptionStatus, subscriptionExpiresAt, notes, userId]);
+    const updates: Record<string, any> = { updatedAt: Date.now() };
+    if (name !== undefined) updates.name = name;
+    if (phone !== undefined) updates.phone = phone;
+    if (shopName !== undefined) updates.shopName = shopName;
+    if (status !== undefined) updates.status = status;
+    if (role !== undefined) updates.role = role;
+    if (subscriptionPlan !== undefined) updates.subscriptionPlan = subscriptionPlan;
+    if (subscriptionStatus !== undefined) updates.subscriptionStatus = subscriptionStatus;
+    if (subscriptionExpiresAt !== undefined) updates.subscriptionExpiresAt = Number(subscriptionExpiresAt);
+    if (notes !== undefined) updates.notes = notes;
 
-      // Sync store profile if name/shopName/subscription was updated
-      if (shopName || subscriptionPlan || subscriptionExpiresAt) {
-        await pool.query(`
-          UPDATE store_profiles SET
-            name = COALESCE($1, name),
-            subscription_plan = COALESCE($2, subscription_plan),
-            subscription_expires_at = COALESCE($3, subscription_expires_at)
-          WHERE user_id = $4
-        `, [shopName, subscriptionPlan, subscriptionExpiresAt, userId]).catch(() => {});
-      }
+    await col(COLLECTIONS.USERS).doc(userId).set(updates, { merge: true });
 
-      // Log admin activity
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'log_' + Date.now(),
-        req.user?.email || 'admin',
-        'UPDATE_USER',
-        'User',
-        userId,
-        name || shopName || userId,
-        `ইউজার প্রোফাইল ও স্ট্যাটাস (${status || 'updated'}) পরিবর্তন করা হয়েছে`,
-        Date.now(),
-      ]);
-
-      try {
-        await SubscriptionEngine.recalculateAndSyncUserSubscription(userId);
-      } catch (syncErr) {
-        console.warn('Subscription sync warning on PUT /users/:id:', syncErr);
-      }
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        if (name) u.name = name;
-        if (phone) u.phone = phone;
-        if (shopName) u.shopName = shopName;
-        if (status) u.status = status;
-        if (role) u.role = role;
-        if (subscriptionPlan) u.subscriptionPlan = subscriptionPlan;
-        if (subscriptionStatus) u.subscriptionStatus = subscriptionStatus;
-        if (subscriptionExpiresAt) u.subscriptionExpiresAt = subscriptionExpiresAt;
-        if (notes) u.notes = notes;
-      }
-      await recordAdminAuditLog({
-        adminEmail: req.user?.email || 'admin',
-        action: 'UPDATE_USER',
-        targetEntity: 'User',
-        targetId: userId,
-        targetName: name || shopName || u?.shopName || u?.name || userId,
-        details: `ইউজার প্রোফাইল ও স্ট্যাটাস (${status || u?.status || 'updated'}) পরিবর্তন করা হয়েছে`,
-      });
+    if (shopName || subscriptionPlan || subscriptionExpiresAt) {
+      const storeUpdates: Record<string, any> = { updatedAt: Date.now() };
+      if (shopName) storeUpdates.name = shopName;
+      if (subscriptionPlan) storeUpdates.subscriptionPlan = subscriptionPlan;
+      if (subscriptionExpiresAt) storeUpdates.subscriptionExpiresAt = Number(subscriptionExpiresAt);
+      await col(COLLECTIONS.STORE_PROFILES).doc(userId).set(storeUpdates, { merge: true }).catch(() => {});
     }
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'UPDATE_USER',
+      targetEntity: 'User',
+      targetId: userId,
+      targetName: name || shopName || userId,
+      details: `ইউজার প্রোফাইল ও স্ট্যাটাস (${status || 'updated'}) পরিবর্তন করা হয়েছে`,
+    });
+
+    await SubscriptionEngine.recalculateAndSyncUserSubscription(userId).catch(() => {});
 
     return res.json({ message: '✅ ইউজারের তথ্য সফলভাবে আপডেট হয়েছে' });
   } catch (err: any) {
@@ -277,7 +234,6 @@ router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
 
 /**
  * 3. POST /api/admin/users/:id/extend-subscription
- * Subscription system disabled — always keeps user active on Free Unlimited plan.
  */
 router.post('/users/:id/extend-subscription', async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -300,25 +256,15 @@ router.post('/users/:id/extend-subscription', async (req: AuthenticatedRequest, 
 router.delete('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    const pool = getDbPool();
-
-    if (pool) {
-      await pool.query('DELETE FROM users WHERE id = $1', [userId]);
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, ['log_' + Date.now(), req.user?.email || 'admin', 'DELETE_USER', 'User', userId, `ইউজার অ্যাকাউন্ট এবং এর সকল তথ্য স্থায়ীভাবে মুছে ফেলা হয়েছে`, Date.now()]);
-    } else {
-      inMemoryStore.users = inMemoryStore.users.filter(u => u.id !== userId);
-      await recordAdminAuditLog({
-        adminEmail: req.user?.email || 'admin',
-        action: 'DELETE_USER',
-        targetEntity: 'User',
-        targetId: userId,
-        targetName: userId,
-        details: `ইউজার অ্যাকাউন্ট এবং এর সকল তথ্য স্থায়ীভাবে মুছে ফেলা হয়েছে`,
-      });
-    }
+    await col(COLLECTIONS.USERS).doc(userId).delete();
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'DELETE_USER',
+      targetEntity: 'User',
+      targetId: userId,
+      targetName: userId,
+      details: `ইউজার অ্যাকাউন্ট এবং এর সকল তথ্য স্থায়ীভাবে মুছে ফেলা হয়েছে`,
+    });
 
     return res.json({ message: '✅ ইউজার অ্যাকাউন্ট মুছে ফেলা হয়েছে' });
   } catch (err: any) {
@@ -329,171 +275,121 @@ router.delete('/users/:id', async (req: AuthenticatedRequest, res: Response) => 
 /**
  * 5. GET /api/admin/payments - List all payment requests
  */
-router.get('/payments', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/payments', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query('SELECT * FROM payments ORDER BY created_at DESC');
-      const payments = result.rows.map(row => ({
+    const snap = await col(COLLECTIONS.PAYMENTS).get();
+    const payments = snap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .map((row) => ({
         id: row.id,
-        userId: row.user_id,
-        userName: row.user_name,
-        userPhone: row.user_phone,
-        senderNumber: row.sender_number,
-        shopName: row.shop_name,
-        planId: row.plan_id,
-        planName: row.plan_name,
-        durationDays: row.duration_days,
-        amount: parseFloat(row.amount) || 0,
-        paymentMethod: row.payment_method,
-        paymentMode: row.payment_mode,
-        trxId: row.trx_id,
-        bankDetails: typeof row.bank_details === 'string' ? JSON.parse(row.bank_details) : row.bank_details,
+        userId: row.userId,
+        userName: row.userName,
+        userPhone: row.userPhone,
+        senderNumber: row.senderNumber,
+        shopName: row.shopName,
+        planId: row.planId,
+        planName: row.planName,
+        durationDays: row.durationDays,
+        amount: Number(row.amount) || 0,
+        paymentMethod: row.paymentMethod,
+        paymentMode: row.paymentMode,
+        trxId: row.trxId,
+        bankDetails: typeof row.bankDetails === 'string' ? JSON.parse(row.bankDetails) : row.bankDetails,
         status: row.status,
-        refundStatus: row.refund_status,
-        refundReason: row.refund_reason,
-        refundAmount: row.refund_amount ? parseFloat(row.refund_amount) : undefined,
-        createdAt: Number(row.created_at),
-        approvedAt: row.approved_at ? Number(row.approved_at) : undefined,
-        adminNotes: row.admin_notes,
-        rejectedReason: row.rejected_reason,
+        refundStatus: row.refundStatus,
+        refundReason: row.refundReason,
+        refundAmount: row.refundAmount ? Number(row.refundAmount) : undefined,
+        createdAt: Number(row.createdAt || 0),
+        approvedAt: row.approvedAt ? Number(row.approvedAt) : undefined,
+        adminNotes: row.adminNotes,
+        rejectedReason: row.rejectedReason,
       }));
-      return res.json({ payments });
-    } else {
-      return res.json({ payments: inMemoryStore.payments });
-    }
+    return res.json({ payments });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 });
 
 /**
- * 6. POST /api/admin/payments/:id/approve - Approve payment & extend user subscription
+ * 6. POST /api/admin/payments/:id/approve
  */
 router.post('/payments/:id/approve', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const paymentId = req.params.id;
     const { adminNotes, activateOnlineStore } = req.body;
     const now = Date.now();
-    const pool = getDbPool();
 
-    if (pool) {
-      const pRes = await pool.query('SELECT * FROM payments WHERE id = $1', [paymentId]);
-      if (pRes.rows.length === 0) return res.status(404).json({ error: 'পেমেন্ট রেকর্ড পাওয়া যায়নি' });
+    const pRef = col(COLLECTIONS.PAYMENTS).doc(paymentId);
+    const pSnap = await pRef.get();
+    if (!pSnap.exists) return res.status(404).json({ error: 'পেমেন্ট রেকর্ড পাওয়া যায়নি' });
 
-      const p = pRes.rows[0];
-      const baseDays = parseInt(p.duration_days, 10) || 30;
-      const bonusDays = parseInt(p.bonus_days, 10) || 0;
-      const totalDays = baseDays + bonusDays;
-      const durationMs = totalDays * 86400000;
+    const p = docToObject(pSnap)!;
+    const baseDays = parseInt(p.durationDays, 10) || 30;
+    const bonusDays = parseInt(p.bonusDays, 10) || 0;
+    const totalDays = baseDays + bonusDays;
 
-      // Update payment record
-      await pool.query(`
-        UPDATE payments SET
-          status = 'approved',
-          approved_at = $1,
-          admin_notes = COALESCE($2, admin_notes)
-        WHERE id = $3
-      `, [now, adminNotes, paymentId]);
+    await pRef.set(
+      {
+        status: 'approved',
+        approvedAt: now,
+        ...(adminNotes ? { adminNotes } : {}),
+      },
+      { merge: true }
+    );
 
-      // Automatically recalculate and synchronize exact user subscription timeline
-      const synced = await SubscriptionEngine.recalculateAndSyncUserSubscription(p.user_id);
+    const synced = await SubscriptionEngine.recalculateAndSyncUserSubscription(p.userId);
 
-      // If online store activation requested with payment
-      if (activateOnlineStore) {
-        await pool.query(`
-          UPDATE users SET
-            is_online_store_allowed = true,
-            online_store_status = 'active',
-            online_store_note = COALESCE(online_store_note, 'পেমেন্ট অনুমোদনের সাথে অনলাইন স্টোর সক্রিয় করা হয়েছে')
-          WHERE id = $1
-        `, [p.user_id]).catch(() => {});
+    if (activateOnlineStore) {
+      await col(COLLECTIONS.USERS)
+        .doc(p.userId)
+        .set(
+          {
+            isOnlineStoreAllowed: true,
+            onlineStoreStatus: 'active',
+            onlineStoreNote: 'পেমেন্ট অনুমোদনের সাথে অনলাইন স্টোর সক্রিয় করা হয়েছে',
+          },
+          { merge: true }
+        )
+        .catch(() => {});
 
-        await pool.query(`
-          UPDATE online_store_configs SET
-            is_store_allowed_by_admin = true,
-            admin_store_status = 'active',
-            admin_store_note = 'পেমেন্ট অনুমোদনের সাথে অনলাইন স্টোর সক্রিয় করা হয়েছে'
-          WHERE user_id = $1
-        `, [p.user_id]).catch(() => {});
-
-        realtimeEvents.broadcastToUser(p.user_id, 'online_store_status_changed', {
-          isAllowed: true,
-          status: 'active',
-          note: 'পেমেন্ট অনুমোদনের সাথে অনলাইন স্টোর সক্রিয় করা হয়েছে',
-        });
-      }
-
-      // Notify User specifically (Targeted Notification)
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, target_user_name, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      `, [
-        'notif_' + now,
-        '🎉 আপনার সাবস্ক্রিপশন সফলভাবে সক্রিয় হয়েছে!',
-        `আপনার ৳${p.amount} পেমেন্ট (TrxID: ${p.trx_id}) সফলভাবে অনুমোদিত হয়েছে। ${p.plan_name} প্ল্যান ${totalDays} দিনের জন্য সফলভাবে চালু হয়েছে${bonusDays > 0 ? ` (বোনাস: +${bonusDays} দিন অন্তর্ভুক্ত)` : ''}।`,
-        'payment_receipt',
-        'specific',
-        p.user_id,
-        p.user_name || p.shop_name,
-        'high',
-        false,
-        now,
-      ]);
-
-      // Activity Log
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'log_' + now,
-        req.user?.email || 'admin',
-        'APPROVE_PAYMENT',
-        'Payment',
-        paymentId,
-        p.shop_name,
-        `৳${p.amount} পেমেন্ট অনুমোদন করা হয়েছে (Trx: ${p.trx_id}, মোট: ${totalDays} দিন, মেয়াদ: ${new Date(synced.subscriptionExpiresAt).toLocaleDateString('bn-BD')})`,
-        now,
-      ]);
-    } else {
-      const p = inMemoryStore.payments.find(x => x.id === paymentId);
-      if (p) {
-        p.status = 'approved';
-        p.approvedAt = now;
-        if (adminNotes) p.adminNotes = adminNotes;
-
-        await SubscriptionEngine.recalculateAndSyncUserSubscription(p.userId);
-
-        if (!inMemoryStore.notifications) inMemoryStore.notifications = [];
-        inMemoryStore.notifications.unshift({
-          id: 'notif_' + now,
-          title: '🎉 আপনার সাবস্ক্রিপশন সফলভাবে সক্রিয় হয়েছে!',
-          message: `আপনার ৳${p.amount} পেমেন্ট (TrxID: ${p.trxId}) অনুমোদিত হয়েছে। সাবস্ক্রিপশন চালু হয়েছে।`,
-          type: 'payment_receipt',
-          target: 'specific',
-          targetUserId: p.userId,
-          priority: 'high',
-          isRead: false,
-          createdAt: now,
-        });
-
-        realtimeEvents.broadcastToUser(p.userId, 'payment_approved', {
-          paymentId,
-          amount: p.amount,
-          trxId: p.trxId,
-          status: 'approved',
-        });
-
-        await recordAdminAuditLog({
-          adminEmail: req.user?.email || 'admin',
-          action: 'APPROVE_PAYMENT',
-          targetEntity: 'Payment',
-          targetId: paymentId,
-          targetName: p.shopName || p.userName || paymentId,
-          details: `৳${p.amount} পেমেন্ট অনুমোদন করা হয়েছে (Trx: ${p.trxId}, মেথড: ${p.paymentMethod})`,
-        });
-      }
+      realtimeEvents.broadcastToUser(p.userId, 'online_store_status_changed', {
+        isAllowed: true,
+        status: 'active',
+        note: 'পেমেন্ট অনুমোদনের সাথে অনলাইন স্টোর সক্রিয় করা হয়েছে',
+      });
     }
+
+    const notifId = 'notif_' + now;
+    await col(COLLECTIONS.NOTIFICATIONS).doc(notifId).set({
+      id: notifId,
+      title: '🎉 আপনার পেমেন্ট সফলভাবে অনুমোদিত হয়েছে!',
+      message: `আপনার ৳${p.amount} পেমেন্ট (TrxID: ${p.trxId}) সফলভাবে অনুমোদিত হয়েছে।`,
+      type: 'payment_receipt',
+      target: 'specific',
+      targetUserId: p.userId,
+      targetUserName: p.userName || p.shopName,
+      priority: 'high',
+      isRead: false,
+      createdAt: now,
+    });
+
+    realtimeEvents.broadcastToUser(p.userId, 'payment_approved', {
+      paymentId,
+      amount: p.amount,
+      trxId: p.trxId,
+      status: 'approved',
+    });
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'APPROVE_PAYMENT',
+      targetEntity: 'Payment',
+      targetId: paymentId,
+      targetName: p.shopName || p.userName || paymentId,
+      details: `৳${p.amount} পেমেন্ট অনুমোদন করা হয়েছে (Trx: ${p.trxId}, মোট: ${totalDays} দিন, মেয়াদ: ${new Date(synced.subscriptionExpiresAt).toLocaleDateString('bn-BD')})`,
+      timestamp: now,
+    });
 
     return res.json({ message: '✅ পেমেন্ট অনুমোদন এবং ইউজারের সাবস্ক্রিপশন চালু হয়েছে!' });
   } catch (err: any) {
@@ -508,90 +404,45 @@ router.post('/payments/:id/reject', async (req: AuthenticatedRequest, res: Respo
   try {
     const paymentId = req.params.id;
     const { rejectedReason } = req.body;
-    const pool = getDbPool();
     const now = Date.now();
+    const reasonText = rejectedReason || 'ভুল বা অসঙ্গতিপূর্ণ ট্রানজেকশন আইডি';
 
-    if (pool) {
-      const pRes = await pool.query('SELECT * FROM payments WHERE id = $1', [paymentId]);
-      if (pRes.rows.length > 0) {
-        const p = pRes.rows[0];
-        await pool.query(`
-          UPDATE payments SET
-            status = 'rejected',
-            rejected_reason = $1
-          WHERE id = $2
-        `, [rejectedReason || 'ভুল বা অসঙ্গতিপূর্ণ ট্রানজেকশন আইডি', paymentId]);
+    const pRef = col(COLLECTIONS.PAYMENTS).doc(paymentId);
+    const pSnap = await pRef.get();
+    if (pSnap.exists) {
+      const p = docToObject(pSnap)!;
+      await pRef.set({ status: 'rejected', rejectedReason: reasonText }, { merge: true });
 
-        // Send targeted notification to that specific user
-        await pool.query(`
-          INSERT INTO notifications (id, title, message, type, target, target_user_id, target_user_name, priority, is_read, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        `, [
-          'notif_rej_' + now,
-          '⚠️ পেমেন্ট অনুরোধ বাতিল করা হয়েছে',
-          `আপনার ৳${p.amount} পেমেন্ট অনুরোধ (TrxID: ${p.trx_id}) বাতিল করা হয়েছে। কারণ: ${rejectedReason || 'ভুল ট্রানজেকশন আইডি বা অসঙ্গতিপূর্ণ তথ্য'}। দয়া করে সঠিক তথ্য দিয়ে পুনরায় সাবমিট করুন।`,
-          'warning',
-          'specific',
-          p.user_id,
-          p.user_name || p.shop_name,
-          'high',
-          false,
-          now,
-        ]);
+      const notifId = 'notif_rej_' + now;
+      await col(COLLECTIONS.NOTIFICATIONS).doc(notifId).set({
+        id: notifId,
+        title: '⚠️ পেমেন্ট অনুরোধ বাতিল করা হয়েছে',
+        message: `আপনার ৳${p.amount} পেমেন্ট অনুরোধ (TrxID: ${p.trxId}) বাতিল করা হয়েছে। কারণ: ${reasonText}। দয়া করে সঠিক তথ্য দিয়ে পুনরায় সাবমিট করুন।`,
+        type: 'warning',
+        target: 'specific',
+        targetUserId: p.userId,
+        targetUserName: p.userName || p.shopName,
+        priority: 'high',
+        isRead: false,
+        createdAt: now,
+      });
 
-        realtimeEvents.broadcastToUser(p.user_id, 'payment_rejected', {
-          paymentId,
-          amount: p.amount,
-          trxId: p.trx_id,
-          status: 'rejected',
-          reason: rejectedReason || 'ভুল বা অসঙ্গতিপূর্ণ ট্রানজেকশন আইডি',
-        });
+      realtimeEvents.broadcastToUser(p.userId, 'payment_rejected', {
+        paymentId,
+        amount: p.amount,
+        trxId: p.trxId,
+        status: 'rejected',
+        reason: reasonText,
+      });
 
-        await recordAdminAuditLog({
-          adminEmail: req.user?.email || 'admin',
-          action: 'REJECT_PAYMENT',
-          targetEntity: 'Payment',
-          targetId: paymentId,
-          targetName: p.shop_name || p.user_name || paymentId,
-          details: `৳${p.amount} পেমেন্ট অনুরোধ বাতিল করা হয়েছে (Trx: ${p.trx_id})। কারণ: ${rejectedReason || 'ভুল ট্রানজেকশন আইডি'}`,
-        });
-      }
-    } else {
-      const p = inMemoryStore.payments.find(x => x.id === paymentId);
-      if (p) {
-        p.status = 'rejected';
-        p.rejectedReason = rejectedReason || 'ভুল তথ্য';
-
-        if (!inMemoryStore.notifications) inMemoryStore.notifications = [];
-        inMemoryStore.notifications.unshift({
-          id: 'notif_rej_' + now,
-          title: '⚠️ পেমেন্ট অনুরোধ বাতিল করা হয়েছে',
-          message: `আপনার ৳${p.amount} পেমেন্ট অনুরোধ (TrxID: ${p.trxId}) বাতিল করা হয়েছে। কারণ: ${rejectedReason || 'ভুল তথ্য'}`,
-          type: 'warning',
-          target: 'specific',
-          targetUserId: p.userId,
-          priority: 'high',
-          isRead: false,
-          createdAt: now,
-        });
-
-        realtimeEvents.broadcastToUser(p.userId, 'payment_rejected', {
-          paymentId,
-          amount: p.amount,
-          trxId: p.trxId,
-          status: 'rejected',
-          reason: rejectedReason || 'ভুল তথ্য',
-        });
-
-        await recordAdminAuditLog({
-          adminEmail: req.user?.email || 'admin',
-          action: 'REJECT_PAYMENT',
-          targetEntity: 'Payment',
-          targetId: paymentId,
-          targetName: p.shopName || p.userName || paymentId,
-          details: `৳${p.amount} পেমেন্ট অনুরোধ বাতিল করা হয়েছে (Trx: ${p.trxId})। কারণ: ${rejectedReason || 'ভুল তথ্য'}`,
-        });
-      }
+      await recordAdminAuditLog({
+        adminEmail: req.user?.email || 'admin',
+        action: 'REJECT_PAYMENT',
+        targetEntity: 'Payment',
+        targetId: paymentId,
+        targetName: p.shopName || p.userName || paymentId,
+        details: `৳${p.amount} পেমেন্ট অনুরোধ বাতিল করা হয়েছে (Trx: ${p.trxId})। কারণ: ${reasonText}`,
+      });
     }
 
     return res.json({ message: '✅ পেমেন্ট রিকোয়েস্ট বাতিল করা হয়েছে এবং গ্রাহককে নোটিফাই করা হয়েছে' });
@@ -601,19 +452,12 @@ router.post('/payments/:id/reject', async (req: AuthenticatedRequest, res: Respo
 });
 
 /**
- * 7.1 DELETE /api/admin/payments/:id - Delete payment record
+ * 7.1 DELETE /api/admin/payments/:id
  */
 router.delete('/payments/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const paymentId = req.params.id;
-    const pool = getDbPool();
-
-    if (pool) {
-      await pool.query('DELETE FROM payments WHERE id = $1', [paymentId]);
-    } else {
-      inMemoryStore.payments = (inMemoryStore.payments || []).filter(x => x.id !== paymentId);
-    }
-
+    await col(COLLECTIONS.PAYMENTS).doc(paymentId).delete();
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
       action: 'DELETE_PAYMENT',
@@ -622,42 +466,32 @@ router.delete('/payments/:id', async (req: AuthenticatedRequest, res: Response) 
       targetName: paymentId,
       details: `পেমেন্ট রেকর্ড (#${paymentId}) স্থায়ীভাবে মুছে ফেলা হয়েছে`,
     });
-
     return res.json({ success: true, message: 'পেমেন্ট রেকর্ড মুছে ফেলা হয়েছে' });
   } catch (err: any) {
-    console.error('Error deleting payment:', err);
     return res.status(500).json({ error: err.message || 'পেমেন্ট মুছতে ব্যর্থ হয়েছে' });
   }
 });
 
 /**
- * 7.2 POST /api/admin/payments/:id/refund - Process refund for payment
+ * 7.2 POST /api/admin/payments/:id/refund
  */
 router.post('/payments/:id/refund', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const paymentId = req.params.id;
     const { refundStatus, refundReason, refundAmount } = req.body;
-    const pool = getDbPool();
     const now = Date.now();
 
-    if (pool) {
-      await pool.query(`
-        UPDATE payments SET
-          refund_status = $1,
-          refund_reason = $2,
-          refund_amount = $3,
-          updated_at = $4
-        WHERE id = $5
-      `, [refundStatus || 'completed', refundReason || 'এডমিন কর্তৃক রিফান্ড', refundAmount || 0, now, paymentId]);
-    } else {
-      const p = (inMemoryStore.payments || []).find(x => x.id === paymentId);
-      if (p) {
-        p.refundStatus = refundStatus || 'completed';
-        p.refundReason = refundReason;
-        p.refundAmount = refundAmount;
-        p.updatedAt = now;
-      }
-    }
+    await col(COLLECTIONS.PAYMENTS)
+      .doc(paymentId)
+      .set(
+        {
+          refundStatus: refundStatus || 'completed',
+          refundReason: refundReason || 'এডমিন কর্তৃক রিফান্ড',
+          refundAmount: Number(refundAmount) || 0,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
@@ -670,7 +504,6 @@ router.post('/payments/:id/refund', async (req: AuthenticatedRequest, res: Respo
 
     return res.json({ success: true, message: 'রিফান্ড সফলভাবে সম্পন্ন হয়েছে' });
   } catch (err: any) {
-    console.error('Error processing refund:', err);
     return res.status(500).json({ error: err.message || 'রিফান্ড প্রক্রিয়াকরণ ব্যর্থ হয়েছে' });
   }
 });
@@ -678,19 +511,9 @@ router.post('/payments/:id/refund', async (req: AuthenticatedRequest, res: Respo
 /**
  * 8. GET & PUT /api/admin/payment-settings
  */
-router.get('/payment-settings', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/payment-settings', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    let settings: any = {};
-    if (pool) {
-      const result = await pool.query("SELECT data FROM system_config WHERE id = 'system_payment_settings'");
-      if (result.rows.length > 0) {
-        settings = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-      }
-    } else if (inMemoryStore.system_config['system_payment_settings']) {
-      settings = inMemoryStore.system_config['system_payment_settings'];
-    }
-
+    const settings = (await getSystemConfig<any>('system_payment_settings')) || {};
     const envApiKey = process.env.PAYMENTLY_API_KEY || process.env.PAYMENTLY_KEY || '';
     const envBaseUrl = process.env.PAYMENTLY_BASE_URL || DEFAULT_PAYMENTLY_CONFIG.baseUrl;
 
@@ -727,25 +550,9 @@ router.put('/payment-settings', async (req: AuthenticatedRequest, res: Response)
         settings.paymently.baseUrl = DEFAULT_PAYMENTLY_CONFIG.baseUrl;
       }
     }
-    const now = Date.now();
-    const pool = getDbPool();
 
-    if (pool) {
-      await pool.query(`
-        INSERT INTO system_config (id, data, updated_at, updated_by)
-        VALUES ('system_payment_settings', $1, $2, $3)
-        ON CONFLICT (id) DO UPDATE SET
-          data = EXCLUDED.data,
-          updated_at = EXCLUDED.updated_at,
-          updated_by = EXCLUDED.updated_by
-      `, [JSON.stringify(settings), now, req.user?.email || 'admin']);
-    }
+    await setSystemConfig('system_payment_settings', settings, req.user?.email || 'admin');
 
-    if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
-    inMemoryStore.system_config['system_payment_settings'] = settings;
-    saveInMemoryStoreToDisk();
-
-    // Broadcast realtime event so open tabs update immediately
     realtimeEvents.broadcast('payment_settings_updated', { settings });
     realtimeEvents.broadcastToAdmins('payment_settings_updated', { settings });
 
@@ -767,27 +574,24 @@ router.put('/payment-settings', async (req: AuthenticatedRequest, res: Response)
 /**
  * 9. Staff Management Routes (Super Admin)
  */
-router.get('/staff', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/staff', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query('SELECT id, name, phone, email, role, status, permissions, created_at, last_active_at, notes FROM staff');
-      const staff = result.rows.map(row => ({
+    const snap = await col(COLLECTIONS.STAFF).get();
+    const staff = snap.docs
+      .map((d) => docToObject(d)!)
+      .map((row) => ({
         id: row.id,
         name: row.name,
         phone: row.phone,
         email: row.email,
         role: row.role,
         status: row.status,
-        permissions: typeof row.permissions === 'string' ? JSON.parse(row.permissions) : row.permissions,
-        createdAt: Number(row.created_at),
-        lastActiveAt: row.last_active_at ? Number(row.last_active_at) : undefined,
-        notes: row.notes,
+        permissions: typeof row.permissions === 'string' ? JSON.parse(row.permissions) : row.permissions || [],
+        createdAt: Number(row.createdAt || 0),
+        lastActiveAt: row.lastActiveAt ? Number(row.lastActiveAt) : undefined,
+        notes: row.notes || '',
       }));
-      return res.json({ staff });
-    } else {
-      return res.json({ staff: inMemoryStore.staff });
-    }
+    return res.json({ staff });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -800,57 +604,37 @@ router.post('/staff', requireStaffPermission('staff_manage'), async (req: Authen
       return res.status(400).json({ error: 'নাম, ফোন, ইমেইল ও পাসওয়ার্ড আবশ্যক' });
     }
 
-    const staffId = 'stf_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
+    const cleanEmail = email.trim().toLowerCase();
+    const existingSnap = await col(COLLECTIONS.STAFF).where('email', '==', cleanEmail).limit(1).get();
+    const staffId = !existingSnap.empty
+      ? existingSnap.docs[0].id
+      : 'stf_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
     const passwordHash = await bcrypt.hash(password, 10);
     const now = Date.now();
-    const pool = getDbPool();
 
-    if (pool) {
-      await pool.query(`
-        INSERT INTO staff (
-          id, name, phone, email, password_hash, role, status, permissions, created_by, notes, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        ON CONFLICT (email) DO UPDATE SET
-          name = EXCLUDED.name,
-          phone = EXCLUDED.phone,
-          password_hash = EXCLUDED.password_hash,
-          role = EXCLUDED.role,
-          status = EXCLUDED.status,
-          permissions = EXCLUDED.permissions,
-          notes = EXCLUDED.notes
-      `, [
-        staffId, name.trim(), phone.trim(), email.trim().toLowerCase(), passwordHash,
-        role || 'staff', 'active', JSON.stringify(permissions || []),
-        req.user?.email || 'admin', notes || '', now
-      ]);
-    } else {
-      const existingIdx = inMemoryStore.staff.findIndex(x => x.email.toLowerCase() === email.trim().toLowerCase());
-      const newStaff = {
+    await col(COLLECTIONS.STAFF).doc(staffId).set(
+      {
         id: staffId,
         name: name.trim(),
         phone: phone.trim(),
-        email: email.trim().toLowerCase(),
-        password_hash: passwordHash,
+        email: cleanEmail,
+        passwordHash,
         role: role || 'staff',
         status: 'active',
-        permissions: permissions || [],
-        createdBy: req.user?.email,
+        permissions: Array.isArray(permissions) ? permissions : [],
+        createdBy: req.user?.email || 'admin',
         notes: notes || '',
-        createdAt: now,
-      };
-      if (existingIdx >= 0) {
-        inMemoryStore.staff[existingIdx] = newStaff;
-      } else {
-        inMemoryStore.staff.push(newStaff);
-      }
-    }
+        createdAt: existingSnap.empty ? now : Number(existingSnap.docs[0].data()?.createdAt || now),
+      },
+      { merge: true }
+    );
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
       action: 'CREATE_STAFF',
       targetEntity: 'Staff',
       targetId: staffId,
-      targetName: `${name.trim()} (${email.trim().toLowerCase()})`,
+      targetName: `${name.trim()} (${cleanEmail})`,
       details: `নতুন স্টাফ অ্যাকাউন্ট তৈরি বা আপডেট করা হয়েছে: ${name.trim()} (${phone.trim()}) - পারমিশন: ${(permissions || []).length}টি`,
     });
 
@@ -864,50 +648,28 @@ router.put('/staff/:id', requireStaffPermission('staff_manage'), async (req: Aut
   try {
     const staffId = req.params.id;
     const { name, phone, email, password, role, permissions, status, notes } = req.body;
-    const pool = getDbPool();
 
-    let passwordHash = undefined;
-    if (password && password.trim()) {
-      passwordHash = await bcrypt.hash(password.trim(), 10);
-    }
-
+    const updates: Record<string, any> = {};
+    if (name) updates.name = name.trim();
+    if (phone) updates.phone = phone.trim();
     const cleanEmail = email ? email.trim().toLowerCase() : null;
+    if (cleanEmail) updates.email = cleanEmail;
+    if (password && password.trim()) {
+      updates.passwordHash = await bcrypt.hash(password.trim(), 10);
+    }
+    if (role) updates.role = role;
+    if (permissions) updates.permissions = permissions;
+    if (status) updates.status = status;
+    if (notes !== undefined) updates.notes = notes;
 
-    if (pool) {
-      await pool.query(`
-        UPDATE staff SET
-          name = COALESCE($1, name),
-          phone = COALESCE($2, phone),
-          email = COALESCE($3, email),
-          password_hash = COALESCE($4, password_hash),
-          role = COALESCE($5, role),
-          permissions = COALESCE($6, permissions),
-          status = COALESCE($7, status),
-          notes = COALESCE($8, notes)
-        WHERE id = $9 OR (email = $3 AND $3 IS NOT NULL)
-      `, [
-        name ? name.trim() : null,
-        phone ? phone.trim() : null,
-        cleanEmail,
-        passwordHash,
-        role || null,
-        permissions ? JSON.stringify(permissions) : null,
-        status || null,
-        notes || null,
-        staffId
-      ]);
-    } else {
-      const s = inMemoryStore.staff.find(x => x.id === staffId || (cleanEmail && x.email.toLowerCase() === cleanEmail));
-      if (s) {
-        if (name) s.name = name.trim();
-        if (phone) s.phone = phone.trim();
-        if (email) s.email = cleanEmail;
-        if (password) s.password = password.trim();
-        if (passwordHash) s.password_hash = passwordHash;
-        if (role) s.role = role;
-        if (permissions) s.permissions = permissions;
-        if (status) s.status = status;
-        if (notes) s.notes = notes;
+    const docRef = col(COLLECTIONS.STAFF).doc(staffId);
+    const snap = await docRef.get();
+    if (snap.exists) {
+      await docRef.set(updates, { merge: true });
+    } else if (cleanEmail) {
+      const byEmail = await col(COLLECTIONS.STAFF).where('email', '==', cleanEmail).limit(1).get();
+      if (!byEmail.empty) {
+        await byEmail.docs[0].ref.set(updates, { merge: true });
       }
     }
 
@@ -929,12 +691,7 @@ router.put('/staff/:id', requireStaffPermission('staff_manage'), async (req: Aut
 router.delete('/staff/:id', requireStaffPermission('staff_manage'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const staffId = req.params.id;
-    const pool = getDbPool();
-    if (pool) {
-      await pool.query('DELETE FROM staff WHERE id = $1', [staffId]);
-    } else {
-      inMemoryStore.staff = inMemoryStore.staff.filter(s => s.id !== staffId);
-    }
+    await col(COLLECTIONS.STAFF).doc(staffId).delete();
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
       action: 'DELETE_STAFF',
@@ -954,50 +711,25 @@ router.delete('/staff/:id', requireStaffPermission('staff_manage'), async (req: 
  */
 router.get('/super-admin/profile', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    let superAdminUser: any = null;
+    const snap = await col(COLLECTIONS.USERS).doc('usr_super_admin').get();
+    const secCfg = await getSystemConfig<any>('super_admin_security');
 
-    if (pool) {
-      const dbRes = await pool.query(
-        "SELECT id, name, phone, email, role, shop_name FROM users WHERE role = 'super_admin' OR id = 'usr_super_admin' ORDER BY registered_at ASC LIMIT 1"
-      );
-      if (dbRes.rows.length > 0) {
-        superAdminUser = dbRes.rows[0];
-      }
-
-      try {
-        const secRes = await pool.query("SELECT data FROM system_config WHERE id = 'super_admin_security' LIMIT 1");
-        if (secRes.rows.length > 0 && secRes.rows[0].data) {
-          const cfg = typeof secRes.rows[0].data === 'string' ? JSON.parse(secRes.rows[0].data) : secRes.rows[0].data;
-          if (cfg?.email && !superAdminUser) {
-            superAdminUser = {
-              id: 'usr_super_admin',
-              name: cfg.name || 'সুপার অ্যাডমিন',
-              email: cfg.email,
-              phone: cfg.phone || '01306908115',
-              role: 'super_admin',
-            };
-          }
-        }
-      } catch (e) {}
-    }
-
-    if (!superAdminUser) {
-      superAdminUser = inMemoryStore.users.find(u => u.role === 'super_admin' || u.id === 'usr_super_admin') || {
-        id: 'usr_super_admin',
-        name: 'সুপার অ্যাডমিন',
-        email: req.user?.email || 'admin@twing.com',
-        phone: '01306908115',
-        role: 'super_admin',
-      };
-    }
+    const superAdminUser = snap.exists
+      ? snap.data()!
+      : {
+          id: 'usr_super_admin',
+          name: secCfg?.name || 'সুপার অ্যাডমিন',
+          email: secCfg?.email || req.user?.email || 'admin@twing.com',
+          phone: secCfg?.phone || '01306908115',
+          role: 'super_admin',
+        };
 
     return res.json({
-      id: superAdminUser.id,
+      id: superAdminUser.id || 'usr_super_admin',
       name: superAdminUser.name,
       email: superAdminUser.email,
       phone: superAdminUser.phone,
-      role: superAdminUser.role,
+      role: superAdminUser.role || 'super_admin',
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -1007,8 +739,6 @@ router.get('/super-admin/profile', requireSuperAdmin, async (req: AuthenticatedR
 router.put('/super-admin/credentials', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { name, email, phone, password } = req.body;
-    const pool = getDbPool();
-
     let passwordHash: string | undefined = undefined;
     if (password && password.trim().length >= 6) {
       passwordHash = await bcrypt.hash(password.trim(), 10);
@@ -1019,98 +749,43 @@ router.put('/super-admin/credentials', requireSuperAdmin, async (req: Authentica
     const cleanName = name ? name.trim() : undefined;
     const now = Date.now();
 
-    if (pool) {
-      // 1. Check if super admin exists in users table
-      const userRes = await pool.query(
-        "SELECT id FROM users WHERE role = 'super_admin' OR id = 'usr_super_admin' LIMIT 1"
-      );
+    const ref = col(COLLECTIONS.USERS).doc('usr_super_admin');
+    const existing = await ref.get();
+    const payload: Record<string, any> = {
+      id: 'usr_super_admin',
+      role: 'super_admin',
+      status: 'active',
+      lastActiveAt: now,
+    };
+    if (cleanName) payload.name = cleanName;
+    if (cleanEmail) payload.email = cleanEmail;
+    if (cleanPhone) payload.phone = cleanPhone;
+    if (passwordHash) payload.passwordHash = passwordHash;
 
-      if (userRes.rows.length > 0) {
-        if (passwordHash) {
-          await pool.query(`
-            UPDATE users SET
-              name = COALESCE($1, name),
-              email = COALESCE($2, email),
-              phone = COALESCE($3, phone),
-              password_hash = $4,
-              last_active_at = $5
-            WHERE role = 'super_admin' OR id = 'usr_super_admin'
-          `, [cleanName || null, cleanEmail || null, cleanPhone || null, passwordHash, now]);
-        } else {
-          await pool.query(`
-            UPDATE users SET
-              name = COALESCE($1, name),
-              email = COALESCE($2, email),
-              phone = COALESCE($3, phone),
-              last_active_at = $4
-            WHERE role = 'super_admin' OR id = 'usr_super_admin'
-          `, [cleanName || null, cleanEmail || null, cleanPhone || null, now]);
-        }
-      } else {
-        const hashToSave = passwordHash || (await bcrypt.hash(Math.random().toString(36) + Date.now().toString(36), 10));
-        await pool.query(`
-          INSERT INTO users (
-            id, name, phone, email, password_hash, shop_name, business_type, address, role, status, subscription_plan, subscription_status, subscription_expires_at, registered_at, last_active_at
-          ) VALUES (
-            $1, $2, $3, $4, $5, 'সুপার অ্যাডমিন ড্যাশবোর্ড', 'জেনারেল স্টোর', 'বাংলাদেশ', 'super_admin', 'active', 'আজীবন আনলিমিটেড (সুপার অ্যাডমিন)', 'active', 9999999999999, $6, $6
-          )
-        `, [
-          'usr_super_admin',
-          cleanName || 'সুপার অ্যাডমিন',
-          cleanPhone || '01306908115',
-          cleanEmail || 'admin@twing.com',
-          hashToSave,
-          now,
-        ]);
+    if (!existing.exists) {
+      payload.name = cleanName || 'সুপার অ্যাডমিন';
+      payload.phone = cleanPhone || '01306908115';
+      payload.email = cleanEmail || 'admin@twing.com';
+      payload.shopName = 'সুপার অ্যাডমিন ড্যাশবোর্ড';
+      payload.businessType = 'জেনারেল স্টোর';
+      payload.address = 'বাংলাদেশ';
+      payload.subscriptionPlan = 'আজীবন আনলিমিটেড (সুপার অ্যাডমিন)';
+      payload.subscriptionStatus = 'active';
+      payload.subscriptionExpiresAt = 9999999999999;
+      payload.registeredAt = now;
+      if (!passwordHash) {
+        payload.passwordHash = await bcrypt.hash(Math.random().toString(36) + Date.now().toString(36), 10);
       }
-
-      // 2. Save credentials in system_config
-      const secData: any = {
-        updatedAt: now,
-      };
-      if (cleanEmail) secData.email = cleanEmail;
-      if (cleanPhone) secData.phone = cleanPhone;
-      if (cleanName) secData.name = cleanName;
-
-      await pool.query(`
-        INSERT INTO system_config (id, data, updated_at, updated_by)
-        VALUES ('super_admin_security', $1, $2, $3)
-        ON CONFLICT (id) DO UPDATE SET
-          data = EXCLUDED.data,
-          updated_at = EXCLUDED.updated_at,
-          updated_by = EXCLUDED.updated_by
-      `, [JSON.stringify(secData), now, req.user?.email || cleanEmail || 'super_admin']);
-    } else {
-      let u = inMemoryStore.users.find(x => x.role === 'super_admin' || x.id === 'usr_super_admin');
-      if (u) {
-        if (cleanName) u.name = cleanName;
-        if (cleanEmail) u.email = cleanEmail;
-        if (cleanPhone) u.phone = cleanPhone;
-        if (passwordHash) u.password_hash = passwordHash;
-        u.last_active_at = now;
-      } else {
-        inMemoryStore.users.push({
-          id: 'usr_super_admin',
-          name: cleanName || 'সুপার অ্যাডমিন',
-          phone: cleanPhone || '01306908115',
-          email: cleanEmail || 'admin@twing.com',
-          password_hash: passwordHash || (await bcrypt.hash(Math.random().toString(36) + Date.now().toString(36), 10)),
-          role: 'super_admin',
-          status: 'active',
-          subscriptionPlan: 'আজীবন আনলিমিটেড (সুপার অ্যাডমিন)',
-          subscriptionStatus: 'active',
-          subscriptionExpiresAt: 9999999999999,
-          registeredAt: now,
-          lastActiveAt: now,
-        });
-      }
-      inMemoryStore.system_config['super_admin_security'] = {
-        email: cleanEmail,
-        phone: cleanPhone,
-        name: cleanName,
-        updatedAt: now,
-      };
     }
+
+    await ref.set(payload, { merge: true });
+
+    const existingSec = (await getSystemConfig<any>('super_admin_security')) || {};
+    const secData: any = { ...existingSec, updatedAt: now };
+    if (cleanEmail) secData.email = cleanEmail;
+    if (cleanPhone) secData.phone = cleanPhone;
+    if (cleanName) secData.name = cleanName;
+    await setSystemConfig('super_admin_security', secData, req.user?.email || cleanEmail || 'super_admin');
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || cleanEmail || 'super_admin',
@@ -1134,73 +809,43 @@ router.put('/super-admin/credentials', requireSuperAdmin, async (req: Authentica
 /**
  * 10. Support Threads & Replies (Admin)
  */
-router.get('/support/threads', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/support/threads', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query(`
-        SELECT
-          user_id,
-          user_name,
-          user_phone,
-          shop_name,
-          MAX(created_at) as last_updated,
-          COUNT(*) FILTER (WHERE is_read_by_admin = FALSE) as unread_count
-        FROM support_messages
-        GROUP BY user_id, user_name, user_phone, shop_name
-        ORDER BY last_updated DESC
-      `);
+    const snap = await col(COLLECTIONS.SUPPORT_MESSAGES).get();
+    const threadsMap: Record<string, any> = {};
 
-      const threads = await Promise.all(result.rows.map(async (row) => {
-        const lastMsgRes = await pool.query(
-          'SELECT text, sender, created_at FROM support_messages WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1',
-          [row.user_id]
-        );
-        const lastMsg = lastMsgRes.rows[0];
-
-        return {
-          id: row.user_id,
-          userId: row.user_id,
-          userName: row.user_name || 'User',
-          userPhone: row.user_phone || '',
-          shopName: row.shop_name || 'Shop',
-          lastMessage: lastMsg ? lastMsg.text : '',
-          lastSender: lastMsg ? lastMsg.sender : 'user',
-          updatedAt: Number(row.last_updated),
-          status: 'open',
-          unreadAdminCount: parseInt(row.unread_count || '0', 10),
-          unreadUserCount: 0,
-        };
-      }));
-
-      return res.json({ threads });
-    } else {
-      // In-memory support grouping
-      const threadsMap: Record<string, any> = {};
-      inMemoryStore.support_messages.forEach(m => {
+    snap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+      .forEach((m) => {
+        if (!m.userId) return;
+        const ts = Number(m.createdAt || 0);
         if (!threadsMap[m.userId]) {
           threadsMap[m.userId] = {
             id: m.userId,
             userId: m.userId,
-            userName: m.userName,
-            userPhone: m.userPhone,
-            shopName: m.shopName,
-            lastMessage: m.text,
-            lastSender: m.sender,
-            updatedAt: m.createdAt,
+            userName: m.userName || 'User',
+            userPhone: m.userPhone || '',
+            shopName: m.shopName || 'Shop',
+            lastMessage: m.text || '',
+            lastSender: m.sender || 'user',
+            updatedAt: ts,
             status: 'open',
             unreadAdminCount: m.isReadByAdmin ? 0 : 1,
             unreadUserCount: 0,
           };
         } else {
-          threadsMap[m.userId].lastMessage = m.text;
-          threadsMap[m.userId].lastSender = m.sender;
-          threadsMap[m.userId].updatedAt = Math.max(threadsMap[m.userId].updatedAt, m.createdAt);
-          if (!m.isReadByAdmin) threadsMap[m.userId].unreadAdminCount++;
+          if (ts >= threadsMap[m.userId].updatedAt) {
+            threadsMap[m.userId].lastMessage = m.text || '';
+            threadsMap[m.userId].lastSender = m.sender || 'user';
+            threadsMap[m.userId].updatedAt = ts;
+          }
+          if (!m.isReadByAdmin) threadsMap[m.userId].unreadAdminCount += 1;
         }
       });
-      return res.json({ threads: Object.values(threadsMap) });
-    }
+
+    const threads = Object.values(threadsMap).sort((a: any, b: any) => b.updatedAt - a.updatedAt);
+    return res.json({ threads });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1209,34 +854,36 @@ router.get('/support/threads', async (req: AuthenticatedRequest, res: Response) 
 router.get('/support/:userId/messages', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const targetUserId = req.params.userId;
-    const pool = getDbPool();
+    const snap = await col(COLLECTIONS.SUPPORT_MESSAGES).where('userId', '==', targetUserId).get();
 
-    if (pool) {
-      const result = await pool.query(
-        'SELECT * FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC',
-        [targetUserId]
-      );
-      await pool.query('UPDATE support_messages SET is_read_by_admin = TRUE WHERE user_id = $1', [targetUserId]);
+    const batch = firestore.batch();
+    let hasUnread = false;
+    snap.docs.forEach((d) => {
+      if (!d.data()?.isReadByAdmin) {
+        batch.set(d.ref, { isReadByAdmin: true }, { merge: true });
+        hasUnread = true;
+      }
+    });
+    if (hasUnread) await batch.commit();
 
-      const messages = result.rows.map(row => ({
+    const messages = snap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+      .map((row) => ({
         id: row.id,
-        userId: row.user_id,
-        userName: row.user_name,
-        userPhone: row.user_phone,
-        shopName: row.shop_name,
+        userId: row.userId,
+        userName: row.userName,
+        userPhone: row.userPhone,
+        shopName: row.shopName,
         sender: row.sender,
-        senderName: row.sender_name,
+        senderName: row.senderName,
         text: row.text,
-        createdAt: Number(row.created_at),
+        createdAt: Number(row.createdAt || 0),
         isReadByAdmin: true,
-        isReadByUser: row.is_read_by_user,
+        isReadByUser: Boolean(row.isReadByUser),
       }));
-      return res.json({ messages });
-    } else {
-      const list = inMemoryStore.support_messages.filter(m => m.userId === targetUserId);
-      list.forEach(m => { m.isReadByAdmin = true; });
-      return res.json({ messages: list });
-    }
+
+    return res.json({ messages });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1252,36 +899,23 @@ router.post('/support/reply', async (req: AuthenticatedRequest, res: Response) =
     const msgId = 'msg_' + Date.now().toString(36);
     const now = Date.now();
     const adminSenderName = req.user?.email === 'siftibrahim@gmail.com' ? 'সুপার অ্যাডমিন' : 'হেল্পডেস্ক সাপোর্ট';
-    const pool = getDbPool();
 
-    if (pool) {
-      const uRes = await pool.query('SELECT name, phone, shop_name FROM users WHERE id = $1', [userId]);
-      const u = uRes.rows[0] || {};
+    const uSnap = await col(COLLECTIONS.USERS).doc(userId).get();
+    const u = uSnap.exists ? uSnap.data() || {} : {};
 
-      await pool.query(`
-        INSERT INTO support_messages (
-          id, user_id, user_name, user_phone, shop_name, sender, sender_name, text,
-          is_read_by_admin, is_read_by_user, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      `, [
-        msgId, userId, u.name || 'User', u.phone || '', u.shop_name || 'Shop',
-        'admin', adminSenderName, text.trim(), true, false, now
-      ]);
-    } else {
-      inMemoryStore.support_messages.push({
-        id: msgId,
-        userId,
-        userName: 'User',
-        userPhone: '',
-        shopName: 'Shop',
-        sender: 'admin',
-        senderName: adminSenderName,
-        text: text.trim(),
-        isReadByAdmin: true,
-        isReadByUser: false,
-        createdAt: now,
-      });
-    }
+    await col(COLLECTIONS.SUPPORT_MESSAGES).doc(msgId).set({
+      id: msgId,
+      userId,
+      userName: u.name || 'User',
+      userPhone: u.phone || '',
+      shopName: u.shopName || 'Shop',
+      sender: 'admin',
+      senderName: adminSenderName,
+      text: String(text).trim(),
+      isReadByAdmin: true,
+      isReadByUser: false,
+      createdAt: now,
+    });
 
     return res.json({ message: '✅ রিপ্লাই পাঠানো হয়েছে' });
   } catch (err: any) {
@@ -1290,144 +924,86 @@ router.post('/support/reply', async (req: AuthenticatedRequest, res: Response) =
 });
 
 /**
- * 11. Admin Activity & Audit Logs (Full Dual-Storage + Historical Synthesis)
+ * 11. Admin Activity & Audit Logs
  */
-router.get('/activity-logs', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/activity-logs', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    const clearedAt = Number(inMemoryStore.system_config?.['audit_logs_cleared_at'] || 0);
+    const clearedCfg = await getSystemConfig<any>('audit_logs_cleared_at');
+    const clearedAt = Number(clearedCfg || 0);
     const logsMap = new Map<string, any>();
 
-    // 1. Load from PostgreSQL if available
-    if (pool) {
-      try {
-        const result = await pool.query('SELECT * FROM admin_activity_logs ORDER BY timestamp DESC LIMIT 300');
-        for (const row of result.rows) {
-          const ts = Number(row.timestamp) || Date.now();
-          if (clearedAt && ts <= clearedAt) continue;
-          logsMap.set(row.id, {
-            id: row.id,
-            adminEmail: row.admin_email || 'admin@twing.com',
-            action: row.action || 'ADMIN_ACTION',
-            targetEntity: row.target_entity || 'System',
-            targetId: row.target_id || '',
-            targetName: row.target_name || '',
-            details: row.details || '',
-            timestamp: ts,
-          });
-        }
-      } catch (dbErr) {
-        console.warn('Warning querying admin_activity_logs:', dbErr);
-      }
-    }
-
-    // 2. Merge with inMemoryStore.admin_activity_logs
-    if (Array.isArray(inMemoryStore.admin_activity_logs)) {
-      for (const item of inMemoryStore.admin_activity_logs) {
-        if (!item || !item.id) continue;
-        const ts = Number(item.timestamp) || Date.now();
-        if (clearedAt && ts <= clearedAt) continue;
-        if (!logsMap.has(item.id)) {
-          logsMap.set(item.id, {
-            id: item.id,
-            adminEmail: item.adminEmail || item.admin_email || 'admin@twing.com',
-            action: item.action || 'ADMIN_ACTION',
-            targetEntity: item.targetEntity || item.target_entity || 'System',
-            targetId: item.targetId || item.target_id || '',
-            targetName: item.targetName || item.target_name || '',
-            details: item.details || '',
-            timestamp: ts,
-          });
-        }
-      }
-    }
+    const snap = await col(COLLECTIONS.ADMIN_ACTIVITY_LOGS).get();
+    snap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))
+      .slice(0, 300)
+      .forEach((row) => {
+        const ts = Number(row.timestamp || Date.now());
+        if (clearedAt && ts <= clearedAt) return;
+        logsMap.set(row.id, {
+          id: row.id,
+          adminEmail: row.adminEmail || 'admin@twing.com',
+          action: row.action || 'ADMIN_ACTION',
+          targetEntity: row.targetEntity || 'System',
+          targetId: row.targetId || '',
+          targetName: row.targetName || '',
+          details: row.details || '',
+          timestamp: ts,
+        });
+      });
 
     if (logsMap.size <= 1 && !clearedAt) {
-      try {
-        if (pool) {
-          // Recent SMS purchases
-          const smsRes = await pool.query('SELECT * FROM sms_purchases ORDER BY created_at DESC LIMIT 20').catch(() => ({ rows: [] }));
-          for (const s of smsRes.rows) {
-            const synId = `syn_sms_${s.id}`;
-            if (!logsMap.has(synId)) {
-              const isApp = s.status === 'approved';
-              const isRej = s.status === 'rejected';
-              logsMap.set(synId, {
-                id: synId,
-                adminEmail: 'siftibrahim@gmail.com',
-                action: isApp ? 'APPROVE_SMS_PURCHASE' : isRej ? 'REJECT_SMS_PURCHASE' : 'SMS_PURCHASE_REQUEST',
-                targetEntity: 'SmsPurchase',
-                targetId: s.id,
-                targetName: s.shop_name || s.user_name || 'দোকান',
-                details: isApp
-                  ? `${s.shop_name || s.user_name}-এর ৳${s.amount} (${s.sms_count} SMS) পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${s.trx_id})`
-                  : isRej
-                  ? `${s.shop_name || s.user_name}-এর SMS পেমেন্ট বাতিল করা হয়েছে (TrxID: ${s.trx_id})`
-                  : `${s.shop_name || s.user_name} নতুন ৳${s.amount} (${s.sms_count} SMS) রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${s.trx_id})`,
-                timestamp: Number(s.approved_at || s.created_at || Date.now()),
-              });
-            }
-          }
+      const [smsSnap, usersSnap] = await Promise.all([
+        col(COLLECTIONS.SMS_PURCHASES).get(),
+        col(COLLECTIONS.USERS).get(),
+      ]);
 
-          // Recent users
-          const usrRes = await pool.query("SELECT id, name, shop_name, phone, status, registered_at FROM users WHERE role != 'super_admin' ORDER BY registered_at DESC LIMIT 15").catch(() => ({ rows: [] }));
-          for (const u of usrRes.rows) {
-            const synId = `syn_usr_${u.id}`;
-            if (!logsMap.has(synId)) {
-              logsMap.set(synId, {
-                id: synId,
-                adminEmail: 'system@twing.com',
-                action: 'USER_REGISTERED',
-                targetEntity: 'User',
-                targetId: u.id,
-                targetName: u.shop_name || u.name || 'দোকান',
-                details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shop_name || u.name} (${u.phone || 'N/A'}) — ফ্রি আনলিমিটেড`,
-                timestamp: Number(u.registered_at || Date.now() - 86400000),
-              });
-            }
+      smsSnap.docs
+        .map((d) => docToObject(d)!)
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+        .slice(0, 20)
+        .forEach((s) => {
+          const synId = `syn_sms_${s.id}`;
+          if (!logsMap.has(synId)) {
+            const isApp = s.status === 'approved' || s.status === 'confirmed';
+            const isRej = s.status === 'rejected';
+            logsMap.set(synId, {
+              id: synId,
+              adminEmail: 'siftibrahim@gmail.com',
+              action: isApp ? 'APPROVE_SMS_PURCHASE' : isRej ? 'REJECT_SMS_PURCHASE' : 'SMS_PURCHASE_REQUEST',
+              targetEntity: 'SmsPurchase',
+              targetId: s.id,
+              targetName: s.shopName || s.userName || 'দোকান',
+              details: isApp
+                ? `${s.shopName || s.userName}-এর ৳${s.amount} (${s.smsCount} SMS) পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${s.trxId})`
+                : isRej
+                ? `${s.shopName || s.userName}-এর SMS পেমেন্ট বাতিল করা হয়েছে (TrxID: ${s.trxId})`
+                : `${s.shopName || s.userName} নতুন ৳${s.amount} (${s.smsCount} SMS) রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${s.trxId})`,
+              timestamp: Number(s.approvedAt || s.createdAt || Date.now()),
+            });
           }
-        } else {
-          for (const s of (inMemoryStore.sms_purchases || []).slice(0, 20)) {
-            const synId = `syn_sms_${s.id}`;
-            if (!logsMap.has(synId)) {
-              const isApp = s.status === 'approved';
-              const isRej = s.status === 'rejected';
-              logsMap.set(synId, {
-                id: synId,
-                adminEmail: 'siftibrahim@gmail.com',
-                action: isApp ? 'APPROVE_SMS_PURCHASE' : isRej ? 'REJECT_SMS_PURCHASE' : 'SMS_PURCHASE_REQUEST',
-                targetEntity: 'SmsPurchase',
-                targetId: s.id,
-                targetName: s.shopName || s.userName || 'দোকান',
-                details: isApp
-                  ? `${s.shopName || s.userName}-এর ৳${s.amount} (${s.smsCount} SMS) পেমেন্ট অনুমোদিত হয়েছে (TrxID: ${s.trxId})`
-                  : isRej
-                  ? `${s.shopName || s.userName}-এর SMS পেমেন্ট বাতিল করা হয়েছে (TrxID: ${s.trxId})`
-                  : `${s.shopName || s.userName} নতুন ৳${s.amount} (${s.smsCount} SMS) রিকোয়েস্ট পাঠিয়েছেন (TrxID: ${s.trxId})`,
-                timestamp: Number(s.approvedAt || s.createdAt || Date.now()),
-              });
-            }
-          }
+        });
 
-          for (const u of (inMemoryStore.users || []).filter((x: any) => x.role !== 'super_admin').slice(0, 15)) {
-            const synId = `syn_usr_${u.id}`;
-            if (!logsMap.has(synId)) {
-              logsMap.set(synId, {
-                id: synId,
-                adminEmail: 'system@twing.com',
-                action: 'USER_REGISTERED',
-                targetEntity: 'User',
-                targetId: u.id,
-                targetName: u.shopName || u.name || 'দোকান',
-                details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shopName || u.name} (${u.phone || 'N/A'}) — ফ্রি আনলিমিটেড`,
-                timestamp: Number(u.registeredAt || Date.now() - 86400000),
-              });
-            }
+      usersSnap.docs
+        .map((d) => docToObject(d)!)
+        .filter((u) => u.role !== 'super_admin')
+        .sort((a, b) => Number(b.registeredAt || 0) - Number(a.registeredAt || 0))
+        .slice(0, 15)
+        .forEach((u) => {
+          const synId = `syn_usr_${u.id}`;
+          if (!logsMap.has(synId)) {
+            logsMap.set(synId, {
+              id: synId,
+              adminEmail: 'system@twing.com',
+              action: 'USER_REGISTERED',
+              targetEntity: 'User',
+              targetId: u.id,
+              targetName: u.shopName || u.name || 'দোকান',
+              details: `নতুন দোকান ও ইউজার অ্যাকাউন্ট রেজিস্টার্ড হয়েছে: ${u.shopName || u.name} (${u.phone || 'N/A'}) — ফ্রি আনলিমিটেড`,
+              timestamp: Number(u.registeredAt || Date.now() - 86400000),
+            });
           }
-        }
-      } catch (synErr) {
-        console.warn('Audit synthesis notice:', synErr);
-      }
+        });
     }
 
     const logs = Array.from(logsMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
@@ -1443,10 +1019,8 @@ router.post('/activity-logs', async (req: AuthenticatedRequest, res: Response) =
     if (!action || !details) {
       return res.status(400).json({ error: 'action এবং details আবশ্যক' });
     }
-    // Reset cleared_at flag if a new log is recorded
-    if (inMemoryStore.system_config?.['audit_logs_cleared_at']) {
-      delete inMemoryStore.system_config['audit_logs_cleared_at'];
-    }
+    await col(COLLECTIONS.SYSTEM_CONFIG).doc('audit_logs_cleared_at').delete().catch(() => {});
+
     const created = await recordAdminAuditLog({
       id,
       adminEmail: req.user?.email || 'admin@twing.com',
@@ -1465,17 +1039,9 @@ router.post('/activity-logs', async (req: AuthenticatedRequest, res: Response) =
 
 router.delete('/activity-logs', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
     const now = Date.now();
-    inMemoryStore.admin_activity_logs = [];
-    if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
-    inMemoryStore.system_config['audit_logs_cleared_at'] = now;
-    saveInMemoryStoreToDisk();
-
-    if (pool) {
-      await pool.query('DELETE FROM admin_activity_logs').catch(() => {});
-    }
-
+    await setSystemConfig('audit_logs_cleared_at', now, req.user?.email || 'admin');
+    await deleteDocsByQuery(col(COLLECTIONS.ADMIN_ACTIVITY_LOGS));
     return res.json({ success: true, message: '✅ সকল অ্যাডমিন অডিট লগ সফলভাবে ক্লিয়ার করা হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -1485,14 +1051,7 @@ router.delete('/activity-logs', async (req: AuthenticatedRequest, res: Response)
 router.delete('/activity-logs/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const logId = req.params.id;
-    const pool = getDbPool();
-    if (Array.isArray(inMemoryStore.admin_activity_logs)) {
-      inMemoryStore.admin_activity_logs = inMemoryStore.admin_activity_logs.filter((l: any) => l && l.id !== logId);
-      saveInMemoryStoreToDisk();
-    }
-    if (pool) {
-      await pool.query('DELETE FROM admin_activity_logs WHERE id = $1', [logId]).catch(() => {});
-    }
+    await col(COLLECTIONS.ADMIN_ACTIVITY_LOGS).doc(logId).delete();
     return res.json({ success: true, message: 'অডিট লগ মুছে ফেলা হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -1500,9 +1059,9 @@ router.delete('/activity-logs/:id', async (req: AuthenticatedRequest, res: Respo
 });
 
 /**
- * 12. SMS Gateway Configuration (Super Admin & Staff with sms_gateway_manage)
+ * 12. SMS Gateway Configuration
  */
-router.get('/sms-config', requireStaffPermission('sms_gateway_manage'), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/sms-config', requireStaffPermission('sms_gateway_manage'), async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const config = await getSmsGatewaySettings();
     const serverIp = await getServerPublicIp();
@@ -1556,11 +1115,11 @@ router.post('/sms-config', requireStaffPermission('sms_gateway_manage'), async (
 /**
  * Super Admin & Staff Tagada Message Templates Management
  */
-router.get('/tagada-templates', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/tagada-templates', async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const templates = await getDynamicTagadaTemplates();
     return res.json({ templates });
-  } catch (err: any) {
+  } catch {
     return res.json({ templates: DEFAULT_TAGADA_TEMPLATES });
   }
 });
@@ -1572,24 +1131,8 @@ router.post('/tagada-templates', requireStaffPermission('tagada_templates_manage
       return res.status(400).json({ error: 'টেমপ্লেট তালিকা সঠিকভাবে প্রদান করুন' });
     }
 
-    const pool = getDbPool();
-    const now = Date.now();
     const updatedBy = req.user?.email || 'super_admin';
-
-    if (pool) {
-      await pool.query(
-        `INSERT INTO system_config (id, data, updated_at, updated_by)
-         VALUES ('system_tagada_templates', $1, $2, $3)
-         ON CONFLICT (id) DO UPDATE SET
-           data = EXCLUDED.data,
-           updated_at = EXCLUDED.updated_at,
-           updated_by = EXCLUDED.updated_by`,
-        [JSON.stringify(templates), now, updatedBy]
-      );
-    } else {
-      if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
-      inMemoryStore.system_config['system_tagada_templates'] = templates;
-    }
+    await setSystemConfig('system_tagada_templates', templates, updatedBy);
 
     await recordAdminAuditLog({
       adminEmail: updatedBy,
@@ -1612,10 +1155,6 @@ router.post('/tagada-templates', requireStaffPermission('tagada_templates_manage
 
 /**
  * 13. POST /api/admin/users/:id/reset-subscription
- * Resets user's subscription:
- * - 'trial': sets subscription back to 14 days default trial
- * - 'expired' or default: sets subscription to expired (yesterday / 0 days)
- * - 'custom': sets subscription to custom days from now
  */
 router.post('/users/:id/reset-subscription', async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -1634,82 +1173,33 @@ router.post('/users/:id/reset-subscription', async (req: AuthenticatedRequest, r
 
 /**
  * 14. POST /api/admin/impersonate/:userId
- * Allow Super Admin & authorized Staff to login as any user
  */
 router.post('/impersonate/:userId', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const targetUserId = req.params.userId;
-    const pool = getDbPool();
+    const [uSnap, sSnap] = await Promise.all([
+      col(COLLECTIONS.USERS).doc(targetUserId).get(),
+      col(COLLECTIONS.STORE_PROFILES).doc(targetUserId).get(),
+    ]);
 
-    let targetUser: any = null;
-    let targetStore: any = null;
-
-    if (pool) {
-      const uRes = await pool.query('SELECT * FROM users WHERE id = $1', [targetUserId]);
-      if (uRes.rows.length === 0) {
-        return res.status(404).json({ error: 'টার্গেট ইউজার খুঁজে পাওয়া যায়নি' });
-      }
-      const row = uRes.rows[0];
-      targetUser = {
-        id: row.id,
-        name: row.name,
-        phone: row.phone,
-        email: row.email,
-        shopName: row.shop_name,
-        businessType: row.business_type,
-        address: row.address,
-        role: row.role,
-        status: row.status,
-        subscriptionPlan: row.subscription_plan,
-        subscriptionStatus: row.subscription_status,
-        subscriptionExpiresAt: Number(row.subscription_expires_at),
-        registeredAt: Number(row.registered_at),
-        lastActiveAt: Number(row.last_active_at),
-        smsBalance: row.sms_balance !== null && row.sms_balance !== undefined ? Number(row.sms_balance) : 0,
-      };
-
-      const sRes = await pool.query('SELECT * FROM store_profiles WHERE user_id = $1', [targetUserId]);
-      if (sRes.rows.length > 0) {
-        const s = sRes.rows[0];
-        targetStore = {
-          id: s.id,
-          name: s.name,
-          phone: s.phone,
-          email: s.email,
-          address: s.address,
-          currency: s.currency,
-          taxRate: parseFloat(s.tax_rate) || 0,
-          invoiceFooter: s.invoice_footer,
-          logoUrl: s.logo_url,
-          enableSmsAlerts: s.enable_sms_alerts,
-          isOnlineStoreActive: s.is_online_store_active,
-          subscriptionPlan: s.subscription_plan,
-          subscriptionExpiresAt: Number(s.subscription_expires_at),
-          qrCodeImage: s.qr_code_image,
-        };
-      }
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === targetUserId);
-      if (!u) return res.status(404).json({ error: 'টার্গেট ইউজার খুঁজে পাওয়া যায়নি' });
-      targetUser = { ...u };
-      const s = inMemoryStore.stores.find(x => x.userId === targetUserId);
-      if (s) targetStore = { ...s };
+    if (!uSnap.exists) {
+      return res.status(404).json({ error: 'টার্গেট ইউজার খুঁজে পাওয়া যায়নি' });
     }
 
-    // Generate JWT token for target user with impersonation metadata
-    const jwtModule = await import('jsonwebtoken');
-    const jwtSign = (jwtModule as any).default?.sign || (jwtModule as any).sign;
-    const token = jwtSign(
-      {
-        userId: targetUser.id,
-        email: targetUser.email,
-        role: targetUser.role || 'user',
-        isImpersonated: true,
-        impersonatedBy: req.user?.email || 'admin',
-      },
-      process.env.JWT_SECRET || 'twing_jwt_secret_key_2025_pos_cloud',
-      { expiresIn: '12h' }
-    );
+    const rawUser = docToObject(uSnap)!;
+    const targetUser = stripSensitiveUserFields(rawUser)!;
+    const targetStore = sSnap.exists ? docToObject(sSnap) : null;
+
+    const token = generateToken({
+      userId: targetUser.id,
+      email: targetUser.email || '',
+      phone: targetUser.phone || '',
+      name: targetUser.name || '',
+      shopName: targetUser.shopName || '',
+      role: targetUser.role || 'user',
+      isImpersonated: true,
+      impersonatedBy: req.user?.email || 'admin',
+    });
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
@@ -1734,18 +1224,9 @@ router.post('/impersonate/:userId', async (req: AuthenticatedRequest, res: Respo
 /**
  * 15. Google Ads (AdSense & AdMob) Monetization Settings (Admin)
  */
-router.get('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    let stored: any = null;
-    if (pool) {
-      const result = await pool.query("SELECT data FROM system_config WHERE id = 'system_ad_settings'");
-      if (result.rows.length > 0 && result.rows[0].data) {
-        stored = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-      }
-    } else if (inMemoryStore.system_config['system_ad_settings']) {
-      stored = inMemoryStore.system_config['system_ad_settings'];
-    }
+    const stored = await getSystemConfig<any>('system_ad_settings');
 
     const defaultAds = {
       isAdsEnabled: true,
@@ -1787,9 +1268,7 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const raw = req.body || {};
     const now = Date.now();
-    const pool = getDbPool();
 
-    // Normalize Publisher ID to ca-pub-XXXXXXXXXXXXXXXX if user enters pub-... or digits
     let pubId = String(raw.adsensePublisherId || '').trim();
     if (pubId) {
       if (/^\d{16}$/.test(pubId)) pubId = `ca-pub-${pubId}`;
@@ -1819,20 +1298,7 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
       updatedAt: now,
     };
 
-    if (pool) {
-      await pool.query(`
-        INSERT INTO system_config (id, data, updated_at, updated_by)
-        VALUES ('system_ad_settings', $1, $2, $3)
-        ON CONFLICT (id) DO UPDATE SET
-          data = EXCLUDED.data,
-          updated_at = EXCLUDED.updated_at,
-          updated_by = EXCLUDED.updated_by
-      `, [JSON.stringify(sanitizedSettings), now, req.user?.email || 'admin']);
-    }
-
-    if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
-    inMemoryStore.system_config['system_ad_settings'] = sanitizedSettings;
-    saveInMemoryStoreToDisk();
+    await setSystemConfig('system_ad_settings', sanitizedSettings, req.user?.email || 'admin');
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
@@ -1857,100 +1323,100 @@ router.post('/users/:id/add-sms', async (req: AuthenticatedRequest, res: Respons
     const userId = req.params.id;
     const { amount, note } = req.body;
     const smsCount = parseInt(amount, 10) || 0;
-    const pool = getDbPool();
 
-    if (pool) {
-      const uRes = await pool.query('SELECT sms_balance, name FROM users WHERE id = $1', [userId]);
-      if (uRes.rows.length === 0) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
-      const currentBalance = uRes.rows[0].sms_balance || 0;
-      const newBalance = Math.max(0, currentBalance + smsCount);
+    const uRef = col(COLLECTIONS.USERS).doc(userId);
+    const uSnap = await uRef.get();
+    if (!uSnap.exists) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
 
-      await pool.query('UPDATE users SET sms_balance = $1 WHERE id = $2', [newBalance, userId]);
+    const userData = uSnap.data() || {};
+    const newBalance = await firestore.runTransaction(async (tx) => {
+      const latest = await tx.get(uRef);
+      const cur = Number(latest.data()?.smsBalance ?? latest.data()?.sms_balance ?? 0);
+      const updated = Math.max(0, cur + smsCount);
+      tx.set(uRef, { smsBalance: updated }, { merge: true });
+      return updated;
+    });
 
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + Date.now(),
-        req.user?.email || 'admin',
-        'ADD_SMS_BALANCE',
-        'user',
-        userId,
-        uRes.rows[0].name || userId,
-        `${smsCount > 0 ? '+' : ''}${smsCount} এসএমএস ব্যালেন্স যোগ করা হয়েছে। নতুন ব্যালেন্স: ${newBalance}টি${note ? ', নোট: ' + note : ''}`,
-        Date.now(),
-      ]).catch(() => {});
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'ADD_SMS_BALANCE',
+      targetEntity: 'user',
+      targetId: userId,
+      targetName: userData.name || userId,
+      details: `${smsCount > 0 ? '+' : ''}${smsCount} এসএমএস ব্যালেন্স যোগ করা হয়েছে। নতুন ব্যালেন্স: ${newBalance}টি${note ? ', নোট: ' + note : ''}`,
+    });
 
-      return res.json({ message: `✅ ইউজারের এসএমএস ব্যালেন্স আপডেট হয়েছে (${newBalance}টি)`, newBalance });
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.smsBalance = Math.max(0, (u.smsBalance ?? 0) + smsCount);
-        return res.json({ message: `✅ এসএমএস ব্যালেন্স আপডেট হয়েছে (${u.smsBalance}টি)`, newBalance: u.smsBalance });
-      }
-      return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
-    }
+    return res.json({ message: `✅ ইউজারের এসএমএস ব্যালেন্স আপডেট হয়েছে (${newBalance}টি)`, newBalance });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 });
 
-router.get('/sms-logs', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/sms-logs', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query(`
-        SELECT l.*, u.name as user_name, u.shop_name
-        FROM sms_logs l
-        LEFT JOIN users u ON l.user_id = u.id
-        ORDER BY l.created_at DESC
-        LIMIT 100
-      `);
-      const logs = result.rows.map(row => ({
-        id: row.id,
-        userId: row.user_id,
-        userName: row.user_name || 'ইউজার',
-        shopName: row.shop_name || 'দোকান',
-        customerName: row.customer_name,
-        customerPhone: row.customer_phone,
-        message: row.message,
-        smsType: row.sms_type,
-        status: row.status,
-        costSms: row.cost_sms,
-        createdAt: Number(row.created_at),
-      }));
-      return res.json({ logs });
-    } else {
-      return res.json({ logs: inMemoryStore.sms_logs || [] });
-    }
+    const [logsSnap, usersSnap] = await Promise.all([
+      col(COLLECTIONS.SMS_LOGS).get(),
+      col(COLLECTIONS.USERS).get(),
+    ]);
+
+    const userMap = new Map<string, { name: string; shopName: string }>();
+    usersSnap.docs.forEach((d) => {
+      const u = d.data() || {};
+      userMap.set(d.id, {
+        name: u.name || 'ইউজার',
+        shopName: u.shopName || 'দোকান',
+      });
+    });
+
+    const logs = logsSnap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .slice(0, 100)
+      .map((row) => {
+        const uInfo = userMap.get(row.userId);
+        return {
+          id: row.id,
+          userId: row.userId,
+          userName: row.userName || uInfo?.name || 'ইউজার',
+          shopName: row.shopName || uInfo?.shopName || 'দোকান',
+          customerName: row.customerName,
+          customerPhone: row.customerPhone,
+          message: row.message,
+          smsType: row.smsType,
+          status: row.status,
+          costSms: Number(row.costSms ?? 1),
+          createdAt: Number(row.createdAt || 0),
+        };
+      });
+
+    return res.json({ logs });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 });
 
-router.get('/sms-purchases', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/sms-purchases', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query('SELECT * FROM sms_purchases ORDER BY created_at DESC LIMIT 100');
-      const purchases = result.rows.map(row => ({
+    const snap = await col(COLLECTIONS.SMS_PURCHASES).get();
+    const purchases = snap.docs
+      .map((d) => docToObject(d)!)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .slice(0, 100)
+      .map((row) => ({
         id: row.id,
-        userId: row.user_id,
-        userName: row.user_name,
-        userPhone: row.user_phone,
-        shopName: row.shop_name,
-        smsCount: row.sms_count,
-        amount: parseFloat(row.amount),
-        paymentMethod: row.payment_method,
-        trxId: row.trx_id,
+        userId: row.userId,
+        userName: row.userName,
+        userPhone: row.userPhone,
+        shopName: row.shopName,
+        smsCount: Number(row.smsCount || 0),
+        amount: Number(row.amount || 0),
+        paymentMethod: row.paymentMethod,
+        trxId: row.trxId,
         status: row.status,
-        createdAt: Number(row.created_at),
-        approvedAt: row.approved_at ? Number(row.approved_at) : null,
+        createdAt: Number(row.createdAt || 0),
+        approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
       }));
-      return res.json({ purchases });
-    } else {
-      return res.json({ purchases: inMemoryStore.sms_purchases || [] });
-    }
+    return res.json({ purchases });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1959,88 +1425,74 @@ router.get('/sms-purchases', async (req: AuthenticatedRequest, res: Response) =>
 router.post('/sms-purchases/:id/approve', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const purchaseId = req.params.id;
-    const pool = getDbPool();
     const now = Date.now();
+    const pRef = col(COLLECTIONS.SMS_PURCHASES).doc(purchaseId);
 
-    if (pool) {
-      const pRes = await pool.query('SELECT * FROM sms_purchases WHERE id = $1', [purchaseId]);
-      if (pRes.rows.length === 0) return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
-      const p = pRes.rows[0];
+    const txResult = await firestore.runTransaction(async (tx) => {
+      const pSnap = await tx.get(pRef);
+      if (!pSnap.exists) return { notFound: true as const };
+
+      const p = docToObject(pSnap)!;
       if (p.status === 'approved' || p.status === 'confirmed') {
-        return res.json({ message: 'ইতিমধ্যেই অনুমোদিত হয়েছে' });
+        return { alreadyApproved: true as const, p };
       }
 
-      await pool.query('UPDATE sms_purchases SET status = $1, approved_at = $2 WHERE id = $3', ['confirmed', now, purchaseId]);
-      const updUser = await pool.query(
-        'UPDATE users SET sms_balance = COALESCE(sms_balance, 0) + $1 WHERE id = $2 RETURNING sms_balance, name',
-        [p.sms_count, p.user_id]
-      );
-      const newBal = updUser.rows[0]?.sms_balance || p.sms_count;
+      const uRef = col(COLLECTIONS.USERS).doc(p.userId);
+      const uSnap = await tx.get(uRef);
+      const curBal = uSnap.exists ? Number(uSnap.data()?.smsBalance ?? uSnap.data()?.sms_balance ?? 0) : 0;
+      const addedSms = Number(p.smsCount || 0);
+      const newBal = curBal + addedSms;
 
-      // Send User Notification as specified in Requirement 6
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, target_user_name, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      `, [
-        'notif_sms_' + now,
-        '✅ এসএমএস পেমেন্ট সফল হয়েছে',
-        `আপনার পেমেন্ট কনফার্ম হয়েছে। একাউন্টে ${p.sms_count}টি SMS যোগ হয়েছে। বর্তমান SMS Balance: ${newBal}টি।`,
-        'success',
-        'specific',
-        p.user_id,
-        p.user_name || p.shop_name,
-        'high',
-        false,
-        now,
-      ]);
+      tx.set(pRef, { status: 'confirmed', approvedAt: now }, { merge: true });
+      tx.set(uRef, { id: p.userId, smsBalance: newBal }, { merge: true });
 
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + now,
-        req.user?.email || 'admin',
-        'APPROVE_SMS_PURCHASE',
-        'sms_purchase',
-        purchaseId,
-        p.user_name || p.shop_name,
-        `৳${p.amount} মূল্যের ${p.sms_count}টি এসএমএস অনুমোদন করা হয়েছে (TrxID: ${p.trx_id})`,
-        now,
-      ]).catch(() => {});
-
-      return res.json({
-        message: `✅ এসএমএস পেমেন্ট কনফার্ম করা হয়েছে এবং ইউজারের ব্যালেন্সে ${p.sms_count}টি SMS যোগ হয়েছে! বর্তমান ব্যালেন্স: ${newBal}টি`,
-        newBalance: newBal,
+      const notifId = 'notif_sms_' + now;
+      tx.set(col(COLLECTIONS.NOTIFICATIONS).doc(notifId), {
+        id: notifId,
+        title: '✅ এসএমএস পেমেন্ট সফল হয়েছে',
+        message: `আপনার পেমেন্ট কনফার্ম হয়েছে। একাউন্টে ${addedSms}টি SMS যোগ হয়েছে। বর্তমান SMS Balance: ${newBal}টি।`,
+        type: 'success',
+        target: 'specific',
+        targetUserId: p.userId,
+        targetUserName: p.userName || p.shopName,
+        priority: 'high',
+        isRead: false,
+        createdAt: now,
       });
-    } else {
-      const p = (inMemoryStore.sms_purchases || []).find(x => x.id === purchaseId);
-      if (p) {
-        p.status = 'confirmed';
-        p.approvedAt = now;
-        const u = inMemoryStore.users.find(x => x.id === p.userId);
-        const newBal = ((u?.smsBalance ?? 10) + p.smsCount);
-        if (u) u.smsBalance = newBal;
 
-        if (!inMemoryStore.notifications) inMemoryStore.notifications = [];
-        inMemoryStore.notifications.unshift({
-          id: 'notif_sms_' + now,
-          title: '✅ এসএমএস পেমেন্ট সফল হয়েছে',
-          message: `আপনার পেমেন্ট কনফার্ম হয়েছে। একাউন্টে ${p.smsCount}টি SMS যোগ হয়েছে। বর্তমান SMS Balance: ${newBal}টি।`,
-          type: 'success',
-          target: 'specific',
-          targetUserId: p.userId,
-          priority: 'high',
-          isRead: false,
-          createdAt: now,
-        });
+      return { alreadyApproved: false as const, p, newBal };
+    });
 
-        return res.json({
-          message: `✅ এসএমএস পেমেন্ট কনফার্ম করা হয়েছে এবং ${p.smsCount}টি SMS যোগ হয়েছে`,
-          newBalance: newBal,
-        });
-      }
+    if ('notFound' in txResult) {
       return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
     }
+    if (txResult.alreadyApproved) {
+      return res.json({ message: 'ইতিমধ্যেই অনুমোদিত হয়েছে' });
+    }
+
+    const { p, newBal } = txResult;
+
+    realtimeEvents.broadcastToUser(p.userId, 'sms_balance_updated', {
+      smsBalance: newBal,
+      addedSms: p.smsCount,
+      purchaseId,
+      status: 'confirmed',
+    });
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'APPROVE_SMS_PURCHASE',
+      targetEntity: 'sms_purchase',
+      targetId: purchaseId,
+      targetName: p.userName || p.shopName,
+      details: `৳${p.amount} মূল্যের ${p.smsCount}টি এসএমএস অনুমোদন করা হয়েছে (TrxID: ${p.trxId})`,
+      timestamp: now,
+    });
+
+    return res.json({
+      message: `✅ এসএমএস পেমেন্ট কনফার্ম করা হয়েছে এবং ইউজারের ব্যালেন্সে ${p.smsCount}টি SMS যোগ হয়েছে! বর্তমান ব্যালেন্স: ${newBal}টি`,
+      newBalance: newBal,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2050,68 +1502,40 @@ router.post('/sms-purchases/:id/reject', async (req: AuthenticatedRequest, res: 
   try {
     const purchaseId = req.params.id;
     const { reason } = req.body;
-    const pool = getDbPool();
     const now = Date.now();
 
-    if (pool) {
-      const pRes = await pool.query('SELECT * FROM sms_purchases WHERE id = $1', [purchaseId]);
-      if (pRes.rows.length === 0) return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
-      const p = pRes.rows[0];
+    const pRef = col(COLLECTIONS.SMS_PURCHASES).doc(purchaseId);
+    const pSnap = await pRef.get();
+    if (!pSnap.exists) return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
+    const p = docToObject(pSnap)!;
 
-      await pool.query('UPDATE sms_purchases SET status = $1 WHERE id = $2', ['rejected', purchaseId]);
+    await pRef.set({ status: 'rejected', rejectedReason: reason || '' }, { merge: true });
 
-      // Send User Notification for rejection
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, target_user_name, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      `, [
-        'notif_sms_rej_' + now,
-        '❌ এসএমএস পেমেন্ট বাতিল হয়েছে',
-        `আপনার TrxID: ${p.trx_id} এর ${p.sms_count}টি এসএমএস পেমেন্ট বাতিল করা হয়েছে। ${reason ? 'কারণ: ' + reason : 'ভুল ট্রানজেকশন আইডি বা অর্থ প্রাপ্তি নিশ্চিত না হওয়ার কারণে এমনটি হয়েছে। প্রয়োজনে সাপোর্টে যোগাযোগ করুন।'}`,
-        'warning',
-        'specific',
-        p.user_id,
-        p.user_name || p.shop_name,
-        'high',
-        false,
-        now,
-      ]);
+    const notifId = 'notif_sms_rej_' + now;
+    await col(COLLECTIONS.NOTIFICATIONS).doc(notifId).set({
+      id: notifId,
+      title: '❌ এসএমএস পেমেন্ট বাতিল হয়েছে',
+      message: `আপনার TrxID: ${p.trxId} এর ${p.smsCount}টি এসএমএস পেমেন্ট বাতিল করা হয়েছে। ${reason ? 'কারণ: ' + reason : 'ভুল ট্রানজেকশন আইডি বা অর্থ প্রাপ্তি নিশ্চিত না হওয়ার কারণে এমনটি হয়েছে। প্রয়োজনে সাপোর্টে যোগাযোগ করুন।'}`,
+      type: 'warning',
+      target: 'specific',
+      targetUserId: p.userId,
+      targetUserName: p.userName || p.shopName,
+      priority: 'high',
+      isRead: false,
+      createdAt: now,
+    });
 
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + now,
-        req.user?.email || 'admin',
-        'REJECT_SMS_PURCHASE',
-        'sms_purchase',
-        purchaseId,
-        p.user_name || p.shop_name,
-        `এসএমএস রিকোয়েস্ট বাতিল করা হয়েছে (TrxID: ${p.trx_id})${reason ? ', কারণ: ' + reason : ''}`,
-        now,
-      ]).catch(() => {});
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'REJECT_SMS_PURCHASE',
+      targetEntity: 'sms_purchase',
+      targetId: purchaseId,
+      targetName: p.userName || p.shopName,
+      details: `এসএমএস রিকোয়েস্ট বাতিল করা হয়েছে (TrxID: ${p.trxId})${reason ? ', কারণ: ' + reason : ''}`,
+      timestamp: now,
+    });
 
-      return res.json({ message: '❌ এসএমএস পেমেন্ট বাতিল করা হয়েছে এবং গ্রাহককে নোটিফিকেশন পাঠানো হয়েছে' });
-    } else {
-      const p = (inMemoryStore.sms_purchases || []).find(x => x.id === purchaseId);
-      if (p) {
-        p.status = 'rejected';
-        if (!inMemoryStore.notifications) inMemoryStore.notifications = [];
-        inMemoryStore.notifications.unshift({
-          id: 'notif_sms_rej_' + now,
-          title: '❌ এসএমএস পেমেন্ট বাতিল হয়েছে',
-          message: `আপনার TrxID: ${p.trxId} এর ${p.smsCount}টি এসএমএস পেমেন্ট বাতিল করা হয়েছে। ${reason ? 'কারণ: ' + reason : 'ভুল তথ্য বা ট্রানজেকশন।' }`,
-          type: 'warning',
-          target: 'specific',
-          targetUserId: p.userId,
-          priority: 'high',
-          isRead: false,
-          createdAt: now,
-        });
-        return res.json({ message: '❌ এসএমএস পেমেন্ট বাতিল করা হয়েছে' });
-      }
-      return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
-    }
+    return res.json({ message: '❌ এসএমএস পেমেন্ট বাতিল করা হয়েছে এবং গ্রাহককে নোটিফিকেশন পাঠানো হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2122,41 +1546,26 @@ router.post('/users/:userId/set-sms-balance', async (req: AuthenticatedRequest, 
     const { userId } = req.params;
     const { balance, note } = req.body;
     const exactBalance = Math.max(0, parseInt(balance, 10) || 0);
-    const pool = getDbPool();
-    const now = Date.now();
 
-    if (pool) {
-      const uRes = await pool.query('SELECT name, shop_name FROM users WHERE id = $1', [userId]);
-      if (uRes.rows.length === 0) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
+    const uRef = col(COLLECTIONS.USERS).doc(userId);
+    const uSnap = await uRef.get();
+    if (!uSnap.exists) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
 
-      await pool.query('UPDATE users SET sms_balance = $1 WHERE id = $2', [exactBalance, userId]);
+    await uRef.set({ smsBalance: exactBalance }, { merge: true });
 
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + now,
-        req.user?.email || 'admin',
-        'SET_EXACT_SMS_BALANCE',
-        'user',
-        userId,
-        uRes.rows[0].name || userId,
-        `এসএমএস ব্যালেন্স সরাসরি সংশোধন করে ${exactBalance}টি করা হয়েছে${note ? ', নোট: ' + note : ''}`,
-        now,
-      ]).catch(() => {});
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'SET_EXACT_SMS_BALANCE',
+      targetEntity: 'user',
+      targetId: userId,
+      targetName: uSnap.data()?.name || userId,
+      details: `এসএমএস ব্যালেন্স সরাসরি সংশোধন করে ${exactBalance}টি করা হয়েছে${note ? ', নোট: ' + note : ''}`,
+    });
 
-      return res.json({
-        message: `✅ ইউজারের এসএমএস ব্যালেন্স সংশোধন করা হয়েছে (${exactBalance}টি)`,
-        balance: exactBalance,
-      });
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.smsBalance = exactBalance;
-        return res.json({ message: `✅ ব্যালেন্স সংশোধন করা হয়েছে (${exactBalance}টি)`, balance: exactBalance });
-      }
-      return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
-    }
+    return res.json({
+      message: `✅ ইউজারের এসএমএস ব্যালেন্স সংশোধন করা হয়েছে (${exactBalance}টি)`,
+      balance: exactBalance,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2164,12 +1573,10 @@ router.post('/users/:userId/set-sms-balance', async (req: AuthenticatedRequest, 
 
 /**
  * GET /api/admin/sms-packages
- * Get all configured SMS packages
  */
-router.get('/sms-packages', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/sms-packages', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    const packages = await getDynamicSmsPackages(pool);
+    const packages = await getDynamicSmsPackages();
     return res.json({ packages });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2178,7 +1585,6 @@ router.get('/sms-packages', async (req: AuthenticatedRequest, res: Response) => 
 
 /**
  * PUT /api/admin/sms-packages
- * Super Admin updates SMS packages (add, remove, change count, change price)
  */
 router.put('/sms-packages', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2187,40 +1593,17 @@ router.put('/sms-packages', requireSuperAdmin, async (req: AuthenticatedRequest,
       return res.status(400).json({ error: 'প্যাকেজ তালিকা অ্যারে হতে হবে' });
     }
 
-    const pool = getDbPool();
-    const now = Date.now();
     const adminEmail = req.user?.email || 'admin@twing.com';
+    await setSystemConfig('system_sms_packages', packages, adminEmail);
 
-    if (pool) {
-      await pool.query(`
-        INSERT INTO system_config (id, data, updated_at, updated_by)
-        VALUES ($1, $2, $3, $4)
-        ON CONFLICT (id) DO UPDATE
-        SET data = $2, updated_at = $3, updated_by = $4
-      `, [
-        'system_sms_packages',
-        JSON.stringify(packages),
-        now,
-        adminEmail,
-      ]);
-
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + now,
-        adminEmail,
-        'UPDATE_SMS_PACKAGES',
-        'system_sms_packages',
-        'system_sms_packages',
-        'এসএমএস প্যাকেজ সেটিংস',
-        `সুপার অ্যাডমিন এসএমএস প্যাকেজ তালিকা আপডেট করেছেন (${packages.length}টি প্যাকেজ)`,
-        now,
-      ]).catch(() => {});
-    } else {
-      if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
-      inMemoryStore.system_config['system_sms_packages'] = packages;
-    }
+    await recordAdminAuditLog({
+      adminEmail,
+      action: 'UPDATE_SMS_PACKAGES',
+      targetEntity: 'system_sms_packages',
+      targetId: 'system_sms_packages',
+      targetName: 'এসএমএস প্যাকেজ সেটিংস',
+      details: `সুপার অ্যাডমিন এসএমএস প্যাকেজ তালিকা আপডেট করেছেন (${packages.length}টি প্যাকেজ)`,
+    });
 
     return res.json({
       success: true,
@@ -2234,67 +1617,52 @@ router.put('/sms-packages', requireSuperAdmin, async (req: AuthenticatedRequest,
 
 /**
  * POST /api/admin/users/:userId/reset-sms
- * Reset a user's SMS balance to 0 (প্যাকেজ রিসেট)
  */
 router.post('/users/:userId/reset-sms', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { userId } = req.params;
     const { reason } = req.body;
-    const pool = getDbPool();
     const now = Date.now();
     const adminEmail = req.user?.email || 'admin';
 
-    if (pool) {
-      const uRes = await pool.query('SELECT name, shop_name FROM users WHERE id = $1', [userId]);
-      if (uRes.rows.length === 0) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
+    const uRef = col(COLLECTIONS.USERS).doc(userId);
+    const uSnap = await uRef.get();
+    if (!uSnap.exists) return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
 
-      await pool.query('UPDATE users SET sms_balance = 0 WHERE id = $1', [userId]);
-      await pool.query("UPDATE sms_purchases SET status = 'cancelled' WHERE user_id = $1 AND status = 'pending'", [userId]).catch(() => {});
+    await uRef.set({ smsBalance: 0 }, { merge: true });
 
-      await pool.query(`
-        INSERT INTO notifications (id, title, message, type, target, target_user_id, target_user_name, priority, is_read, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      `, [
-        'notif_reset_' + now,
-        '⚠️ এসএমএস প্যাকেজ রিসেট হয়েছে',
-        `সুপার অ্যাডমিন আপনার এসএমএস প্যাকেজ ব্যালেন্স রিসেট করেছেন। নতুন প্যাকেজ ক্রয় করতে পারেন।${reason ? ' কারণ: ' + reason : ''}`,
-        'warning',
-        'specific',
-        userId,
-        uRes.rows[0].name || userId,
-        'high',
-        false,
-        now,
-      ]);
-
-      await pool.query(`
-        INSERT INTO admin_activity_logs (id, admin_email, action, target_entity, target_id, target_name, details, timestamp)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      `, [
-        'act_' + now,
-        adminEmail,
-        'RESET_USER_SMS',
-        'user',
-        userId,
-        uRes.rows[0].name || userId,
-        `ইউজারের এসএমএস ব্যালেন্স রিসেট (০) করা হয়েছে${reason ? '. কারণ: ' + reason : ''}`,
-        now,
-      ]).catch(() => {});
-
-      return res.json({ message: '✅ ইউজারের এসএমএস প্যাকেজ ও ব্যালেন্স সম্পূর্ণ রিসেট (০) করা হয়েছে', balance: 0 });
-    } else {
-      const u = inMemoryStore.users.find(x => x.id === userId);
-      if (u) {
-        u.smsBalance = 0;
-        (inMemoryStore.sms_purchases || []).forEach(p => {
-          if (p.userId === userId && p.status === 'pending') {
-            p.status = 'cancelled';
-          }
-        });
-        return res.json({ message: '✅ ইউজারের এসএমএস প্যাকেজ রিসেট (০) করা হয়েছে', balance: 0 });
+    const pendSnap = await col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', userId).get();
+    for (const d of pendSnap.docs) {
+      if (d.data()?.status === 'pending') {
+        await d.ref.set({ status: 'cancelled' }, { merge: true });
       }
-      return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
     }
+
+    const notifId = 'notif_reset_' + now;
+    await col(COLLECTIONS.NOTIFICATIONS).doc(notifId).set({
+      id: notifId,
+      title: '⚠️ এসএমএস প্যাকেজ রিসেট হয়েছে',
+      message: `সুপার অ্যাডমিন আপনার এসএমএস প্যাকেজ ব্যালেন্স রিসেট করেছেন। নতুন প্যাকেজ ক্রয় করতে পারেন।${reason ? ' কারণ: ' + reason : ''}`,
+      type: 'warning',
+      target: 'specific',
+      targetUserId: userId,
+      targetUserName: uSnap.data()?.name || userId,
+      priority: 'high',
+      isRead: false,
+      createdAt: now,
+    });
+
+    await recordAdminAuditLog({
+      adminEmail,
+      action: 'RESET_USER_SMS',
+      targetEntity: 'user',
+      targetId: userId,
+      targetName: uSnap.data()?.name || userId,
+      details: `ইউজারের এসএমএস ব্যালেন্স রিসেট (০) করা হয়েছে${reason ? '. কারণ: ' + reason : ''}`,
+      timestamp: now,
+    });
+
+    return res.json({ message: '✅ ইউজারের এসএমএস প্যাকেজ ও ব্যালেন্স সম্পূর্ণ রিসেট (০) করা হয়েছে', balance: 0 });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -2302,26 +1670,18 @@ router.post('/users/:userId/reset-sms', async (req: AuthenticatedRequest, res: R
 
 /**
  * GET /api/admin/dashboard-banners
- * Returns dashboard hero banner settings
  */
-router.get('/dashboard-banners', async (req: AuthenticatedRequest, res: Response) => {
+router.get('/dashboard-banners', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const pool = getDbPool();
-    if (pool) {
-      const result = await pool.query("SELECT data FROM system_config WHERE id = 'dashboard_banner_settings'");
-      if (result.rows.length > 0 && result.rows[0].data) {
-        const data = typeof result.rows[0].data === 'string' ? JSON.parse(result.rows[0].data) : result.rows[0].data;
-        if (Array.isArray(data?.banners)) {
-          data.banners = data.banners.filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade');
-        }
-        return res.json({ settings: data });
+    const data = await getSystemConfig<any>('dashboard_banner_settings');
+    if (data) {
+      const cloned = { ...data };
+      if (Array.isArray(cloned.banners)) {
+        cloned.banners = cloned.banners.filter(
+          (b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade'
+        );
       }
-    } else if (inMemoryStore.system_config?.['dashboard_banner_settings']) {
-      const data = { ...inMemoryStore.system_config['dashboard_banner_settings'] };
-      if (Array.isArray(data?.banners)) {
-        data.banners = data.banners.filter((b: any) => b.actionType !== 'subscription' && b.id !== 'banner_premium_upgrade');
-      }
-      return res.json({ settings: data });
+      return res.json({ settings: cloned });
     }
 
     const defaultBanners = {
@@ -2365,7 +1725,6 @@ router.get('/dashboard-banners', async (req: AuthenticatedRequest, res: Response
 
 /**
  * POST /api/admin/dashboard-banners
- * Updates dashboard hero banner settings
  */
 router.post('/dashboard-banners', async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2373,26 +1732,10 @@ router.post('/dashboard-banners', async (req: AuthenticatedRequest, res: Respons
     if (!settings) {
       return res.status(400).json({ error: 'ব্যানার সেটিংস পাওয়া যায়নি' });
     }
-    const pool = getDbPool();
     const now = Date.now();
-    const updatedSettings = {
-      ...settings,
-      updatedAt: now,
-    };
+    const updatedSettings = { ...settings, updatedAt: now };
 
-    if (pool) {
-      await pool.query(`
-        INSERT INTO system_config (id, data, updated_at, updated_by)
-        VALUES ('dashboard_banner_settings', $1, $2, $3)
-        ON CONFLICT (id) DO UPDATE SET
-          data = EXCLUDED.data,
-          updated_at = EXCLUDED.updated_at,
-          updated_by = EXCLUDED.updated_by
-      `, [JSON.stringify(updatedSettings), now, req.user?.email || 'admin']);
-    }
-
-    if (!inMemoryStore.system_config) inMemoryStore.system_config = {};
-    inMemoryStore.system_config['dashboard_banner_settings'] = updatedSettings;
+    await setSystemConfig('dashboard_banner_settings', updatedSettings, req.user?.email || 'admin');
 
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
@@ -2417,19 +1760,7 @@ router.post('/dashboard-banners', async (req: AuthenticatedRequest, res: Respons
 // SUPER ADMIN: SYSTEM DATA & MASTER BACKUP/IMPORT
 // ==========================================
 
-import {
-  getSystemDataSummary,
-  exportMasterBackup,
-  importMasterBackup,
-  importSpecificTable,
-  migrateFromRemoteDatabase,
-} from '../services/adminDataService';
-
-/**
- * GET /api/admin/data/summary
- * Retrieves record counts across active storage and Postgres
- */
-router.get('/data/summary', requireStaffPermission('database_view'), async (req: AuthenticatedRequest, res: Response) => {
+router.get('/data/summary', requireStaffPermission('database_view'), async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const summary = await getSystemDataSummary();
     return res.json(summary);
@@ -2438,11 +1769,7 @@ router.get('/data/summary', requireStaffPermission('database_view'), async (req:
   }
 });
 
-/**
- * GET /api/admin/data/export-full
- * Exports entire system database as master JSON
- */
-router.get('/data/export-full', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/data/export-full', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const master = await exportMasterBackup();
     return res.json(master);
@@ -2451,10 +1778,6 @@ router.get('/data/export-full', requireSuperAdmin, async (req: AuthenticatedRequ
   }
 });
 
-/**
- * POST /api/admin/data/import-full
- * Imports master backup JSON (from Neon/file/backup) into storage
- */
 router.post('/data/import-full', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { data, mode } = req.body;
@@ -2468,10 +1791,6 @@ router.post('/data/import-full', requireSuperAdmin, async (req: AuthenticatedReq
   }
 });
 
-/**
- * POST /api/admin/data/import-table
- * Imports a specific table (e.g. from Neon JSON table export)
- */
 router.post('/data/import-table', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { tableName, rows, mode } = req.body;
@@ -2485,97 +1804,34 @@ router.post('/data/import-table', requireSuperAdmin, async (req: AuthenticatedRe
   }
 });
 
-/**
- * POST /api/admin/data/migrate-remote
- * Direct 1-Click Migration from remote Neon / PostgreSQL to CockroachDB
- */
-router.post('/data/migrate-remote', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { sourceUrl } = req.body;
-    if (!sourceUrl || typeof sourceUrl !== 'string') {
-      return res.status(400).json({ error: 'সোর্স ডাটাবেজের (Neon) কানেকশন লিঙ্ক প্রদান করুন' });
-    }
-    const result = await migrateFromRemoteDatabase(sourceUrl);
-    return res.json(result);
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'রিমোট ডাটা মাইগ্রেশন ব্যর্থ হয়েছে' });
-  }
-});
-
 // ============================================================================
-// LIVE DATABASE VIEWER ENDPOINTS (লাইভ ডাটাবেজ ভিউয়ার)
+// LIVE FIRESTORE DATABASE VIEWER ENDPOINTS (লাইভ ফায়ারবেজ ডাটাবেজ ভিউয়ার)
 // ============================================================================
 
-/**
- * GET /api/admin/live-db/overview
- * Real-time connection status, health, and table counts directly from CockroachDB
- */
-router.get('/live-db/overview', requireStaffPermission('database_view'), async (req: AuthenticatedRequest, res: Response) => {
-  const pool = getDbPool();
+router.get('/live-db/overview', requireStaffPermission('database_view'), async (_req: AuthenticatedRequest, res: Response) => {
   const startTime = Date.now();
-
-  if (!pool) {
-    return res.json({
-      connected: false,
-      storageType: 'in-memory',
-      database: 'local_memory',
-      cluster: 'N/A',
-      region: 'N/A',
-      latencyMs: 0,
-      dbEngine: 'In-Memory Store (DB Disconnected)',
-      tables: [
-        { name: 'users', rowCount: inMemoryStore.users?.length || 0, columnCount: 15 },
-        { name: 'customers', rowCount: inMemoryStore.customers?.length || 0, columnCount: 10 },
-        { name: 'transactions', rowCount: inMemoryStore.transactions?.length || 0, columnCount: 12 },
-        { name: 'products', rowCount: inMemoryStore.products?.length || 0, columnCount: 11 },
-        { name: 'expenses', rowCount: inMemoryStore.expenses?.length || 0, columnCount: 9 },
-        { name: 'payments', rowCount: inMemoryStore.payments?.length || 0, columnCount: 14 },
-      ],
-      totalRows: (inMemoryStore.users?.length || 0) + (inMemoryStore.customers?.length || 0) + (inMemoryStore.transactions?.length || 0),
-      timestamp: Date.now(),
-    });
-  }
-
   try {
-    // 1. Check latency and get DB version
-    const verRes = await pool.query('SELECT version() as ver, current_database() as db, current_user as usr');
-    const latencyMs = Date.now() - startTime;
-    const dbName = verRes.rows[0]?.db || 'defaultdb';
-    const rawVersion = verRes.rows[0]?.ver || 'CockroachDB';
-    const isCockroach = rawVersion.toLowerCase().includes('cockroach');
-
-    // 2. Fetch all public tables and their column counts
-    const tablesRes = await pool.query(`
-      SELECT 
-        t.table_name,
-        COUNT(c.column_name) as col_count
-      FROM information_schema.tables t
-      LEFT JOIN information_schema.columns c 
-        ON t.table_name = c.table_name AND t.table_schema = c.table_schema
-      WHERE t.table_schema = 'public'
-      GROUP BY t.table_name
-      ORDER BY t.table_name ASC
-    `);
-
-    const tableList = tablesRes.rows;
-
-    // 3. Query row counts for each table
     const tablesWithCounts = await Promise.all(
-      tableList.map(async (row: any) => {
-        const tName = row.table_name;
+      ALL_COLLECTION_NAMES.map(async (cName) => {
         try {
-          // CockroachDB supports safe count query
-          const countRes = await pool.query(`SELECT count(*) as cnt FROM "${tName}"`);
+          const [cntSnap, sampleSnap] = await Promise.all([
+            col(cName).count().get(),
+            col(cName).limit(5).get(),
+          ]);
+          const keySet = new Set<string>(['id']);
+          sampleSnap.docs.forEach((d) => {
+            Object.keys(d.data() || {}).forEach((k) => keySet.add(k));
+          });
           return {
-            name: tName,
-            rowCount: parseInt(countRes.rows[0]?.cnt || '0', 10),
-            columnCount: parseInt(row.col_count || '0', 10),
+            name: cName,
+            rowCount: cntSnap.data().count || 0,
+            columnCount: keySet.size,
           };
         } catch (e: any) {
           return {
-            name: tName,
+            name: cName,
             rowCount: 0,
-            columnCount: parseInt(row.col_count || '0', 10),
+            columnCount: 0,
             error: e.message,
           };
         }
@@ -2583,20 +1839,21 @@ router.get('/live-db/overview', requireStaffPermission('database_view'), async (
     );
 
     const totalRows = tablesWithCounts.reduce((acc, t) => acc + t.rowCount, 0);
+    const latencyMs = Date.now() - startTime;
 
     return res.json({
       connected: true,
-      storageType: 'cockroachdb_cloud',
-      database: dbName,
-      cluster: 'twinghisabi-32789',
-      host: 'twinghisabi-32789.j77.aws-ap-southeast-3.cockroachlabs.cloud',
-      port: 26257,
-      region: 'AWS ap-southeast-3 (Jakarta)',
-      ssl: 'TLS v1.3 Verified',
+      storageType: 'firebase_firestore',
+      database: firestoreDatabaseId,
+      cluster: firebaseProjectId,
+      host: 'firestore.googleapis.com',
+      port: 443,
+      region: 'Google Cloud Firestore',
+      ssl: 'TLS Managed by Google Cloud',
       latencyMs,
-      dbEngine: isCockroach ? 'CockroachDB Serverless (PostgreSQL Compatible)' : 'PostgreSQL',
-      versionSummary: rawVersion.split(' ')[0] + ' ' + (rawVersion.split(' ')[1] || ''),
-      tables: tablesWithCounts,
+      dbEngine: 'Firebase Cloud Firestore (Named Database)',
+      versionSummary: `Project: ${firebaseProjectId}`,
+      tables: tablesWithCounts.sort((a, b) => a.name.localeCompare(b.name)),
       totalRows,
       timestamp: Date.now(),
     });
@@ -2604,186 +1861,193 @@ router.get('/live-db/overview', requireStaffPermission('database_view'), async (
     console.error('Error fetching live-db overview:', err);
     return res.status(500).json({
       connected: false,
-      error: err.message || 'ডাটাবেজ ওভারভিউ লোড করতে ব্যর্থ',
+      error: err.message || 'ফায়ারবেজ ডাটাবেজ ওভারভিউ লোড করতে ব্যর্থ',
     });
   }
 });
 
-/**
- * GET /api/admin/live-db/table/:tableName
- * Paginated rows, schema, and search for any table
- */
 router.get('/live-db/table/:tableName', requireStaffPermission('database_view'), async (req: AuthenticatedRequest, res: Response) => {
   const { tableName } = req.params;
-  const page = Math.max(1, parseInt(req.query.page as string || '1', 10));
-  const limit = Math.min(100, Math.max(5, parseInt(req.query.limit as string || '25', 10)));
-  const offset = (page - 1) * limit;
-  const search = (req.query.search as string || '').trim();
-  const sortBy = (req.query.sortBy as string || '').trim();
-  const sortOrder = (req.query.sortOrder as string || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+  const page = Math.max(1, parseInt((req.query.page as string) || '1', 10));
+  const limit = Math.min(100, Math.max(5, parseInt((req.query.limit as string) || '25', 10)));
+  const search = ((req.query.search as string) || '').trim().toLowerCase();
+  const sortBy = ((req.query.sortBy as string) || '').trim();
+  const sortOrder = ((req.query.sortOrder as string) || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
-  const pool = getDbPool();
-  if (!pool) {
-    return res.status(503).json({ error: 'CockroachDB ডাটাবেজের সাথে সংযোগ বিচ্ছিন্ন' });
+  if (!ALL_COLLECTION_NAMES.includes(tableName)) {
+    return res.status(404).json({ error: `কালেকশন '${tableName}' ডাটাবেজে পাওয়া যায়নি` });
   }
 
   try {
-    // 1. Verify that table exists in public schema (prevents SQL injection)
-    const tableVerify = await pool.query(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1",
-      [tableName]
-    );
+    const snap = await col(tableName).limit(500).get();
+    let allRows = snap.docs.map((d) => docToObject(d)!);
 
-    if (tableVerify.rows.length === 0) {
-      return res.status(404).json({ error: `টেবিল '${tableName}' ডাটাবেজে পাওয়া যায়নি` });
-    }
+    const keyTypes = new Map<string, string>();
+    allRows.forEach((r) => {
+      Object.entries(r).forEach(([k, v]) => {
+        if (!keyTypes.has(k)) {
+          keyTypes.set(k, v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+        }
+      });
+    });
+    if (!keyTypes.has('id')) keyTypes.set('id', 'string');
 
-    // 2. Fetch table column definitions
-    const colRes = await pool.query(`
-      SELECT 
-        column_name, 
-        data_type, 
-        is_nullable,
-        column_default
-      FROM information_schema.columns 
-      WHERE table_name = $1 AND table_schema = 'public'
-      ORDER BY ordinal_position ASC
-    `, [tableName]);
-
-    const columns = colRes.rows.map((c: any) => ({
-      name: c.column_name,
-      type: c.data_type,
-      isNullable: c.is_nullable === 'YES',
-      defaultVal: c.column_default,
+    const columns = Array.from(keyTypes.entries()).map(([name, type]) => ({
+      name,
+      type,
+      isNullable: true,
+      defaultVal: null,
     }));
 
-    const columnNames = columns.map(c => c.name);
-
-    // 3. Build search condition across text/varchar/uuid columns
-    const textColumns = columns
-      .filter(c => ['character varying', 'text', 'uuid', 'character'].some(t => c.type.includes(t)))
-      .map(c => c.name);
-
-    let whereClause = '';
-    const queryParams: any[] = [];
-
-    if (search && textColumns.length > 0) {
-      const searchConditions = textColumns.map(col => {
-        queryParams.push(`%${search}%`);
-        return `CAST("${col}" AS TEXT) ILIKE $${queryParams.length}`;
-      });
-      whereClause = `WHERE ${searchConditions.join(' OR ')}`;
+    if (search) {
+      allRows = allRows.filter((row) =>
+        Object.values(row).some((val) => {
+          if (val === null || val === undefined) return false;
+          const str = typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return str.toLowerCase().includes(search);
+        })
+      );
     }
 
-    // 4. Count total matching rows
-    const countSql = `SELECT count(*) as total FROM "${tableName}" ${whereClause}`;
-    const countRes = await pool.query(countSql, queryParams);
-    const totalCount = parseInt(countRes.rows[0]?.total || '0', 10);
+    const defaultSortKey =
+      (sortBy && keyTypes.has(sortBy) && sortBy) ||
+      (keyTypes.has('registeredAt') && 'registeredAt') ||
+      (keyTypes.has('createdAt') && 'createdAt') ||
+      (keyTypes.has('updatedAt') && 'updatedAt') ||
+      (keyTypes.has('timestamp') && 'timestamp') ||
+      'id';
 
-    // 5. Build order clause
-    let orderClause = '';
-    if (sortBy && columnNames.includes(sortBy)) {
-      orderClause = `ORDER BY "${sortBy}" ${sortOrder}`;
-    } else if (columnNames.includes('registered_at')) {
-      orderClause = `ORDER BY "registered_at" DESC`;
-    } else if (columnNames.includes('created_at')) {
-      orderClause = `ORDER BY "created_at" DESC`;
-    } else if (columnNames.includes('updated_at')) {
-      orderClause = `ORDER BY "updated_at" DESC`;
-    } else if (columnNames.includes('id')) {
-      orderClause = `ORDER BY "id" DESC`;
-    }
-
-    // 6. Fetch paginated rows
-    const dataSql = `SELECT * FROM "${tableName}" ${whereClause} ${orderClause} LIMIT ${limit} OFFSET ${offset}`;
-    const dataRes = await pool.query(dataSql, queryParams);
-
-    // 7. Sanitize sensitive fields (e.g. password_hash)
-    const sanitizedRows = dataRes.rows.map((r: any) => {
-      const clone = { ...r };
-      if (clone.password_hash) {
-        clone.password_hash = '🔒 [Bcrypt Hash Secured]';
+    allRows.sort((a, b) => {
+      const va = a[defaultSortKey];
+      const vb = b[defaultSortKey];
+      let cmp = 0;
+      if (typeof va === 'number' && typeof vb === 'number') {
+        cmp = va - vb;
+      } else {
+        cmp = String(va ?? '').localeCompare(String(vb ?? ''));
       }
-      return clone;
+      return sortOrder === 'ASC' ? cmp : -cmp;
     });
+
+    const totalCount = allRows.length;
+    const offset = (page - 1) * limit;
+    const pagedRows = allRows.slice(offset, offset + limit).map(maskSensitiveRow);
 
     return res.json({
       tableName,
       columns,
-      rows: sanitizedRows,
+      rows: pagedRows,
       totalCount,
       page,
       limit,
       totalPages: Math.ceil(totalCount / limit) || 1,
     });
   } catch (err: any) {
-    console.error(`Error querying table ${tableName}:`, err);
-    return res.status(500).json({ error: err.message || 'টেবিল ডাটা ফেচ করতে সমস্যা হয়েছে' });
+    console.error(`Error querying collection ${tableName}:`, err);
+    return res.status(500).json({ error: err.message || 'কালেকশন ডাটা ফেচ করতে সমস্যা হয়েছে' });
   }
 });
 
 /**
  * POST /api/admin/live-db/query
- * Safe Read-Only SQL Query Runner (SELECT only)
+ * Safe Read-Only Query Runner over Firebase Firestore Collections
+ * Supports: SELECT * | col1, col2 FROM <collection> [WHERE col = 'val'] [ORDER BY col ASC|DESC] [LIMIT N]
  */
 router.post('/live-db/query', requireStaffPermission('database_view'), async (req: AuthenticatedRequest, res: Response) => {
   const { sql } = req.body;
   if (!sql || typeof sql !== 'string' || !sql.trim()) {
-    return res.status(400).json({ error: 'এসকিউএল কুয়েরি লিখুন' });
+    return res.status(400).json({ error: 'কুয়েরি লিখুন (উদাহরণ: SELECT * FROM users LIMIT 20)' });
   }
 
-  const cleanSql = sql.trim();
+  const cleanSql = sql.trim().replace(/;+\s*$/, '');
   const upper = cleanSql.toUpperCase();
 
-  // STRICT SAFETY ENFORCEMENT: Only allow SELECT, EXPLAIN, WITH
-  const isAllowedStart = upper.startsWith('SELECT') || upper.startsWith('EXPLAIN') || upper.startsWith('WITH');
+  const isAllowedStart = upper.startsWith('SELECT');
   const forbiddenKeywords = ['DROP', 'DELETE', 'UPDATE', 'INSERT', 'ALTER', 'TRUNCATE', 'GRANT', 'REVOKE', 'CREATE', 'REPLACE', 'SET', 'COPY'];
-  
-  const containsForbidden = forbiddenKeywords.some(kw => {
-    const regex = new RegExp(`\\b${kw}\\b`, 'i');
-    return regex.test(cleanSql);
-  });
+  const containsForbidden = forbiddenKeywords.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(cleanSql));
 
   if (!isAllowedStart || containsForbidden) {
     return res.status(403).json({
-      error: '⚠️ নিরাপত্তা সীমাবদ্ধতা: লাইভ ভিউয়ারে শুধুমাত্র পাঠযোগ্য (Read-Only) SELECT কুয়েরি চালানোর অনুমতি রয়েছে। কোনো ডাটা পরিবর্তন বা ডিলিট করা নিষিদ্ধ।',
+      error: '⚠️ নিরাপত্তা সীমাবদ্ধতা: লাইভ ভিউয়ারে শুধুমাত্র পাঠযোগ্য (Read-Only) SELECT কুয়েরি চালানোর অনুমতি রয়েছে।',
     });
-  }
-
-  const pool = getDbPool();
-  if (!pool) {
-    return res.status(503).json({ error: 'CockroachDB ডাটাবেজ অফলাইন' });
   }
 
   const startTime = Date.now();
   try {
-    // Append limit if not present to avoid browser memory crash
-    let safeSql = cleanSql;
-    if (!upper.includes('LIMIT')) {
-      safeSql += ' LIMIT 100';
+    const match = cleanSql.match(
+      /^SELECT\s+(.+?)\s+FROM\s+["'`]?([a-zA-Z0-9_]+)["'`]?(?:\s+WHERE\s+(.+?))?(?:\s+ORDER\s+BY\s+["'`]?([a-zA-Z0-9_]+)["'`]?(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\d+))?$/i
+    );
+
+    if (!match) {
+      return res.status(400).json({
+        error: 'সিনট্যাক্স সঠিক নয়। উদাহরণ ব্যবহার করুন: SELECT * FROM users ORDER BY registeredAt DESC LIMIT 25',
+      });
     }
 
-    const queryRes = await pool.query(safeSql);
-    const executionTimeMs = Date.now() - startTime;
+    const selectPart = match[1].trim();
+    const collectionName = match[2].trim();
+    const wherePart = match[3]?.trim();
+    const orderByCol = match[4]?.trim();
+    const orderDir = (match[5] || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+    const limitNum = Math.min(200, Math.max(1, parseInt(match[6] || '50', 10)));
 
-    const columns = queryRes.fields?.map(f => f.name) || [];
-    const rows = queryRes.rows.map((r: any) => {
-      const clone = { ...r };
-      if (clone.password_hash) clone.password_hash = '🔒 [Bcrypt Hash Secured]';
-      return clone;
-    });
+    if (!ALL_COLLECTION_NAMES.includes(collectionName)) {
+      return res.status(404).json({
+        error: `কালেকশন '${collectionName}' পাওয়া যায়নি। উপলব্ধ কালেকশন: ${ALL_COLLECTION_NAMES.join(', ')}`,
+      });
+    }
+
+    const snap = await col(collectionName).limit(500).get();
+    let rows: Record<string, any>[] = snap.docs.map((d) => docToObject(d)!);
+
+    if (wherePart) {
+      const wMatch = wherePart.match(/^["'`]?([a-zA-Z0-9_]+)["'`]?\s*=\s*['"]?(.*?)['"]?$/);
+      if (wMatch) {
+        const wCol = wMatch[1];
+        const wVal = wMatch[2];
+        rows = rows.filter((r) => String(r[wCol] ?? '') === wVal);
+      }
+    }
+
+    if (orderByCol) {
+      rows.sort((a, b) => {
+        const va = a[orderByCol];
+        const vb = b[orderByCol];
+        let cmp = 0;
+        if (typeof va === 'number' && typeof vb === 'number') cmp = va - vb;
+        else cmp = String(va ?? '').localeCompare(String(vb ?? ''));
+        return orderDir === 'ASC' ? cmp : -cmp;
+      });
+    }
+
+    rows = rows.slice(0, limitNum).map(maskSensitiveRow);
+
+    let columns: string[] = [];
+    if (selectPart === '*') {
+      const keySet = new Set<string>();
+      rows.forEach((r) => Object.keys(r).forEach((k) => keySet.add(k)));
+      columns = Array.from(keySet);
+    } else {
+      columns = selectPart.split(',').map((s) => s.trim().replace(/["'`]/g, ''));
+      rows = rows.map((r) => {
+        const projected: Record<string, any> = {};
+        columns.forEach((c) => {
+          projected[c] = r[c];
+        });
+        return projected;
+      });
+    }
 
     return res.json({
       columns,
       rows,
       rowCount: rows.length,
-      executionTimeMs,
+      executionTimeMs: Date.now() - startTime,
     });
   } catch (err: any) {
-    const executionTimeMs = Date.now() - startTime;
     return res.status(400).json({
       error: err.message || 'কুয়েরি এক্সিকিউট করতে ত্রুটি হয়েছে',
-      executionTimeMs,
+      executionTimeMs: Date.now() - startTime,
     });
   }
 });
