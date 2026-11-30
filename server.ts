@@ -29,6 +29,26 @@ import { dynamicSubdomainMiddleware, wildcardCors } from './server/middleware/su
 
 dotenv.config();
 
+// Prevent fatal process crash loop when ADC is not yet configured on external hosts (e.g., Render)
+process.on('unhandledRejection', (reason: any) => {
+  const msg = reason?.message || String(reason || '');
+  if (msg.includes('Could not load the default credentials') || msg.includes('NO_ADC_FOUND')) {
+    console.warn('⚠️ Google Cloud ADC missing on host. Set GOOGLE_APPLICATION_CREDENTIALS in host environment.');
+    return;
+  }
+  console.error('Unhandled Promise Rejection:', reason);
+});
+
+process.on('uncaughtException', (err: any) => {
+  const msg = err?.message || String(err || '');
+  if (msg.includes('Could not load the default credentials') || msg.includes('NO_ADC_FOUND')) {
+    console.warn('⚠️ Google Cloud ADC missing on host. Set GOOGLE_APPLICATION_CREDENTIALS in host environment.');
+    return;
+  }
+  console.error('Uncaught Exception:', err);
+  process.exit(1);
+});
+
 async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
