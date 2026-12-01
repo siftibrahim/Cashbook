@@ -96,18 +96,14 @@ async function startServer() {
   app.get('/ads.txt', async (_req, res) => {
     try {
       const adSettings = await getSystemConfig<any>('system_ad_settings');
-      const pubId = (adSettings?.adsensePublisherId || '').trim();
-      const numericId = pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '');
-      if (numericId && numericId.length >= 10) {
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.setHeader('Cache-Control', 'public, max-age=3600');
-        return res.send(`google.com, pub-${numericId}, DIRECT, f08c47fec0942fa0\n`);
-      }
+      const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1640120163217778').trim();
+      const numericId = pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1640120163217778';
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      return res.send('# TwingHisabi ads.txt - Configure Google AdSense Publisher ID in Admin Panel\n');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(`google.com, pub-${numericId}, DIRECT, f08c47fec0942fa0\n`);
     } catch {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      return res.send('# TwingHisabi ads.txt\n');
+      return res.send('google.com, pub-1640120163217778, DIRECT, f08c47fec0942fa0\n');
     }
   });
 

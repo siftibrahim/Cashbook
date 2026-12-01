@@ -1671,9 +1671,9 @@ export const adminApi = {
       return res.settings;
     } catch {
       return {
-        isAdsEnabled: false,
+        isAdsEnabled: true,
         adProvider: 'google_adsense',
-        adsensePublisherId: '',
+        adsensePublisherId: 'ca-pub-1640120163217778',
         bannerAdSlotId: '',
         cardAdSlotId: '',
         footerAdSlotId: '',
@@ -1912,9 +1912,9 @@ export const publicAdApi = {
       return res.settings;
     } catch {
       return {
-        isAdsEnabled: false,
+        isAdsEnabled: true,
         adProvider: 'google_adsense',
-        adsensePublisherId: '',
+        adsensePublisherId: 'ca-pub-1640120163217778',
         bannerAdSlotId: '',
         cardAdSlotId: '',
         footerAdSlotId: '',

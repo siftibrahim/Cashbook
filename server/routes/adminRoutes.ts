@@ -1237,12 +1237,12 @@ router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => 
     const defaultAds = {
       isAdsEnabled: true,
       adProvider: 'google_adsense',
-      adsensePublisherId: '',
+      adsensePublisherId: 'ca-pub-1640120163217778',
       bannerAdSlotId: '',
       cardAdSlotId: '',
       footerAdSlotId: '',
       adFormat: 'auto',
-      enableAutoAds: false,
+      enableAutoAds: true,
       adTestMode: false,
       admobAppId: '',
       admobBannerUnitId: '',
@@ -1259,6 +1259,7 @@ router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => 
         settings: {
           ...defaultAds,
           ...rest,
+          adsensePublisherId: rest.adsensePublisherId || 'ca-pub-1640120163217778',
           adProvider: rest.adProvider === 'admob' ? 'admob' : 'google_adsense',
         },
       });

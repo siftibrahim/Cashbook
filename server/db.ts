@@ -293,14 +293,14 @@ export async function initializeFirebaseDatabase(): Promise<void> {
       {
         id: 'system_ad_settings',
         data: {
-          isAdsEnabled: false,
+          isAdsEnabled: true,
           adProvider: 'google_adsense',
-          adsensePublisherId: '',
+          adsensePublisherId: 'ca-pub-1640120163217778',
           bannerAdSlotId: '',
           cardAdSlotId: '',
           footerAdSlotId: '',
           adFormat: 'auto',
-          enableAutoAds: false,
+          enableAutoAds: true,
           adTestMode: false,
           admobAppId: '',
           admobBannerUnitId: '',

@@ -28,9 +28,9 @@ interface AdsManagementTabProps {
 }
 
 const DEFAULT_AD_SETTINGS: SystemAdSettings = {
-  isAdsEnabled: false,
+  isAdsEnabled: true,
   adProvider: 'google_adsense',
-  adsensePublisherId: '',
+  adsensePublisherId: 'ca-pub-1640120163217778',
   bannerAdSlotId: '',
   cardAdSlotId: '',
   footerAdSlotId: '',

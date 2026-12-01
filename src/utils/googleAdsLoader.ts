@@ -59,18 +59,26 @@ export function ensureAdSenseScript(
     return scriptLoadPromise;
   }
 
-  // Remove old script tag if publisher ID or Auto Ads config changed
+  // Reuse static script tag from index.html or remove old script tag if publisher ID/Auto Ads config changed
   const existing = document.querySelector<HTMLScriptElement>(
     'script[data-twing-adsense="true"], script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
   );
   if (existing) {
-    const existingPub = existing.getAttribute('data-ad-client') || '';
-    const existingAuto = existing.getAttribute('data-twing-auto-ads') === 'true';
+    const srcAttr = existing.getAttribute('src') || '';
+    const clientMatch = srcAttr.match(/[?&]client=(ca-pub-\d+)/i);
+    const existingPub = (
+      existing.getAttribute('data-ad-client') ||
+      (clientMatch ? clientMatch[1] : '')
+    ).toLowerCase();
+    const existingAuto = existing.hasAttribute('data-twing-auto-ads')
+      ? existing.getAttribute('data-twing-auto-ads') === 'true'
+      : Boolean(clientMatch);
     if (existingPub === normalizedPubId && existingAuto === enableAutoAds) {
       loadedPublisherId = normalizedPubId;
       loadedAutoAds = enableAutoAds;
       window.__twingAdSensePubId = normalizedPubId;
       window.__twingAdSenseAutoAds = enableAutoAds;
+      window.adsbygoogle = window.adsbygoogle || [];
       scriptLoadPromise = Promise.resolve(true);
       return scriptLoadPromise;
     }

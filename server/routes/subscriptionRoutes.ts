@@ -584,7 +584,7 @@ router.get('/ad-settings', async (_req, res) => {
     const defaultAds = {
       isAdsEnabled: true,
       adProvider: 'google_adsense',
-      adsensePublisherId: '',
+      adsensePublisherId: 'ca-pub-1640120163217778',
       bannerAdSlotId: '',
       cardAdSlotId: '',
       footerAdSlotId: '',
@@ -606,6 +606,7 @@ router.get('/ad-settings', async (_req, res) => {
         settings: {
           ...defaultAds,
           ...rest,
+          adsensePublisherId: rest.adsensePublisherId || 'ca-pub-1640120163217778',
           adProvider: rest.adProvider === 'admob' ? 'admob' : 'google_adsense',
         },
       });
