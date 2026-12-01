@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Customer, PaymentMethod, InvoiceItem } from '../types';
+import { Customer, PaymentMethod, InvoiceItem, StoreProfile } from '../types';
 import { getTodayDateString, formatMoney } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import {
   MinusCircle,
   PlusCircle,
@@ -17,6 +18,7 @@ interface TransactionModalProps {
   isOpen: boolean;
   type: 'sale' | 'payment';
   customer: Customer | null;
+  store?: StoreProfile;
   onClose: () => void;
   onSave: (data: {
     amount: number;
@@ -24,6 +26,7 @@ interface TransactionModalProps {
     date: string;
     paymentMethod?: PaymentMethod;
     items?: InvoiceItem[];
+    savingsAmount?: number;
   }) => void;
 }
 
@@ -31,10 +34,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   type,
   customer,
+  store,
   onClose,
   onSave,
 }) => {
+  const biz = getBusinessProfile(store?.businessType);
   const [amount, setAmount] = useState('');
+  const [savingsAmount, setSavingsAmount] = useState('');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(getTodayDateString());
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -44,12 +50,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   // Item row input state
   const [itemName, setItemName] = useState('');
   const [itemQty, setItemQty] = useState('1');
-  const [itemUnit, setItemUnit] = useState('কেজি');
+  const [itemUnit, setItemUnit] = useState(biz.terms.defaultUnit);
   const [itemPrice, setItemPrice] = useState('');
 
   useEffect(() => {
     if (isOpen) {
-      setAmount('');
+      setAmount(
+        type === 'payment' && biz.features.isNgoSomity && customer?.installmentAmount
+          ? String(customer.installmentAmount)
+          : ''
+      );
+      setSavingsAmount('');
       setDescription('');
       setDate(getTodayDateString());
       setPaymentMethod('cash');
@@ -57,9 +68,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setItems([]);
       setItemName('');
       setItemQty('1');
+      setItemUnit(biz.terms.defaultUnit);
       setItemPrice('');
     }
-  }, [isOpen]);
+  }, [isOpen, type, biz.features.isNgoSomity, biz.terms.defaultUnit, customer?.installmentAmount]);
 
   if (!isOpen || !customer) return null;
 
@@ -115,15 +127,23 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) return;
+    const numAmount = Number(amount) || 0;
+    const numSavings = !isSale && biz.features.isNgoSomity ? Math.max(0, Number(savingsAmount) || 0) : 0;
+    if (numAmount <= 0 && numSavings <= 0) return;
 
     onSave({
       amount: numAmount,
-      description: description.trim() || (isSale ? 'বাকি বিক্রয়' : 'নগদ জমা'),
+      description:
+        description.trim() ||
+        (isSale
+          ? biz.terms.saleActionSub.replace(/[()]/g, '')
+          : biz.features.isNgoSomity
+          ? `কিস্তি আদায়${numSavings > 0 ? ` ও সঞ্চয় ৳${numSavings}` : ''}`
+          : 'নগদ জমা'),
       date: date || getTodayDateString(),
       paymentMethod,
       items: isItemized && items.length > 0 ? items : undefined,
+      ...(numSavings > 0 ? { savingsAmount: numSavings } : {}),
     });
   };
 
@@ -147,10 +167,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-800">
-                {isSale ? '৳ বাকি দেওয়া (হিসাব বৃদ্ধি)' : '৳ টাকা জমা পেলাম (আদায়)'}
+                {isSale ? `${biz.terms.saleActionTitle} ${biz.terms.saleActionSub}` : `${biz.terms.paymentActionTitle} ${biz.terms.paymentActionSub}`}
               </h3>
               <p className="text-[11px] text-slate-500 font-medium">
-                কাস্টমার: <span className="font-bold text-slate-700">{customer.name}</span> (বর্তমান বাকি: ৳{formatMoney(currentBalance)})
+                {biz.terms.customerSingular}: <span className="font-bold text-slate-700">{customer.name}</span> (বর্তমান স্থিতি: ৳{formatMoney(currentBalance)})
               </p>
             </div>
           </div>
@@ -258,12 +278,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     onChange={(e) => setItemUnit(e.target.value)}
                     className="w-full px-1 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-1 focus:ring-teal-500"
                   >
-                    <option value="কেজি">কেজি</option>
-                    <option value="বস্তা">বস্তা</option>
-                    <option value="লিটার">লিটার</option>
-                    <option value="পিস">পিস</option>
-                    <option value="প্যাকেট">প্যাকেট</option>
-                    <option value="ডজন">ডজন</option>
+                    {biz.terms.defaultUnits.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="col-span-3">
@@ -318,41 +337,64 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )}
 
           {/* Amount Field */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              টাকার মোট পরিমাণ (৳) <span className="text-red-500">*</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-2.5 text-lg font-black text-slate-400">৳</span>
-              <input
-                type="number"
-                required
-                min="1"
-                step="any"
-                autoFocus={!isItemized}
-                value={amount}
-                onFocus={handleInputFocus}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="০"
-                className={`w-full pl-9 pr-4 py-2.5 text-xl font-black rounded-xl border focus:outline-none focus:ring-2 ${
-                  isSale
-                    ? 'border-red-200 focus:ring-red-500 text-red-600'
-                    : 'border-emerald-200 focus:ring-emerald-500 text-emerald-600'
-                }`}
-              />
+          <div className={!isSale && biz.features.isNgoSomity ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : ''}>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {!isSale && biz.features.isNgoSomity ? 'কিস্তি জমা (৳)' : 'টাকার মোট পরিমাণ (৳)'} <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-2.5 text-lg font-black text-slate-400">৳</span>
+                <input
+                  type="number"
+                  required={!biz.features.isNgoSomity || isSale}
+                  min="0"
+                  step="any"
+                  autoFocus={!isItemized}
+                  value={amount}
+                  onFocus={handleInputFocus}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="০"
+                  className={`w-full pl-9 pr-4 py-2.5 text-xl font-black rounded-xl border focus:outline-none focus:ring-2 ${
+                    isSale
+                      ? 'border-red-200 focus:ring-red-500 text-red-600'
+                      : 'border-emerald-200 focus:ring-emerald-500 text-emerald-600'
+                  }`}
+                />
+              </div>
             </div>
+
+            {!isSale && biz.features.isNgoSomity && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  সঞ্চয় জমা (৳) (ঐচ্ছিক)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-2.5 text-lg font-black text-indigo-400">৳</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={savingsAmount}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setSavingsAmount(e.target.value)}
+                    placeholder="০"
+                    className="w-full pl-9 pr-4 py-2.5 text-xl font-black rounded-xl border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-indigo-700"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              লেনদেনের বিবরণ / মালের নাম
+              লেনদেনের বিবরণ / নোট
             </label>
             <input
               type="text"
               value={description}
               onFocus={handleInputFocus}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={isSale ? 'যেমন: সয়াবিন তেল, চিনি, মসুর ডাল' : 'যেমন: বিকাশ মারফত পরিশোধ'}
+              placeholder={isSale ? biz.terms.sampleTxSalePlaceholder : 'যেমন: বিকাশ মারফত পরিশোধ'}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-medium bg-white"
             />
           </div>

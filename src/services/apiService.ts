@@ -282,7 +282,7 @@ export const authApi = {
           shopName: params.shopName,
           phone: params.phone || '01619665875',
           email: derivedEmail.trim().toLowerCase(),
-          businessType: params.businessType || 'জেনারেল স্টোর',
+          businessType: params.businessType || 'grocery',
           address: params.address || 'বাংলাদেশ',
           role: 'user',
           status: 'active',
@@ -305,6 +305,7 @@ export const authApi = {
           owner: params.name || 'মালিক',
           phone: params.phone || '01619665875',
           address: params.address || 'বাংলাদেশ',
+          businessType: params.businessType || 'grocery',
         };
         saveStoreProfile(newProfile, localUserId);
 

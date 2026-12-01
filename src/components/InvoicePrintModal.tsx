@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Customer, Transaction, StoreProfile } from '../types';
 import { formatMoney, formatBanglaDate, getPaymentMethodLabel } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import { executeSafePrint, downloadReceiptPDF, downloadReceiptImage } from '../utils/printHelper';
 import {
   X,
@@ -42,6 +43,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
   if (!isOpen || !customer || !transaction) return null;
 
+  const biz = getBusinessProfile(store.businessType);
   const currency = store.currencySymbol || '৳';
   const voucherNo = transaction.receiptNo || `REC-${transaction.createdAt.toString().slice(-6)}`;
   const isSale = transaction.type === 'sale';
@@ -53,6 +55,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const netBill = transaction.netAmount !== undefined ? transaction.netAmount : (subtotal - discount);
   const paidAmount = transaction.paidAmount !== undefined ? transaction.paidAmount : (isPayment ? transaction.amount : 0);
   const dueAmount = transaction.dueAmount !== undefined ? transaction.dueAmount : (isSale ? (netBill - paidAmount) : 0);
+  const savingsAmt = Number(transaction.savingsAmount || 0);
 
   // Status classification
   const isFullyPaid = isPayment || (isSale && dueAmount <= 0 && paidAmount >= netBill) || (isSale && customer.balance <= 0 && dueAmount <= 0);
@@ -88,16 +91,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   };
 
   const handleShare = () => {
-    let text = `*${store.name}*\nরসিদ নং: ${voucherNo}\nকাস্টমার: ${customer.name}\n`;
+    let text = `*${store.name}*\nরসিদ নং: ${voucherNo}\n${biz.terms.customerSingular}: ${customer.name}${customer.memberNo ? ` (#${customer.memberNo})` : ''}\n`;
     
-    if (isFullyPaid) {
+    if (isFullyPaid && !isPayment) {
       text += `মেমো ধরন: নগদ পরিশোধিত মেমো (PAID CASH MEMO)\nমোট বিল: ${currency} ${formatMoney(netBill)}\nপরিশোধ: ${currency} ${formatMoney(paidAmount || netBill)}\nঅবশিষ্ট বাকি: ${currency} 0 (পরিশোধিত)\n`;
     } else if (isPartialPaid) {
       text += `মেমো ধরন: আংশিক বাকি বিক্রয় মেমো (PARTIAL)\nমোট বিল: ${currency} ${formatMoney(netBill)}\nনগদ জমা: ${currency} ${formatMoney(paidAmount)}\nএই মেমোর বাকি: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
     } else if (isFullyDue) {
       text += `মেমো ধরন: বাকি বিক্রয় মেমো (DUE MEMO)\nবাকির পরিমাণ: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
     } else {
-      text += `লেনদেন: টাকা জমা রসিদ (MONEY RECEIPT)\nজমা পরিমাণ: ${currency} ${formatMoney(transaction.amount)}\nঅবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `লেনদেন: ${biz.features.isNgoSomity ? 'কিস্তি ও সঞ্চয় রসিদ' : 'টাকা জমা রসিদ (MONEY RECEIPT)'}\nজমা পরিমাণ: ${currency} ${formatMoney(transaction.amount)}\n${savingsAmt > 0 ? `সঞ্চয় জমা: ${currency} ${formatMoney(savingsAmt)}\n` : ''}অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(customer.balance)}\n`;
     }
 
     text += `তারিখ: ${formatBanglaDate(transaction.date)} (${transaction.time})\n\n${store.footerNote || 'ধন্যবাদ!'}`;
@@ -242,9 +245,18 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-700 font-semibold">কাস্টমার নাম:</span>
-                <span className="font-black text-slate-900">{customer.name}</span>
+                <span className="text-slate-700 font-semibold">{biz.terms.customerSingular} নাম:</span>
+                <span className="font-black text-slate-900">
+                  {customer.name}
+                  {customer.memberNo ? ` (#${customer.memberNo})` : ''}
+                </span>
               </div>
+              {customer.partyShopName && (
+                <div className="flex justify-between">
+                  <span className="text-slate-700 font-semibold">প্রতিষ্ঠান:</span>
+                  <span className="font-bold text-slate-900">{customer.partyShopName}</span>
+                </div>
+              )}
               {customer.phone && (
                 <div className="flex justify-between">
                   <span className="text-slate-700 font-semibold">মোবাইল:</span>
@@ -340,6 +352,22 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                 </div>
               )}
 
+              {savingsAmt > 0 && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="text-slate-700 font-semibold">সঞ্চয় জমা:</span>
+                  <span className="font-black text-indigo-800">
+                    + {currency} {formatMoney(savingsAmt)}
+                  </span>
+                </div>
+              )}
+
+              {transaction.installmentNo ? (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="text-slate-700 font-semibold">কিস্তি নং:</span>
+                  <span className="font-black text-slate-900">#{transaction.installmentNo}</span>
+                </div>
+              ) : null}
+
               {transaction.paymentMethod && (
                 <div className="flex justify-between items-center text-xs pt-0.5">
                   <span className="text-slate-700 font-semibold">পরিশোধ মাধ্যম:</span>
@@ -351,7 +379,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
               {/* Total Remaining Due */}
               <div className="flex justify-between items-center pt-2 border-t border-slate-400 text-xs sm:text-sm">
-                <span className="font-black text-slate-950">সর্বমোট অবশিষ্ট বাকি:</span>
+                <span className="font-black text-slate-950">
+                  {biz.features.isNgoSomity ? 'অবশিষ্ট ঋণ স্থিতি:' : 'সর্বমোট অবশিষ্ট বাকি:'}
+                </span>
                 <span
                   className={`font-black text-base sm:text-lg ${
                     customer.balance > 0 ? 'text-red-700' : 'text-emerald-800'
@@ -360,6 +390,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                   {customer.balance > 0 ? `${currency} ${formatMoney(customer.balance)}` : `${currency} 0`}
                 </span>
               </div>
+              {biz.features.isNgoSomity && customer.savingsBalance !== undefined && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="font-bold text-indigo-900">মোট সঞ্চয় জের:</span>
+                  <span className="font-black text-indigo-800">
+                    {currency} {formatMoney(customer.savingsBalance || 0)}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* QR Code and MFS Payment Prompt if customer has due */}
@@ -388,7 +426,7 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
             <div className="pt-6 pb-2 flex justify-between items-end text-[11px] font-sans text-slate-800 font-bold">
               <div className="text-center">
                 <div className="w-20 border-t border-slate-600 mb-1" />
-                <span>কাস্টমারের স্বাক্ষর</span>
+                <span>{biz.terms.customerSingular}-এর স্বাক্ষর</span>
               </div>
               <div className="text-center">
                 <div className="w-20 border-t border-slate-600 mb-1" />

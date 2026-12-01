@@ -1,5 +1,12 @@
 export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'rocket' | 'bank' | 'other';
 
+export type BusinessCategoryId =
+  | 'grocery'
+  | 'pharmacy'
+  | 'hardware'
+  | 'ngo_somity'
+  | 'dealer';
+
 export interface InvoiceItem {
   id: string;
   name: string;
@@ -12,7 +19,7 @@ export interface InvoiceItem {
 export interface Transaction {
   id: string;
   customerId: string;
-  type: 'sale' | 'payment'; // sale = দিলাম (বাকি বৃদ্ধি), payment = পেলাম (টাকা জমা)
+  type: 'sale' | 'payment'; // sale = দিলাম (বাকি/ঋণ বৃদ্ধি), payment = পেলাম (টাকা/কিস্তি জমা)
   amount: number;
   description: string;
   date: string; // YYYY-MM-DD
@@ -29,6 +36,8 @@ export interface Transaction {
   dueAmount?: number;
   prevBalance?: number;
   deliveryCharge?: number;
+  savingsAmount?: number; // NGO / Somity সঞ্চয় জমা
+  installmentNo?: number; // NGO / Somity কিস্তি নং
   updatedAt?: number;
 }
 
@@ -39,10 +48,19 @@ export interface Customer {
   name: string;
   phone: string;
   address: string;
-  balance: number; // Positive = Customer owes store (বাকি), Negative = Advance (অগ্রিম)
+  balance: number; // Positive = Customer owes store (বাকি/ঋণ), Negative = Advance (অগ্রিম)
   category?: CustomerCategory;
-  creditLimit?: number; // সর্বোচ্চ বাকি সীমা
+  creditLimit?: number; // সর্বোচ্চ বাকি / ঋণ সীমা
   notes?: string;
+  // NGO / Somity specific optional metadata
+  memberNo?: string;
+  installmentFrequency?: 'daily' | 'weekly' | 'monthly';
+  installmentAmount?: number;
+  savingsBalance?: number;
+  nextInstallmentDate?: string;
+  // Dealer / Wholesale specific optional metadata
+  partyShopName?: string;
+  srName?: string;
   updatedAt: number;
   createdAt: number;
 }
@@ -80,6 +98,7 @@ export interface StoreProfile {
   email?: string;
   phone: string;
   address: string;
+  businessType?: BusinessCategoryId | string;
   logoUrl?: string;
   footerNote?: string;
   currencySymbol?: string;
@@ -146,6 +165,13 @@ export interface Product {
   qrCode?: string; // Base64 data or QR payload
   imageUrl?: string;
   description?: string;
+  // Pharmacy specific optional fields
+  batchNo?: string;
+  expiryDate?: string; // YYYY-MM-DD
+  genericName?: string;
+  // Hardware / Electronics specific optional fields
+  warrantyMonths?: number;
+  brandModel?: string;
   updatedAt: number;
 }
 

@@ -63,9 +63,11 @@ import { BottomNav } from './components/BottomNav';
 import { DashboardView } from './components/DashboardView';
 import { PosSalesView } from './components/PosSalesView';
 import { InventoryView } from './components/InventoryView';
+import { SomityWorkspaceView } from './components/SomityWorkspaceView';
 import { CustomerList } from './components/CustomerList';
 import { CustomerDetail } from './components/CustomerDetail';
 import { CustomerModal, normalizePhoneNumber } from './components/CustomerModal';
+import { getBusinessProfile, normalizeBusinessCategory } from './utils/businessProfile';
 import { TransactionModal } from './components/TransactionModal';
 import { TagadaModal } from './components/TagadaModal';
 import { ReportModal } from './components/ReportModal';
@@ -337,10 +339,14 @@ export const App: React.FC = () => {
       const userShopName = user?.shopName || (user as any)?.shop_name;
       const userName = user?.name || (user as any)?.owner;
       const userPhone = user?.phone;
+      const resolvedBizType = normalizeBusinessCategory(
+        storeData?.businessType || user?.businessType || loadStoreProfile(userId)?.businessType || 'grocery'
+      );
 
       if (storeData && storeData.name && storeData.name !== 'আমার দোকান' && storeData.name !== 'TWING হিসাবি') {
-        const resolvedStore = {
+        const resolvedStore: StoreProfile = {
           ...storeData,
+          businessType: resolvedBizType,
           owner: (storeData.owner && storeData.owner !== 'দোকান মালিক' && storeData.owner !== 'মালিক') ? storeData.owner : (userName || storeData.owner || 'মালিক'),
           phone: (storeData.phone && storeData.phone !== '০১XXXXXXXXX' && storeData.phone !== '০১৭০০০০০০০০') ? storeData.phone : (userPhone || storeData.phone || '০১৭০০০০০০০০'),
         };
@@ -350,6 +356,7 @@ export const App: React.FC = () => {
         const customStore: StoreProfile = {
           ...DEFAULT_STORE,
           ...(storeData || {}),
+          businessType: resolvedBizType,
           name: userShopName,
           owner: (storeData?.owner && storeData?.owner !== 'দোকান মালিক' && storeData?.owner !== 'মালিক')
             ? storeData.owner
@@ -361,8 +368,9 @@ export const App: React.FC = () => {
         setStore(customStore);
         saveStoreProfile(customStore, userId);
       } else if (storeData) {
-        setStore(storeData);
-        saveStoreProfile(storeData, userId);
+        const resolvedStore: StoreProfile = { ...storeData, businessType: resolvedBizType };
+        setStore(resolvedStore);
+        saveStoreProfile(resolvedStore, userId);
       }
 
       const loadedCusts = Array.isArray(custList) ? custList : [];
@@ -573,7 +581,14 @@ export const App: React.FC = () => {
           const userShop = user?.shopName || (user as any)?.shop_name;
           const isGeneric = cloudProfile.name === 'আমার দোকান' || cloudProfile.name === 'TWING হিসাবি';
           const resolvedName = (!isGeneric || !userShop) ? cloudProfile.name : userShop;
-          setStore((prev) => ({ ...prev, ...cloudProfile, name: resolvedName }));
+          setStore((prev) => ({
+            ...prev,
+            ...cloudProfile,
+            name: resolvedName,
+            businessType: normalizeBusinessCategory(
+              cloudProfile.businessType || prev.businessType || user?.businessType || 'grocery'
+            ),
+          }));
           setIsCloudSynced(true);
         }
       },
@@ -673,6 +688,7 @@ export const App: React.FC = () => {
       const instantStore: StoreProfile = {
         ...DEFAULT_STORE,
         ...(cachedStore || {}),
+        businessType: normalizeBusinessCategory(user.businessType || cachedStore?.businessType || DEFAULT_STORE.businessType),
         name: (cachedStore?.name && cachedStore.name !== 'আমার দোকান' && cachedStore.name !== 'TWING হিসাবি')
           ? cachedStore.name
           : (userShopName || cachedStore?.name || DEFAULT_STORE.name),
@@ -847,7 +863,14 @@ export const App: React.FC = () => {
     category?: CustomerCategory;
     creditLimit?: number;
     notes?: string;
+    memberNo?: string;
+    installmentFrequency?: 'daily' | 'weekly' | 'monthly';
+    installmentAmount?: number;
+    savingsBalance?: number;
+    partyShopName?: string;
+    srName?: string;
   }) => {
+    const biz = getBusinessProfile(store.businessType);
     const rawPhone = data.phone?.trim() || '';
     if (rawPhone) {
       const normPhone = normalizePhoneNumber(rawPhone);
@@ -858,14 +881,24 @@ export const App: React.FC = () => {
       });
 
       if (duplicate) {
-        showToast(`⚠️ এই মোবাইল নম্বর দিয়ে (${duplicate.name}) ইতিমধ্যে একজন কাস্টমার আছেন!`);
+        showToast(`⚠️ এই মোবাইল নম্বর দিয়ে (${duplicate.name}) ইতিমধ্যে একজন ${biz.terms.customerSingular} আছেন!`);
         return;
       }
     }
 
+    const extraMeta: Partial<Customer> = {
+      ...(data.memberNo !== undefined ? { memberNo: data.memberNo } : {}),
+      ...(data.installmentFrequency !== undefined ? { installmentFrequency: data.installmentFrequency } : {}),
+      ...(data.installmentAmount !== undefined ? { installmentAmount: data.installmentAmount } : {}),
+      ...(data.savingsBalance !== undefined ? { savingsBalance: data.savingsBalance } : {}),
+      ...(data.partyShopName !== undefined ? { partyShopName: data.partyShopName } : {}),
+      ...(data.srName !== undefined ? { srName: data.srName } : {}),
+    };
+
     if (editingCustomer) {
       const updatedCust: Customer = {
         ...editingCustomer,
+        ...extraMeta,
         name: data.name.trim(),
         phone: rawPhone,
         address: data.address.trim(),
@@ -876,12 +909,13 @@ export const App: React.FC = () => {
       };
       setCustomers((prev) => prev.map((c) => (c.id === editingCustomer.id ? updatedCust : c)));
       await saveCustomerToCloud(updatedCust);
-      showToast('কাস্টমার তথ্য ক্লাউডে আপডেট হয়েছে!');
+      showToast(`${biz.terms.customerSingular} তথ্য ক্লাউডে আপডেট হয়েছে!`);
     } else {
       const uniqueSuffix = Math.random().toString(36).substring(2, 8);
       const newId = `cust_${Date.now()}_${uniqueSuffix}`;
       const newCust: Customer = {
         id: newId,
+        ...extraMeta,
         name: data.name.trim(),
         phone: rawPhone,
         address: data.address.trim(),
@@ -902,7 +936,7 @@ export const App: React.FC = () => {
           customerId: newId,
           type: 'sale',
           amount: data.openingBalance,
-          description: 'পূর্বের বাকি (প্রারম্ভিক জের)',
+          description: biz.features.isNgoSomity ? 'পূর্বের ঋণ জের (প্রারম্ভিক)' : 'পূর্বের বাকি (প্রারম্ভিক জের)',
           date: getTodayDateString(),
           time: getCurrentTimeString(),
           balanceAfter: data.openingBalance,
@@ -915,7 +949,7 @@ export const App: React.FC = () => {
         await saveTransactionToCloud(openingTx);
       }
 
-      showToast('নতুন কাস্টমার ক্লাউডে সফলভাবে যুক্ত হয়েছে!');
+      showToast(`নতুন ${biz.terms.customerSingular} ক্লাউডে সফলভাবে যুক্ত হয়েছে!`);
     }
 
     setIsCustomerModalOpen(false);
@@ -924,9 +958,10 @@ export const App: React.FC = () => {
 
   const triggerDeleteCustomerConfirm = () => {
     if (!activeCustomerId || !activeCustomer) return;
+    const biz = getBusinessProfile(store.businessType);
     setConfirmConfig({
       isOpen: true,
-      title: 'কাস্টমার মুছে ফেলার নিশ্চিতকরণ',
+      title: `${biz.terms.customerSingular} মুছে ফেলার নিশ্চিতকরণ`,
       message: `আপনি কি নিশ্চিত "${activeCustomer.name}" এবং তার সমস্ত লেনদেনের হিসাব মুছে ফেলতে চান?`,
       confirmText: 'হ্যাঁ, মুছে ফেলুন',
       type: 'danger',
@@ -941,7 +976,7 @@ export const App: React.FC = () => {
         setActiveCustomerId(null);
         setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
         await deleteCustomerFromCloud(targetId);
-        showToast('কাস্টমার ক্লাউড থেকে মুছে ফেলা হয়েছে!');
+        showToast(`${biz.terms.customerSingular} ক্লাউড থেকে মুছে ফেলা হয়েছে!`);
       },
     });
   };
@@ -953,11 +988,15 @@ export const App: React.FC = () => {
     date: string;
     paymentMethod?: PaymentMethod;
     items?: InvoiceItem[];
+    savingsAmount?: number;
+    installmentNo?: number;
   }) => {
     if (!activeCustomerId || !activeCustomer) return;
 
     const currentBal = Number(activeCustomer.balance || 0);
     const newBal = txType === 'sale' ? currentBal + data.amount : currentBal - data.amount;
+    const addedSavings = txType === 'payment' ? Math.max(0, Number(data.savingsAmount || 0)) : 0;
+    const newSavingsBal = Number(activeCustomer.savingsBalance || 0) + addedSavings;
 
     const newTx: Transaction = {
       id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -970,12 +1009,15 @@ export const App: React.FC = () => {
       balanceAfter: newBal,
       paymentMethod: data.paymentMethod || 'cash',
       items: data.items,
+      ...(addedSavings > 0 ? { savingsAmount: addedSavings } : {}),
+      ...(data.installmentNo ? { installmentNo: data.installmentNo } : {}),
       createdAt: Date.now(),
     };
 
     const updatedCustomer: Customer = {
       ...activeCustomer,
       balance: newBal,
+      ...(addedSavings > 0 ? { savingsBalance: newSavingsBal } : {}),
       updatedAt: Date.now(),
     };
 
@@ -995,21 +1037,21 @@ export const App: React.FC = () => {
     if (store.enableSoundEffects !== false) {
       if (txType === 'payment') {
         playPaymentChime();
-        if (newBal <= 0) {
+        if (newBal <= 0 && data.amount > 0) {
           triggerConfettiCelebration();
           setCelebrationData({
             isOpen: true,
             type: 'due_clear',
             title: 'বকেয়া সম্পূর্ণ পরিশোধ হয়েছে! 🎉',
-            amount: data.amount,
-            subtitle: `${activeCustomer.name}-এর সমস্ত বকেয়া বাকি পরিশোধ সম্পন্ন হয়েছে`,
+            amount: data.amount + addedSavings,
+            subtitle: `${activeCustomer.name}-এর সমস্ত বকেয়া পরিশোধ সম্পন্ন হয়েছে`,
           });
         } else {
           setCelebrationData({
             isOpen: true,
             type: 'payment',
             title: 'টাকা জমা সফল হয়েছে! ৳',
-            amount: data.amount,
+            amount: data.amount + addedSavings,
             subtitle: `${activeCustomer.name}-এর ব্যালেন্স হালনাগাদ করা হয়েছে`,
           });
         }
@@ -1018,9 +1060,9 @@ export const App: React.FC = () => {
         setCelebrationData({
           isOpen: true,
           type: 'sale',
-          title: 'বাকি বিক্রি সম্পন্ন হয়েছে!',
+          title: 'হিসাব যোগ সম্পন্ন হয়েছে!',
           amount: data.amount,
-          subtitle: `${activeCustomer.name}-এর খাতায় বাকি যোগ করা হয়েছে`,
+          subtitle: `${activeCustomer.name}-এর খাতায় হিসাব যোগ করা হয়েছে`,
         });
       }
     }
@@ -1033,8 +1075,76 @@ export const App: React.FC = () => {
 
     showToast(
       txType === 'sale'
-        ? '৳ বাকি হিসাব ক্লাউডে যোগ হয়েছে!'
-        : '৳ টাকা জমা ক্লাউডে সংরক্ষিত হয়েছে!'
+        ? '৳ হিসাব ক্লাউডে যোগ হয়েছে!'
+        : '৳ জমা ক্লাউডে সংরক্ষিত হয়েছে!'
+    );
+  };
+
+  // Dedicated NGO / Somity Workspace Transaction Handler
+  const handleSomityTransaction = async (params: {
+    customerId: string;
+    type: 'sale' | 'payment';
+    amount: number;
+    description: string;
+    paymentMethod?: PaymentMethod;
+    savingsAmount?: number;
+    installmentNo?: number;
+  }) => {
+    const member = customers.find((c) => c.id === params.customerId);
+    if (!member) return;
+
+    const currentBal = Number(member.balance || 0);
+    const newBal = params.type === 'sale' ? currentBal + params.amount : currentBal - params.amount;
+    const addedSavings = params.type === 'payment' ? Math.max(0, Number(params.savingsAmount || 0)) : 0;
+    const newSavings = Number(member.savingsBalance || 0) + addedSavings;
+    const now = Date.now();
+
+    const newTx: Transaction = {
+      id: `tx_${now}_${Math.random().toString(36).substring(2, 7)}`,
+      customerId: member.id,
+      type: params.type,
+      amount: params.amount,
+      description: params.description,
+      date: getTodayDateString(),
+      time: getCurrentTimeString(),
+      balanceAfter: newBal,
+      paymentMethod: params.paymentMethod || 'cash',
+      receiptNo: `SM-${now.toString().slice(-6)}`,
+      ...(addedSavings > 0 ? { savingsAmount: addedSavings } : {}),
+      ...(params.installmentNo ? { installmentNo: params.installmentNo } : {}),
+      createdAt: now,
+    };
+
+    const updatedMember: Customer = {
+      ...member,
+      balance: newBal,
+      ...(addedSavings > 0 ? { savingsBalance: newSavings } : {}),
+      updatedAt: now,
+    };
+
+    setCustomers((prev) => prev.map((c) => (c.id === member.id ? updatedMember : c)));
+    setTransactions((prev) => ({
+      ...prev,
+      [member.id]: [newTx, ...(prev[member.id] || [])],
+    }));
+
+    if (store.enableSoundEffects !== false) {
+      if (params.type === 'payment') {
+        playPaymentChime();
+      } else {
+        playSaleTone();
+      }
+    }
+
+    await Promise.all([
+      saveTransactionToCloud(newTx),
+      saveCustomerToCloud(updatedMember),
+    ]);
+
+    showToast(
+      params.type === 'payment'
+        ? `✅ ${member.name}-এর কিস্তি ও সঞ্চয় জমা সম্পন্ন হয়েছে!`
+        : `✅ ${member.name}-এর নামে নতুন ঋণ বিতরণ যুক্ত হয়েছে!`
     );
   };
 
@@ -1060,10 +1170,13 @@ export const App: React.FC = () => {
             : -Number(targetTx.amount);
 
         const newBal = Number(targetCustomer.balance || 0) - oldDueEffect;
+        const oldSavings = Number(targetTx.savingsAmount || 0);
+        const newSavings = Math.max(0, Number(targetCustomer.savingsBalance || 0) - oldSavings);
 
         const updatedCustomer: Customer = {
           ...targetCustomer,
           balance: newBal,
+          ...(oldSavings > 0 ? { savingsBalance: newSavings } : {}),
           updatedAt: Date.now(),
         };
 
@@ -1403,8 +1516,15 @@ export const App: React.FC = () => {
   const handleSaveStore = async (updatedStore: StoreProfile) => {
     setStore(updatedStore);
     saveStoreProfile(updatedStore);
+    const u = getStoredUser();
+    if (u) {
+      setStoredUser({
+        ...u,
+        businessType: normalizeBusinessCategory(updatedStore.businessType),
+      });
+    }
     await saveStoreProfileToCloud(updatedStore);
-    showToast('দোকানের সেটিংস ক্লাউডে সংরক্ষিত হয়েছে!');
+    showToast('প্রতিষ্ঠানের সেটিংস ক্লাউডে সংরক্ষিত হয়েছে!');
   };
 
   // Unauthenticated TWING Hisabi Merchant: Show TWING Hisabi AuthScreen
@@ -1522,6 +1642,7 @@ export const App: React.FC = () => {
                   <CustomerDetail
                     customer={activeCustomer}
                     transactions={activeTxList}
+                    store={store}
                     onBack={() => setActiveCustomerId(null)}
                     onOpenTransaction={(type) => {
                       setTxType(type);
@@ -1549,7 +1670,7 @@ export const App: React.FC = () => {
                         phone: c.phone,
                         customerName: c.name,
                         dueAmount: Number(c.balance || 0),
-                        message: `শ্রদ্ধেয় ${c.name}, ${store.name}-এ আপনার বর্তমান বকেয়া বাকির পরিমাণ ৳${c.balance || 0} টাকা। দ্রুত পরিশোধ করার বিনীত অনুরোধ রইল। ধন্যবাদ!`,
+                        message: `শ্রদ্ধেয় ${c.name}, ${store.name}-এ আপনার বর্তমান বকেয়ার পরিমাণ ৳${c.balance || 0} টাকা। দ্রুত পরিশোধ করার বিনীত অনুরোধ রইল। ধন্যবাদ!`,
                       })
                     }
                     onOpenQrCode={(c) => handleOpenCustomerQr(c)}
@@ -1606,6 +1727,7 @@ export const App: React.FC = () => {
                       {activeTab === 'customers' && (
                         <CustomerList
                           customers={customers}
+                          store={store}
                           searchQuery={searchQuery}
                           onSearchChange={setSearchQuery}
                           filter={filter}
@@ -1628,79 +1750,103 @@ export const App: React.FC = () => {
                         />
                       )}
 
-                      {activeTab === 'pos' && (
-                        <PosSalesView
-                          customers={customers}
-                          products={products}
-                          store={store}
-                          scannedProductToAdd={scannedProductForPos}
-                          onClearScannedProduct={() => setScannedProductForPos(null)}
-                          onCompleteSale={handleCompletePosSale}
-                          onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
-                          onOpenScanner={() => handleOpenScanner('pos')}
-                          onOpenPaymentQr={(amt) => handleOpenPaymentQr(amt)}
-                          onOpenSms={(phone, msg, name) =>
-                            handleOpenSms({ phone, message: msg, customerName: name })
-                          }
-                          onOpenInvoiceModal={(data) => {
-                            const finalCustomerBal =
-                              data.customerBalanceAfter !== undefined
-                                ? data.customerBalanceAfter
-                                : (data.prevBalance || 0) + data.dueAmount;
+                      {(activeTab === 'pos' || activeTab === 'inventory') &&
+                        getBusinessProfile(store.businessType).features.isNgoSomity && (
+                          <SomityWorkspaceView
+                            mode={activeTab === 'pos' ? 'collect' : 'passbook'}
+                            store={store}
+                            customers={customers}
+                            transactions={transactions}
+                            onSomityTransaction={handleSomityTransaction}
+                            onSelectCustomer={(id) => setActiveCustomerId(id)}
+                            onAddCustomer={() => {
+                              setEditingCustomer(null);
+                              setIsCustomerModalOpen(true);
+                            }}
+                            onOpenTagada={(c) => {
+                              setTagadaCustomer(c);
+                              setIsTagadaModalOpen(true);
+                            }}
+                            onShowToast={showToast}
+                            onBackToDashboard={() => setActiveTab('dashboard')}
+                          />
+                        )}
 
-                            setInvoiceTx({
-                              id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-                              customerId: data.customerId || 'pos_instant',
-                              type: 'sale',
-                              amount: data.netAmount,
-                              description: 'পিওএস বিক্রয়',
-                              subtotal: data.totalAmount,
-                              discount: data.discount,
-                              netAmount: data.netAmount,
-                              paidAmount: data.paidAmount,
-                              dueAmount: data.dueAmount,
-                              prevBalance: data.prevBalance || 0,
-                              date: data.date,
-                              time: data.time,
-                              balanceAfter: finalCustomerBal,
-                              createdAt: Date.now(),
-                              items: data.items,
-                              receiptNo: data.receiptNo,
-                              paymentMethod: data.paymentMethod,
-                            });
-                            setInvoiceCustomer({
-                              id: data.customerId || 'pos_instant',
-                              name: data.customerName,
-                              phone: data.customerPhone,
-                              address: data.customerAddress,
-                              balance: finalCustomerBal,
-                              category: 'retail',
-                              createdAt: Date.now(),
-                              updatedAt: Date.now(),
-                            });
-                            setIsInvoiceModalOpen(true);
-                          }}
-                          onShowToast={showToast}
-                        />
-                      )}
+                      {activeTab === 'pos' &&
+                        !getBusinessProfile(store.businessType).features.isNgoSomity && (
+                          <PosSalesView
+                            customers={customers}
+                            products={products}
+                            store={store}
+                            scannedProductToAdd={scannedProductForPos}
+                            onClearScannedProduct={() => setScannedProductForPos(null)}
+                            onCompleteSale={handleCompletePosSale}
+                            onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                            onOpenScanner={() => handleOpenScanner('pos')}
+                            onOpenPaymentQr={(amt) => handleOpenPaymentQr(amt)}
+                            onOpenSms={(phone, msg, name) =>
+                              handleOpenSms({ phone, message: msg, customerName: name })
+                            }
+                            onOpenInvoiceModal={(data) => {
+                              const finalCustomerBal =
+                                data.customerBalanceAfter !== undefined
+                                  ? data.customerBalanceAfter
+                                  : (data.prevBalance || 0) + data.dueAmount;
 
-                      {activeTab === 'inventory' && (
-                        <InventoryView
-                          products={products}
-                          store={store}
-                          onAddProduct={handleAddProduct}
-                          onUpdateProduct={handleUpdateProduct}
-                          onDeleteProduct={handleDeleteProduct}
-                          initialSku={initialSkuForInventory}
-                          highlightedProductId={highlightedProductId}
-                          onClearInitialSku={() => setInitialSkuForInventory(null)}
-                          onClearHighlightedProduct={() => setHighlightedProductId(null)}
-                          onOpenScanner={() => handleOpenScanner('inventory')}
-                          onOpenQrGenerator={() => setIsQrModalOpen(true)}
-                          onOpenProductQr={(p) => handleOpenProductQr(p)}
-                          onShowToast={showToast}
-                        />
-                      )}
+                              setInvoiceTx({
+                                id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                                customerId: data.customerId || 'pos_instant',
+                                type: 'sale',
+                                amount: data.netAmount,
+                                description: 'পিওএস বিক্রয়',
+                                subtotal: data.totalAmount,
+                                discount: data.discount,
+                                netAmount: data.netAmount,
+                                paidAmount: data.paidAmount,
+                                dueAmount: data.dueAmount,
+                                prevBalance: data.prevBalance || 0,
+                                date: data.date,
+                                time: data.time,
+                                balanceAfter: finalCustomerBal,
+                                createdAt: Date.now(),
+                                items: data.items,
+                                receiptNo: data.receiptNo,
+                                paymentMethod: data.paymentMethod,
+                              });
+                              setInvoiceCustomer({
+                                id: data.customerId || 'pos_instant',
+                                name: data.customerName,
+                                phone: data.customerPhone,
+                                address: data.customerAddress,
+                                balance: finalCustomerBal,
+                                category: 'retail',
+                                createdAt: Date.now(),
+                                updatedAt: Date.now(),
+                              });
+                              setIsInvoiceModalOpen(true);
+                            }}
+                            onShowToast={showToast}
+                          />
+                        )}
+
+                      {activeTab === 'inventory' &&
+                        !getBusinessProfile(store.businessType).features.isNgoSomity && (
+                          <InventoryView
+                            products={products}
+                            store={store}
+                            onAddProduct={handleAddProduct}
+                            onUpdateProduct={handleUpdateProduct}
+                            onDeleteProduct={handleDeleteProduct}
+                            initialSku={initialSkuForInventory}
+                            highlightedProductId={highlightedProductId}
+                            onClearInitialSku={() => setInitialSkuForInventory(null)}
+                            onClearHighlightedProduct={() => setHighlightedProductId(null)}
+                            onOpenScanner={() => handleOpenScanner('inventory')}
+                            onOpenQrGenerator={() => setIsQrModalOpen(true)}
+                            onOpenProductQr={(p) => handleOpenProductQr(p)}
+                            onShowToast={showToast}
+                          />
+                        )}
                     </motion.div>
                   </AnimatePresence>
                 </main>
@@ -1709,6 +1855,7 @@ export const App: React.FC = () => {
               {/* Bottom Navigation Bar */}
               <BottomNav
                 activeTab={activeTab}
+                businessType={store.businessType}
                 onTabChange={(tab) => {
                   setActiveCustomerId(null);
                   if (tab === 'dashboard') {
@@ -1740,7 +1887,11 @@ export const App: React.FC = () => {
                   }
                 }}
                 customerDueCount={customers.filter((c) => Number(c.balance || 0) > 0).length}
-                lowStockCount={products.filter((p) => Number(p.stock || 0) <= Number(p.minStock || 5)).length}
+                lowStockCount={
+                  getBusinessProfile(store.businessType).features.isNgoSomity
+                    ? 0
+                    : products.filter((p) => Number(p.stock || 0) <= Number(p.minStockAlert || 10)).length
+                }
                 unreadSupportCount={unreadSupportRepliesCount}
                 onOpenSupport={() => setIsSupportModalOpen(true)}
               />
@@ -1750,6 +1901,7 @@ export const App: React.FC = () => {
       {/* Customer Add/Edit Modal */}
       <CustomerModal
         isOpen={isCustomerModalOpen}
+        store={store}
         editCustomer={editingCustomer}
         existingCustomers={customers}
         onClose={() => {
@@ -1764,6 +1916,7 @@ export const App: React.FC = () => {
         isOpen={isTxModalOpen}
         type={txType}
         customer={activeCustomer}
+        store={store}
         onClose={() => setIsTxModalOpen(false)}
         onSave={handleSaveTransaction}
       />

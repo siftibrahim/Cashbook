@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Customer, CustomerCategory } from '../types';
+import { Customer, CustomerCategory, StoreProfile } from '../types';
+import { getBusinessProfile } from '../utils/businessProfile';
 import { UserPlus, UserCheck, X, Phone, AlertCircle, CheckCircle2, Tag, ShieldAlert } from 'lucide-react';
 
 interface CustomerModalProps {
   isOpen: boolean;
+  store?: StoreProfile;
   onClose: () => void;
   onSave: (data: {
     name: string;
@@ -13,6 +15,12 @@ interface CustomerModalProps {
     category?: CustomerCategory;
     creditLimit?: number;
     notes?: string;
+    memberNo?: string;
+    installmentFrequency?: 'daily' | 'weekly' | 'monthly';
+    installmentAmount?: number;
+    savingsBalance?: number;
+    partyShopName?: string;
+    srName?: string;
   }) => void;
   editCustomer: Customer | null;
   existingCustomers: Customer[];
@@ -38,19 +46,30 @@ export const normalizePhoneNumber = (phoneStr: string): string => {
 
 export const CustomerModal: React.FC<CustomerModalProps> = ({
   isOpen,
+  store,
   onClose,
   onSave,
   editCustomer: initialEditCustomer,
   existingCustomers,
 }) => {
+  const biz = getBusinessProfile(store?.businessType);
   const [currentEditCustomer, setCurrentEditCustomer] = useState<Customer | null>(initialEditCustomer);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [category, setCategory] = useState<CustomerCategory>('regular');
-  const [creditLimit, setCreditLimit] = useState('10000');
+  const [creditLimit, setCreditLimit] = useState(String(biz.terms.defaultCreditLimit || 10000));
   const [notes, setNotes] = useState('');
+  // NGO/Somity fields
+  const [memberNo, setMemberNo] = useState('');
+  const [installmentFrequency, setInstallmentFrequency] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
+  const [installmentAmount, setInstallmentAmount] = useState('');
+  const [savingsBalance, setSavingsBalance] = useState('0');
+  // Dealer fields
+  const [partyShopName, setPartyShopName] = useState('');
+  const [srName, setSrName] = useState('');
+
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [duplicateCustomer, setDuplicateCustomer] = useState<Customer | null>(null);
 
@@ -59,32 +78,45 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   }, [initialEditCustomer, isOpen]);
 
   useEffect(() => {
+    const defaultLimitStr = String(biz.terms.defaultCreditLimit || 10000);
     if (currentEditCustomer) {
       setName(currentEditCustomer.name || '');
       setPhone(currentEditCustomer.phone || '');
       setAddress(currentEditCustomer.address || '');
       setCategory(currentEditCustomer.category || 'regular');
-      setCreditLimit(currentEditCustomer.creditLimit?.toString() || '10000');
+      setCreditLimit(currentEditCustomer.creditLimit?.toString() || defaultLimitStr);
       setNotes(currentEditCustomer.notes || '');
       setOpeningBalance('0');
+      setMemberNo(currentEditCustomer.memberNo || '');
+      setInstallmentFrequency(currentEditCustomer.installmentFrequency || 'weekly');
+      setInstallmentAmount(currentEditCustomer.installmentAmount ? String(currentEditCustomer.installmentAmount) : '');
+      setSavingsBalance(currentEditCustomer.savingsBalance !== undefined ? String(currentEditCustomer.savingsBalance) : '0');
+      setPartyShopName(currentEditCustomer.partyShopName || '');
+      setSrName(currentEditCustomer.srName || '');
     } else {
       setName('');
       setPhone('');
       setAddress('');
       setCategory('regular');
-      setCreditLimit('10000');
+      setCreditLimit(defaultLimitStr);
       setNotes('');
       setOpeningBalance('0');
+      setMemberNo('');
+      setInstallmentFrequency('weekly');
+      setInstallmentAmount('');
+      setSavingsBalance('0');
+      setPartyShopName('');
+      setSrName('');
     }
     setPhoneError(null);
     setDuplicateCustomer(null);
-  }, [currentEditCustomer, isOpen]);
+  }, [currentEditCustomer, isOpen, biz.terms.defaultCreditLimit]);
 
   // Real-time 11-digit & duplicate validation
   useEffect(() => {
     const rawPhone = phone.trim();
     if (!rawPhone) {
-      setPhoneError('কাস্টমারের ১১ ডিজিটের মোবাইল নম্বর প্রদান বাধ্যতামূলক');
+      setPhoneError(`${biz.terms.customerSingular}-এর ১১ ডিজিটের মোবাইল নম্বর প্রদান বাধ্যতামূলক`);
       setDuplicateCustomer(null);
       return;
     }
@@ -100,7 +132,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
 
     if (dup) {
       setDuplicateCustomer(dup);
-      setPhoneError(`❌ এই ১১ ডিজিটের মোবাইল নম্বরটি (${dup.name}) কাস্টমারের জন্য ব্যবহৃত হয়েছে। একটি মোবাইল নম্বর দিয়ে কেবল ১ জন কাস্টমার অ্যাড করা যাবে।`);
+      setPhoneError(`❌ এই ১১ ডিজিটের মোবাইল নম্বরটি (${dup.name}) এর জন্য ইতিমধ্যে ব্যবহৃত হয়েছে।`);
     } else {
       setDuplicateCustomer(null);
       if (normPhone.length !== 11 || !normPhone.startsWith('01')) {
@@ -109,7 +141,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
         setPhoneError(null);
       }
     }
-  }, [phone, existingCustomers, currentEditCustomer]);
+  }, [phone, existingCustomers, currentEditCustomer, biz.terms.customerSingular]);
 
   if (!isOpen) return null;
 
@@ -128,8 +160,22 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       address: address.trim(),
       openingBalance: parseFloat(openingBalance) || 0,
       category,
-      creditLimit: parseFloat(creditLimit) || 10000,
+      creditLimit: parseFloat(creditLimit) || biz.terms.defaultCreditLimit || 10000,
       notes: notes.trim(),
+      ...(biz.features.isNgoSomity
+        ? {
+            memberNo: memberNo.trim(),
+            installmentFrequency,
+            installmentAmount: parseFloat(installmentAmount) || 0,
+            savingsBalance: parseFloat(savingsBalance) || 0,
+          }
+        : {}),
+      ...(biz.features.isDealer
+        ? {
+            partyShopName: partyShopName.trim(),
+            srName: srName.trim(),
+          }
+        : {}),
     });
   };
 
@@ -155,10 +201,12 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-800">
-                {currentEditCustomer ? 'কাস্টমার তথ্য সংশোধন' : 'নতুন কাস্টমার যোগ করুন'}
+                {currentEditCustomer
+                  ? `${biz.terms.customerSingular} তথ্য সংশোধন`
+                  : `নতুন ${biz.terms.customerSingular} যোগ করুন`}
               </h3>
               <p className="text-[11px] text-slate-500 font-medium">
-                ১১ ডিজিট মোবাইল নম্বর যাচাইকৃত খাতা এন্ট্রি
+                ১১ ডিজিট মোবাইল নম্বর যাচাইকৃত ({biz.shortBadgeBn})
               </p>
             </div>
           </div>
@@ -174,7 +222,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4 pb-36 sm:pb-2 flex-1">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              কাস্টমারের নাম <span className="text-red-500">*</span>
+              {biz.terms.customerSingular}-এর নাম <span className="text-red-500">*</span>
             </label>
             <input
               type="text"
@@ -287,10 +335,95 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
             />
           </div>
 
+          {biz.features.isNgoSomity && (
+            <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-3">
+              <p className="text-xs font-extrabold text-indigo-900">সমিতি / এনজিও সদস্য তথ্য</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">সদস্য নং / বই নং</label>
+                  <input
+                    type="text"
+                    value={memberNo}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setMemberNo(e.target.value)}
+                    placeholder="যেমন: ১০১"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">কিস্তির ধরন</label>
+                  <select
+                    value={installmentFrequency}
+                    onChange={(e) => setInstallmentFrequency(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  >
+                    <option value="daily">দৈনিক কিস্তি</option>
+                    <option value="weekly">সাপ্তাহিক কিস্তি</option>
+                    <option value="monthly">মাসিক কিস্তি</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">নিয়মিত কিস্তির পরিমাণ (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={installmentAmount}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setInstallmentAmount(e.target.value)}
+                    placeholder="যেমন: ৫০০"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">সঞ্চয় জের (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={savingsBalance}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setSavingsBalance(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-indigo-800 bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {biz.features.isDealer && (
+            <div className="p-3 bg-purple-50/70 rounded-xl border border-purple-200 space-y-3">
+              <p className="text-xs font-extrabold text-purple-900">ডিলার / পার্টি তথ্য</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">দোকান / প্রতিষ্ঠানের নাম</label>
+                  <input
+                    type="text"
+                    value={partyShopName}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setPartyShopName(e.target.value)}
+                    placeholder="যেমন: বিসমিল্লাহ এন্টারপ্রাইজ"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">এসআর / ডেলিভারি ম্যান</label>
+                  <input
+                    type="text"
+                    value={srName}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setSrName(e.target.value)}
+                    placeholder="যেমন: কামাল (SR)"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {!currentEditCustomer && (
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                পূর্বের বকেয়া বাকি (যদি থাকে ৳)
+                {biz.features.isNgoSomity ? 'পূর্বের ঋণ জের (যদি থাকে ৳)' : 'পূর্বের বকেয়া বাকি (যদি থাকে ৳)'}
               </label>
               <input
                 type="number"
@@ -301,20 +434,17 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                 placeholder="0"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-bold bg-white"
               />
-              <span className="text-[11px] text-slate-500 mt-1 block">
-                নতুন কাস্টমারের ক্ষেত্রে আগের কোনো বাকি থাকলে এখানে লিখুন।
-              </span>
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">কাস্টমার সম্পর্কে বিশেষ নোট (ঐচ্ছিক)</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">বিশেষ নোট (ঐচ্ছিক)</label>
             <input
               type="text"
               value={notes}
               onFocus={handleInputFocus}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="যেমন: মাসের ১০ তারিখে বেতন পেলে পরিশোধ করেন"
+              placeholder="যেমন: মাসের ১০ তারিখে পরিশোধ করবেন"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-medium bg-white"
             />
           </div>
@@ -336,7 +466,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
               }`}
             >
-              {currentEditCustomer ? 'তথ্য আপডেট করুন' : 'কাস্টমার সংরক্ষণ করুন'}
+              {currentEditCustomer ? 'তথ্য আপডেট করুন' : `${biz.terms.customerSingular} সংরক্ষণ করুন`}
             </button>
           </div>
         </form>

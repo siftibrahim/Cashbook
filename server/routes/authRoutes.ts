@@ -318,6 +318,8 @@ router.post('/register', async (req, res) => {
     const subscriptionExpiresAt = now + 36500 * 86400000;
     const initialStatus = 'active';
 
+    const resolvedBusinessType = businessType || 'grocery';
+
     await col(COLLECTIONS.USERS).doc(userId).set({
       id: userId,
       name: cleanName,
@@ -325,7 +327,7 @@ router.post('/register', async (req, res) => {
       email: cleanEmail,
       passwordHash,
       shopName: cleanShop,
-      businessType: businessType || 'জেনারেল স্টোর',
+      businessType: resolvedBusinessType,
       address: address || 'বাংলাদেশ',
       role: 'user',
       status: 'active',
@@ -350,6 +352,7 @@ router.post('/register', async (req, res) => {
         owner: cleanName,
         phone: cleanPhone,
         address: address || 'বাংলাদেশ',
+        businessType: resolvedBusinessType,
         currencySymbol: '৳',
         themeColor: 'teal',
         updatedAt: now,
@@ -393,6 +396,7 @@ router.post('/register', async (req, res) => {
         phone: cleanPhone,
         email: cleanEmail,
         shopName: cleanShop,
+        businessType: resolvedBusinessType,
         role: 'user',
         status: 'active',
         subscriptionPlan: initialPlanName,
@@ -570,6 +574,7 @@ router.post('/login', async (req, res) => {
           phone: user.phone,
           email: user.email,
           shopName: user.shopName || user.shop_name,
+          businessType: user.businessType || 'grocery',
           role: userRole,
           status: user.status,
           subscriptionPlan: syncedSub.subscriptionPlan,

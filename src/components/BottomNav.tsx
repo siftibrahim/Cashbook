@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { NavTab } from '../types';
-import { LayoutGrid, Users, ShoppingBag, Package, Wallet, Headphones } from 'lucide-react';
+import { getBusinessProfile } from '../utils/businessProfile';
+import { LayoutGrid, Users, ShoppingBag, Package, Wallet, Headphones, HandCoins, BookOpen, Receipt } from 'lucide-react';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -10,6 +11,7 @@ interface BottomNavProps {
   lowStockCount?: number;
   unreadSupportCount?: number;
   onOpenSupport?: () => void;
+  businessType?: string;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -19,6 +21,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   lowStockCount = 0,
   unreadSupportCount = 0,
   onOpenSupport,
+  businessType,
 }) => {
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
@@ -101,6 +104,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     };
   }, []);
 
+  const biz = getBusinessProfile(businessType);
+  const posIcon = biz.features.isNgoSomity
+    ? HandCoins
+    : biz.features.isDealer
+    ? Receipt
+    : ShoppingBag;
+  const invIcon = biz.features.isNgoSomity ? BookOpen : Package;
+
   const tabs = [
     {
       id: 'dashboard' as NavTab,
@@ -109,21 +120,21 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     },
     {
       id: 'customers' as NavTab,
-      label: 'কাস্টমার',
+      label: biz.terms.navCustomers,
       icon: Users,
       badge: customerDueCount > 0 ? customerDueCount : undefined,
       badgeColor: 'bg-red-600',
     },
     {
       id: 'pos' as NavTab,
-      label: 'দ্রুত বিক্রি',
-      icon: ShoppingBag,
+      label: biz.terms.navPos,
+      icon: posIcon,
       isCenter: true,
     },
     {
       id: 'inventory' as NavTab,
-      label: 'পণ্য স্টক',
-      icon: Package,
+      label: biz.terms.navInventory,
+      icon: invIcon,
       badge: lowStockCount > 0 ? lowStockCount : undefined,
       badgeColor: 'bg-amber-500',
     },

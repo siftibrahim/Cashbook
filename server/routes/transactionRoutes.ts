@@ -36,6 +36,8 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         paidAmount: row.paidAmount !== undefined && row.paidAmount !== null ? Number(row.paidAmount) : undefined,
         dueAmount: row.dueAmount !== undefined && row.dueAmount !== null ? Number(row.dueAmount) : undefined,
         prevBalance: row.prevBalance !== undefined && row.prevBalance !== null ? Number(row.prevBalance) : undefined,
+        savingsAmount: row.savingsAmount !== undefined && row.savingsAmount !== null ? Number(row.savingsAmount) : undefined,
+        installmentNo: row.installmentNo !== undefined && row.installmentNo !== null ? Number(row.installmentNo) : undefined,
         createdAt: Number(row.createdAt) || 0,
       }));
 
@@ -84,6 +86,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       paidAmount,
       dueAmount,
       prevBalance,
+      savingsAmount,
+      installmentNo,
     } = req.body;
 
     if (!customerId || !type || amount === undefined) {
@@ -94,6 +98,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const now = Date.now();
     const cleanAmount = parseFloat(amount) || 0;
     const cleanBalanceAfter = parseFloat(balanceAfter) || 0;
+    const cleanSavings = savingsAmount !== undefined && savingsAmount !== null ? Math.max(0, parseFloat(savingsAmount) || 0) : 0;
+    const cleanInstallmentNo = installmentNo !== undefined && installmentNo !== null ? Number(installmentNo) : undefined;
     const cleanDate = date || new Date().toISOString().split('T')[0];
     const cleanTime = time || new Date().toLocaleTimeString();
 
@@ -122,6 +128,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           phone: '',
           address: '',
           balance: cleanBalanceAfter,
+          ...(cleanSavings > 0 ? { savingsBalance: cleanSavings } : {}),
           category: 'regular',
           creditLimit: 10000,
           notes: '',
@@ -129,10 +136,15 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           updatedAt: now,
         });
       } else if (custSnap.data()?.userId === userId) {
-        t.update(custRef, {
+        const custUpdates: Record<string, any> = {
           balance: cleanBalanceAfter,
           updatedAt: now,
-        });
+        };
+        if (cleanSavings > 0 && !existingTxSnap.exists) {
+          const prevSavings = Number(custSnap.data()?.savingsBalance) || 0;
+          custUpdates.savingsBalance = prevSavings + cleanSavings;
+        }
+        t.update(custRef, custUpdates);
       }
 
       const createdAt = existingTxSnap.exists ? Number(existingTxSnap.data()?.createdAt || now) : now;
@@ -157,6 +169,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           paidAmount: paidAmount !== undefined && paidAmount !== null ? Number(paidAmount) : null,
           dueAmount: dueAmount !== undefined && dueAmount !== null ? Number(dueAmount) : null,
           prevBalance: prevBalance !== undefined && prevBalance !== null ? Number(prevBalance) : null,
+          savingsAmount: cleanSavings > 0 ? cleanSavings : null,
+          installmentNo: cleanInstallmentNo ?? null,
           createdAt,
         },
         { merge: true }
@@ -180,6 +194,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         paymentMethod: paymentMethod || 'cash',
         items: Array.isArray(items) ? items : [],
         receiptNo,
+        ...(cleanSavings > 0 ? { savingsAmount: cleanSavings } : {}),
+        ...(cleanInstallmentNo !== undefined ? { installmentNo: cleanInstallmentNo } : {}),
         createdAt: now,
       },
     });

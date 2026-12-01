@@ -1,0 +1,439 @@
+import { BusinessCategoryId } from '../types';
+
+export interface BusinessCategoryConfig {
+  id: BusinessCategoryId;
+  labelBn: string;
+  shortBadgeBn: string;
+  subtitleBn: string;
+  highlightsBn: string[];
+  iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck';
+  badgeClasses: string;
+  darkCardClasses: string;
+  terms: {
+    orgNameLabel: string;
+    orgNamePlaceholder: string;
+    ownerLabel: string;
+    customerSingular: string;
+    customerPlural: string;
+    addCustomerBtn: string;
+    walkInName: string;
+    dueLabel: string;
+    dueSubLabel: string;
+    collectedLabel: string;
+    totalAccountsLabel: string;
+    saleActionTitle: string;
+    saleActionSub: string;
+    paymentActionTitle: string;
+    paymentActionSub: string;
+    dueItemLabel: string;
+    paidItemLabel: string;
+    navCustomers: string;
+    navPos: string;
+    navInventory: string;
+    posHeaderTitle: string;
+    posHeaderSubtitle: string;
+    posActionBtn: string;
+    inventoryHeaderTitle: string;
+    addItemBtn: string;
+    itemLabel: string;
+    serviceDueTitle: string;
+    servicePosTitle: string;
+    serviceCustomerListTitle: string;
+    serviceStockTitle: string;
+    serviceReportTitle: string;
+    defaultCategory: string;
+    defaultUnit: string;
+    defaultUnits: string[];
+    defaultProductCategories: string[];
+    defaultCreditLimit: number;
+    sampleItemPlaceholder: string;
+    sampleTxSalePlaceholder: string;
+  };
+  features: {
+    hasExpiryAndBatch: boolean;
+    hasWarrantyAndModel: boolean;
+    isNgoSomity: boolean;
+    isDealer: boolean;
+  };
+}
+
+export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
+  {
+    id: 'grocery',
+    labelBn: 'মুদি ও সাধারণ দোকান',
+    shortBadgeBn: 'মুদি ও জেনারেল',
+    subtitleBn: 'দৈনন্দিন খুচরা বিক্রি, বাকি খাতা ও পণ্য স্টক হিসাব',
+    highlightsBn: ['বাকি খাতা ও তাগাদা', 'দ্রুত ক্যাশ মেমো (POS)', 'কেজি/লিটার/পিস স্টক'],
+    iconKey: 'store',
+    badgeClasses: 'bg-[#e6f7f0] text-[#065f46] border-[#bbf0da]',
+    darkCardClasses: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300',
+    terms: {
+      orgNameLabel: 'দোকানের নাম',
+      orgNamePlaceholder: 'যেমন: ভাই ভাই স্টোর / কামাল স্টোর',
+      ownerLabel: 'প্রোপাইটর',
+      customerSingular: 'কাস্টমার',
+      customerPlural: 'কাস্টমার',
+      addCustomerBtn: '+ নতুন কাস্টমার',
+      walkInName: 'খুচরা খরিদ্দার',
+      dueLabel: 'মোট বাকি',
+      dueSubLabel: 'বকেয়া পাওনা',
+      collectedLabel: 'মোট আদায়',
+      totalAccountsLabel: 'সর্বমোট খাতা',
+      saleActionTitle: '৳ দিলাম',
+      saleActionSub: '(বাকি বিক্রয়)',
+      paymentActionTitle: '৳ পেলাম',
+      paymentActionSub: '(টাকা জমা / আদায়)',
+      dueItemLabel: 'বাকি আছে',
+      paidItemLabel: 'পরিশোধিত',
+      navCustomers: 'কাস্টমার',
+      navPos: 'দ্রুত বিক্রি',
+      navInventory: 'পণ্য স্টক',
+      posHeaderTitle: 'বিক্রয় ও পিওএস কাউন্টার',
+      posHeaderSubtitle: 'দ্রুত ক্যাশ মেমো ও বাকি বিল তৈরি করুন',
+      posActionBtn: 'পণ্য বিক্রয়',
+      inventoryHeaderTitle: 'পণ্য তালিকা ও মজুদ',
+      addItemBtn: '+ নতুন পণ্য',
+      itemLabel: 'পণ্য',
+      serviceDueTitle: 'বাকির খাতা',
+      servicePosTitle: 'বেচা-বিক্রি',
+      serviceCustomerListTitle: 'গ্রাহক তালিকা',
+      serviceStockTitle: 'স্টকের হিসাব',
+      serviceReportTitle: 'ইনভেন্টরি রিপোর্ট',
+      defaultCategory: 'চাল ও ডাল',
+      defaultUnit: 'কেজি',
+      defaultUnits: ['কেজি', 'লিটার', 'প্যাকেট', 'টি', 'বোতল', 'বস্তা', 'ডজন'],
+      defaultProductCategories: [
+        'চাল ও ডাল',
+        'তেল ও ঘি',
+        'চিনি ও লবণ',
+        'চা ও বিস্কুট',
+        'সাবান ও প্রসাধন',
+        'পোশাক ও ফ্যাশন',
+        'কসমেটিক্স ও বিউটি',
+        'অন্যান্য',
+      ],
+      defaultCreditLimit: 10000,
+      sampleItemPlaceholder: 'যেমন: মিনিকেট চাল',
+      sampleTxSalePlaceholder: 'যেমন: সয়াবিন তেল, চিনি, মসুর ডাল',
+    },
+    features: {
+      hasExpiryAndBatch: false,
+      hasWarrantyAndModel: false,
+      isNgoSomity: false,
+      isDealer: false,
+    },
+  },
+  {
+    id: 'pharmacy',
+    labelBn: 'ফার্মেসি / ওষুধের দোকান',
+    shortBadgeBn: 'ফার্মেসি মোড',
+    subtitleBn: 'ওষুধের মেয়াদ (Expiry), ব্যাচ নং ও রোগী/ক্রেতার হিসাব',
+    highlightsBn: ['মেয়াদ উত্তীর্ণ সতর্কতা', 'ব্যাচ ও জেনেরিক নাম', 'পাতা/বক্স/বোতল বিলিং'],
+    iconKey: 'pill',
+    badgeClasses: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    darkCardClasses: 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300',
+    terms: {
+      orgNameLabel: 'ফার্মেসির নাম',
+      orgNamePlaceholder: 'যেমন: মা ফার্মেসি / শেফা মেডিকেল হল',
+      ownerLabel: 'ফার্মাসিস্ট / স্বত্বাধিকারী',
+      customerSingular: 'রোগী / ক্রেতা',
+      customerPlural: 'রোগী ও ক্রেতা',
+      addCustomerBtn: '+ নতুন ক্রেতা/রোগী',
+      walkInName: 'নগদ ক্রেতা',
+      dueLabel: 'মোট বাকি',
+      dueSubLabel: 'ওষুধের বকেয়া',
+      collectedLabel: 'মোট আদায়',
+      totalAccountsLabel: 'রোগী/ক্রেতা খাতা',
+      saleActionTitle: '৳ ওষুধ দিলাম',
+      saleActionSub: '(বাকি ওষুধ)',
+      paymentActionTitle: '৳ টাকা পেলাম',
+      paymentActionSub: '(বকেয়া জমা)',
+      dueItemLabel: 'বাকি আছে',
+      paidItemLabel: 'পরিশোধিত',
+      navCustomers: 'ক্রেতা/রোগী',
+      navPos: 'ওষুধ বিল',
+      navInventory: 'ওষুধ স্টক',
+      posHeaderTitle: 'ফার্মেসি বিলিং ও কাউন্টার',
+      posHeaderSubtitle: 'দ্রুত ওষুধের ক্যাশ মেমো ও বাকি হিসাব তৈরি করুন',
+      posActionBtn: 'ওষুধ বিক্রয়',
+      inventoryHeaderTitle: 'ওষুধের তালিকা ও মেয়াদ স্টক',
+      addItemBtn: '+ নতুন ওষুধ',
+      itemLabel: 'ওষুধ',
+      serviceDueTitle: 'রোগী বাকি খাতা',
+      servicePosTitle: 'ওষুধ বিক্রি',
+      serviceCustomerListTitle: 'ক্রেতা তালিকা',
+      serviceStockTitle: 'ওষুধ ও মেয়াদ',
+      serviceReportTitle: 'ওষুধ স্টক রিপোর্ট',
+      defaultCategory: 'ট্যাবলেট ও ক্যাপসুল',
+      defaultUnit: 'পাতা',
+      defaultUnits: ['পাতা', 'বক্স', 'পিস', 'বোতল', 'টিউব', 'ইনজেকশন', 'প্যাকেট'],
+      defaultProductCategories: [
+        'ট্যাবলেট ও ক্যাপসুল',
+        'সিরাপ ও সাসপেনশন',
+        'অ্যান্টিবায়োটিক',
+        'ইনজেকশন ও ইনহেলার',
+        'ভিটামিন ও সাপ্লিমেন্ট',
+        'সার্জিক্যাল ও ফার্স্ট এইড',
+        'শিশু ও বেবি কেয়ার',
+        'অন্যান্য ওষুধ',
+      ],
+      defaultCreditLimit: 5000,
+      sampleItemPlaceholder: 'যেমন: Napa 500mg / Seclo 20mg',
+      sampleTxSalePlaceholder: 'যেমন: নাপা এক্সটেন্ড, সেকলো, ইনহেলার',
+    },
+    features: {
+      hasExpiryAndBatch: true,
+      hasWarrantyAndModel: false,
+      isNgoSomity: false,
+      isDealer: false,
+    },
+  },
+  {
+    id: 'hardware',
+    labelBn: 'হার্ডওয়্যার ও ইলেকট্রনিক্স',
+    shortBadgeBn: 'হার্ডওয়্যার মোড',
+    subtitleBn: 'ওয়ারেন্টি, ব্র্যান্ড/মডেল ও মিস্ত্রি/কন্ট্রাক্টর বাকি খাতা',
+    highlightsBn: ['ওয়ারেন্টি ও মডেল ট্র্যাকিং', 'ফুট/গজ/বস্তা/কয়েল একক', 'প্রজেক্ট ও মিস্ত্রি বাকি'],
+    iconKey: 'wrench',
+    badgeClasses: 'bg-amber-50 text-amber-800 border-amber-200',
+    darkCardClasses: 'border-amber-400/60 bg-amber-500/15 text-amber-300',
+    terms: {
+      orgNameLabel: 'দোকান / এন্টারপ্রাইজের নাম',
+      orgNamePlaceholder: 'যেমন: বিসমিল্লাহ হার্ডওয়্যার / করিম ইলেকট্রিক',
+      ownerLabel: 'প্রোপাইটর',
+      customerSingular: 'কাস্টমার / মিস্ত্রি',
+      customerPlural: 'কাস্টমার ও মিস্ত্রি',
+      addCustomerBtn: '+ নতুন কাস্টমার',
+      walkInName: 'নগদ ক্রেতা',
+      dueLabel: 'মোট বাকি',
+      dueSubLabel: 'কাস্টমার/সাইট পাওনা',
+      collectedLabel: 'মোট আদায়',
+      totalAccountsLabel: 'কাস্টমার খাতা',
+      saleActionTitle: '৳ মাল দিলাম',
+      saleActionSub: '(বাকি চালান)',
+      paymentActionTitle: '৳ টাকা পেলাম',
+      paymentActionSub: '(বকেয়া জমা)',
+      dueItemLabel: 'বাকি আছে',
+      paidItemLabel: 'পরিশোধিত',
+      navCustomers: 'কাস্টমার',
+      navPos: 'বিল ও মেমো',
+      navInventory: 'মাল ও স্টক',
+      posHeaderTitle: 'হার্ডওয়্যার বিল ও মেমো',
+      posHeaderSubtitle: 'দ্রুত মেমো, ওয়ারেন্টি ও প্রজেক্ট বাকি হিসাব',
+      posActionBtn: 'মাল বিক্রয়',
+      inventoryHeaderTitle: 'মালামাল ও ওয়ারেন্টি স্টক',
+      addItemBtn: '+ নতুন মালামাল',
+      itemLabel: 'মালামাল',
+      serviceDueTitle: 'বাকি ও সাইট খাতা',
+      servicePosTitle: 'মেমো তৈরি',
+      serviceCustomerListTitle: 'মিস্ত্রি ও ক্রেতা',
+      serviceStockTitle: 'মালামাল স্টক',
+      serviceReportTitle: 'স্টক রিপোর্ট',
+      defaultCategory: 'ইলেকট্রিক্যাল ও তার',
+      defaultUnit: 'পিস',
+      defaultUnits: ['পিস', 'ফুট', 'গজ', 'কয়েল', 'বস্তা', 'কেজি', 'সেট', 'বক্স'],
+      defaultProductCategories: [
+        'ইলেকট্রিক্যাল ও তার',
+        'প্লাম্বিং ও পাইপ',
+        'স্যানিটারি ও বাথরুম',
+        'রঙ ও পেইন্ট',
+        'টুলস ও মেশিনারি',
+        'লোহা, রড ও সিমেন্ট',
+        'লাইট, ফ্যান ও সুইচ',
+        'অন্যান্য মালামাল',
+      ],
+      defaultCreditLimit: 25000,
+      sampleItemPlaceholder: 'যেমন: BRB কেবল ২.৫, স্টার ফ্যান',
+      sampleTxSalePlaceholder: 'যেমন: ইলেকট্রিক তার ২ কয়েল, সুইচ বোর্ড',
+    },
+    features: {
+      hasExpiryAndBatch: false,
+      hasWarrantyAndModel: true,
+      isNgoSomity: false,
+      isDealer: false,
+    },
+  },
+  {
+    id: 'ngo_somity',
+    labelBn: 'ক্ষুদ্র এনজিও ও সমিতি',
+    shortBadgeBn: 'সমিতি ও এনজিও',
+    subtitleBn: 'সদস্য তালিকা, ঋণ বিতরণ, দৈনিক/সাপ্তাহিক কিস্তি ও সঞ্চয় হিসাব',
+    highlightsBn: ['সদস্য পাসবই ও কিস্তি আদায়', 'ঋণ ও সঞ্চয় ব্যালেন্স', 'কিস্তি রিমাইন্ডার SMS'],
+    iconKey: 'landmark',
+    badgeClasses: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    darkCardClasses: 'border-indigo-400/60 bg-indigo-500/15 text-indigo-300',
+    terms: {
+      orgNameLabel: 'সমিতি / এনজিওর নাম',
+      orgNamePlaceholder: 'যেমন: আলোর দিশা ক্ষুদ্র ব্যবসায়ী সমিতি',
+      ownerLabel: 'পরিচালক / ম্যানেজার',
+      customerSingular: 'সদস্য',
+      customerPlural: 'সদস্যবৃন্দ',
+      addCustomerBtn: '+ নতুন সদস্য',
+      walkInName: 'সদস্য',
+      dueLabel: 'মোট ঋণ পাওনা',
+      dueSubLabel: 'মাঠে থাকা ঋণ',
+      collectedLabel: 'কিস্তি আদায়',
+      totalAccountsLabel: 'মোট সদস্য',
+      saleActionTitle: '৳ ঋণ দিলাম',
+      saleActionSub: '(নতুন ঋণ / বিতরণ)',
+      paymentActionTitle: '৳ কিস্তি পেলাম',
+      paymentActionSub: '(কিস্তি ও সঞ্চয় জমা)',
+      dueItemLabel: 'ঋণ চলমান',
+      paidItemLabel: 'ঋণ শোধ',
+      navCustomers: 'সদস্য',
+      navPos: 'কিস্তি আদায়',
+      navInventory: 'পাসবই খাতা',
+      posHeaderTitle: 'দ্রুত কিস্তি ও সঞ্চয় আদায়',
+      posHeaderSubtitle: 'সদস্য নির্বাচন করে তাৎক্ষণিক কিস্তি, সঞ্চয় ও রসিদ নিন',
+      posActionBtn: 'কিস্তি আদায়',
+      inventoryHeaderTitle: 'সদস্য পাসবই ও ঋণ-সঞ্চয় সারসংক্ষেপ',
+      addItemBtn: '+ নতুন সদস্য',
+      itemLabel: 'সদস্য',
+      serviceDueTitle: 'ঋণ ও সদস্য খাতা',
+      servicePosTitle: 'কিস্তি ও সঞ্চয় আদায়',
+      serviceCustomerListTitle: 'সদস্য তালিকা',
+      serviceStockTitle: 'পাসবই ও সঞ্চয়',
+      serviceReportTitle: 'কিস্তি স্টেটমেন্ট',
+      defaultCategory: 'দৈনিক কিস্তি',
+      defaultUnit: 'কিস্তি',
+      defaultUnits: ['কিস্তি', 'সঞ্চয়', 'বিস্তারিত'],
+      defaultProductCategories: ['দৈনিক কিস্তি', 'সাপ্তাহিক কিস্তি', 'মাসিক কিস্তি'],
+      defaultCreditLimit: 50000,
+      sampleItemPlaceholder: 'সদস্যের নাম',
+      sampleTxSalePlaceholder: 'যেমন: ক্ষুদ্র ব্যবসা ঋণ বিতরণ (সাপ্তাহিক কিস্তি)',
+    },
+    features: {
+      hasExpiryAndBatch: false,
+      hasWarrantyAndModel: false,
+      isNgoSomity: true,
+      isDealer: false,
+    },
+  },
+  {
+    id: 'dealer',
+    labelBn: 'ডিলার ও পাইকারি ব্যবসা',
+    shortBadgeBn: 'ডিলার / হোলসেল',
+    subtitleBn: 'রিটেইলার ও পার্টি খাতা, কার্টুন/বস্তা স্টক ও চালান মেমো',
+    highlightsBn: ['পার্টি ও রিটেইলার খাতা', 'কার্টুন/ডজন/বস্তা হিসাব', 'SR ও মার্কেট বকেয়া ট্র্যাকিং'],
+    iconKey: 'truck',
+    badgeClasses: 'bg-purple-50 text-purple-800 border-purple-200',
+    darkCardClasses: 'border-purple-400/60 bg-purple-500/15 text-purple-300',
+    terms: {
+      orgNameLabel: 'ডিলার / এজেন্সির নাম',
+      orgNamePlaceholder: 'যেমন: মেসার্স রহমান ডিস্ট্রিবিউশন',
+      ownerLabel: 'ডিলার / স্বত্বাধিকারী',
+      customerSingular: 'পার্টি / রিটেইলার',
+      customerPlural: 'পার্টি ও রিটেইলার',
+      addCustomerBtn: '+ নতুন পার্টি',
+      walkInName: 'ক্যাশ পার্টি',
+      dueLabel: 'মোট মার্কেট বাকি',
+      dueSubLabel: 'পার্টি পাওনা',
+      collectedLabel: 'পার্টি আদায়',
+      totalAccountsLabel: 'মোট পার্টি',
+      saleActionTitle: '৳ চালান দিলাম',
+      saleActionSub: '(পাইকারি বাকি)',
+      paymentActionTitle: '৳ কালেকশন পেলাম',
+      paymentActionSub: '(পার্টি জমা / চেক)',
+      dueItemLabel: 'বাকি আছে',
+      paidItemLabel: 'ক্লিয়ার পার্টি',
+      navCustomers: 'পার্টি খাতা',
+      navPos: 'চালান ও বিল',
+      navInventory: 'পাইকারি স্টক',
+      posHeaderTitle: 'ডিলার চালান ও হোলসেল বিল',
+      posHeaderSubtitle: 'রিটেইলার ও পার্টির জন্য পাইকারি চালান তৈরি করুন',
+      posActionBtn: 'চালান তৈরি',
+      inventoryHeaderTitle: 'পাইকারি গোডাউন ও পণ্য স্টক',
+      addItemBtn: '+ নতুন মাল',
+      itemLabel: 'মালামাল',
+      serviceDueTitle: 'পার্টি বাকি খাতা',
+      servicePosTitle: 'হোলসেল চালান',
+      serviceCustomerListTitle: 'পার্টি তালিকা',
+      serviceStockTitle: 'গোডাউন স্টক',
+      serviceReportTitle: 'ডিলার স্টক রিপোর্ট',
+      defaultCategory: 'হোলসেল ফুড ও বেভারেজ',
+      defaultUnit: 'কার্টুন',
+      defaultUnits: ['কার্টুন', 'বস্তা', 'ডজন', 'কেস', 'প্যাকেট', 'কেজি', 'লিটার'],
+      defaultProductCategories: [
+        'হোলসেল ফুড ও বেভারেজ',
+        'চাল, আটা ও ডাল (বস্তা)',
+        'ভোজ্যতেল ও ডালডা',
+        'টয়লেট্রিজ ও ডিটারজেন্ট',
+        'সিমেন্ট ও নির্মাণ সামগ্রী',
+        'সার ও কীটনাশক',
+        'অন্যান্য হোলসেল',
+      ],
+      defaultCreditLimit: 50000,
+      sampleItemPlaceholder: 'যেমন: সয়াবিন তেল ৫ লিটার (কার্টুন)',
+      sampleTxSalePlaceholder: 'যেমন: তেল ১০ কার্টুন, চিনি ৫ বস্তা (চালান)',
+    },
+    features: {
+      hasExpiryAndBatch: false,
+      hasWarrantyAndModel: false,
+      isNgoSomity: false,
+      isDealer: true,
+    },
+  },
+];
+
+export function normalizeBusinessCategory(raw?: string | null): BusinessCategoryId {
+  if (!raw) return 'grocery';
+  const v = String(raw).trim().toLowerCase();
+
+  if (v === 'pharmacy' || v.includes('ফার্মেসি') || v.includes('ওষুধ') || v.includes('মেডিকেল')) {
+    return 'pharmacy';
+  }
+  if (
+    v === 'hardware' ||
+    v.includes('হার্ডওয়্যার') ||
+    v.includes('হার্ডওয়্যার') ||
+    v.includes('ইলেকট্রিক') ||
+    v.includes('ইলেকট্রনিক্স') ||
+    v.includes('স্যানিটারি')
+  ) {
+    return 'hardware';
+  }
+  if (
+    v === 'ngo_somity' ||
+    v === 'ngo' ||
+    v === 'somity' ||
+    v.includes('এনজিও') ||
+    v.includes('সমিতি') ||
+    v.includes('কিস্তি') ||
+    v.includes('মাইক্রোফাইন্যান্স')
+  ) {
+    return 'ngo_somity';
+  }
+  if (
+    v === 'dealer' ||
+    v.includes('ডিলার') ||
+    v.includes('পাইকারি') ||
+    v.includes('হোলসেল') ||
+    v.includes('ডিস্ট্রিবিউশন')
+  ) {
+    return 'dealer';
+  }
+  return 'grocery';
+}
+
+export function getBusinessProfile(raw?: string | null): BusinessCategoryConfig {
+  const id = normalizeBusinessCategory(raw);
+  return BUSINESS_CATEGORIES.find((b) => b.id === id) || BUSINESS_CATEGORIES[0];
+}
+
+export function getExpiryStatus(expiryDate?: string): {
+  status: 'none' | 'expired' | 'expiring_soon' | 'ok';
+  daysLeft: number | null;
+  label: string;
+} {
+  if (!expiryDate) return { status: 'none', daysLeft: null, label: '' };
+  const target = new Date(expiryDate + 'T23:59:59');
+  if (isNaN(target.getTime())) return { status: 'none', daysLeft: null, label: '' };
+  const diffDays = Math.ceil((target.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    return { status: 'expired', daysLeft: diffDays, label: 'মেয়াদোত্তীর্ণ!' };
+  }
+  if (diffDays <= 30) {
+    return { status: 'expiring_soon', daysLeft: diffDays, label: `${diffDays} দিনে মেয়াদ শেষ` };
+  }
+  return { status: 'ok', daysLeft: diffDays, label: expiryDate };
+}

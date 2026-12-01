@@ -46,6 +46,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
 
     const userSnap = await col(COLLECTIONS.USERS).doc(userId).get();
     const userDoc = userSnap.exists ? userSnap.data() : null;
+    const resolvedBizType = profileRow?.businessType || userDoc?.businessType || 'grocery';
 
     if (!profileRow || profileRow.name === 'আমার দোকান' || profileRow.owner === 'দোকান মালিক' || profileRow.phone === '০১XXXXXXXXX') {
       if (userDoc) {
@@ -63,6 +64,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
               owner: realOwner,
               phone: realPhone,
               address: realAddress,
+              businessType: resolvedBizType,
               currencySymbol: '৳',
               themeColor: 'teal',
               updatedAt: Date.now(),
@@ -77,6 +79,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
             owner: realOwner,
             phone: realPhone,
             address: realAddress,
+            businessType: resolvedBizType,
             footerNote: profileRow?.footerNote || '',
             currencySymbol: profileRow?.currencySymbol || '৳',
             highDueLimit: Number(profileRow?.highDueLimit) || 5000,
@@ -105,6 +108,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
           owner: profileRow.owner || 'মালিক',
           phone: profileRow.phone || '০১৭০০০০০০০০',
           address: profileRow.address || '',
+          businessType: resolvedBizType,
           footerNote: profileRow.footerNote || '',
           currencySymbol: profileRow.currencySymbol || '৳',
           highDueLimit: Number(profileRow.highDueLimit) || 5000,
@@ -131,6 +135,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
         owner: userDoc?.name || req.user?.name || 'মালিক',
         phone: userDoc?.phone || req.user?.phone || '০১৭০০০০০০০০',
         address: userDoc?.address || 'বাংলাদেশ',
+        businessType: resolvedBizType,
         currencySymbol: '৳',
         themeColor: 'teal',
         subscriptionExpiresAt: subExpiresAt,
@@ -156,6 +161,7 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
       owner,
       phone,
       address,
+      businessType,
       footerNote,
       currencySymbol,
       highDueLimit,
@@ -181,6 +187,8 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
     const storeRef = col(COLLECTIONS.STORE_PROFILES).doc(userId);
     const existingSnap = await storeRef.get();
     const existingLogo = existingSnap.exists ? existingSnap.data()?.logoUrl || '' : '';
+    const existingBizType = existingSnap.exists ? existingSnap.data()?.businessType : undefined;
+    const resolvedBizType = businessType !== undefined ? businessType : existingBizType || 'grocery';
 
     await storeRef.set(
       {
@@ -190,6 +198,7 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
         owner: owner || name || 'মালিক',
         phone: phone || '',
         address: address || '',
+        businessType: resolvedBizType,
         footerNote: footerNote || '',
         currencySymbol: currencySymbol || '৳',
         highDueLimit: Number(highDueLimit) || 5000,
@@ -211,11 +220,16 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
     const userUpdates: Record<string, any> = {};
     if (name) userUpdates.shopName = name;
     if (logoUrl) userUpdates.avatarUrl = logoUrl;
+    if (businessType !== undefined) userUpdates.businessType = resolvedBizType;
     if (Object.keys(userUpdates).length > 0) {
       await col(COLLECTIONS.USERS).doc(userId).set(userUpdates, { merge: true });
     }
 
-    return res.json({ message: '✅ দোকান প্রোফাইল সফলভাবে আপডেট হয়েছে', logoUrl: logoUrl || existingLogo });
+    return res.json({
+      message: '✅ দোকান প্রোফাইল সফলভাবে আপডেট হয়েছে',
+      logoUrl: logoUrl || existingLogo,
+      businessType: resolvedBizType,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -298,6 +312,7 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
           owner: store.owner || store.name || 'মালিক',
           phone: store.phone || '০১৭০০০০০০০০',
           address: store.address || '',
+          ...(store.businessType ? { businessType: store.businessType } : {}),
           currencySymbol: store.currencySymbol || '৳',
           themeColor: store.themeColor || 'teal',
           updatedAt: now,
@@ -322,6 +337,13 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             category: c.category || 'regular',
             creditLimit: parseFloat(c.creditLimit) || 10000,
             notes: c.notes || '',
+            ...(c.memberNo !== undefined ? { memberNo: c.memberNo } : {}),
+            ...(c.installmentFrequency !== undefined ? { installmentFrequency: c.installmentFrequency } : {}),
+            ...(c.installmentAmount !== undefined ? { installmentAmount: Number(c.installmentAmount) || 0 } : {}),
+            ...(c.savingsBalance !== undefined ? { savingsBalance: Number(c.savingsBalance) || 0 } : {}),
+            ...(c.nextInstallmentDate !== undefined ? { nextInstallmentDate: c.nextInstallmentDate } : {}),
+            ...(c.partyShopName !== undefined ? { partyShopName: c.partyShopName } : {}),
+            ...(c.srName !== undefined ? { srName: c.srName } : {}),
             createdAt: c.createdAt || now,
             updatedAt: c.updatedAt || now,
           },
@@ -408,6 +430,11 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             minStockAlert: parseFloat(p.minStockAlert) || 5,
             sku: assignedSku,
             qrCode: p.qrCode || '',
+            ...(p.batchNo !== undefined ? { batchNo: p.batchNo } : {}),
+            ...(p.expiryDate !== undefined ? { expiryDate: p.expiryDate } : {}),
+            ...(p.genericName !== undefined ? { genericName: p.genericName } : {}),
+            ...(p.warrantyMonths !== undefined ? { warrantyMonths: Number(p.warrantyMonths) || 0 } : {}),
+            ...(p.brandModel !== undefined ? { brandModel: p.brandModel } : {}),
             updatedAt: p.updatedAt || now,
           },
           merge: true,

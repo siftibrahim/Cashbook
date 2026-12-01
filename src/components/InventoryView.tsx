@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Product, StoreProfile } from '../types';
 import { formatMoney } from '../utils/storage';
+import { getBusinessProfile, getExpiryStatus } from '../utils/businessProfile';
 import {
   Package,
   Search,
@@ -15,6 +16,8 @@ import {
   Barcode,
   X,
   Check,
+  CalendarClock,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface InventoryViewProps {
@@ -48,21 +51,41 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onClearInitialSku,
   onClearHighlightedProduct,
 }) => {
+  const biz = getBusinessProfile(store.businessType);
+
   const [search, setSearch] = useState('');
   const [selectedCat, setSelectedCat] = useState('all');
+  const [expiryFilterOnly, setExpiryFilterOnly] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   // Form states
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
-  const [category, setCategory] = useState('চাল ও ডাল');
-  const [unit, setUnit] = useState('কেজি');
+  const [category, setCategory] = useState(biz.terms.defaultCategory);
+  const [unit, setUnit] = useState(biz.terms.defaultUnit);
   const [buyPrice, setBuyPrice] = useState('');
   const [salePrice, setSalePrice] = useState('');
   const [stock, setStock] = useState('');
   const [minAlert, setMinAlert] = useState('10');
   const [description, setDescription] = useState('');
+  // Pharmacy-specific fields
+  const [genericName, setGenericName] = useState('');
+  const [batchNo, setBatchNo] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  // Hardware-specific fields
+  const [brandModel, setBrandModel] = useState('');
+  const [warrantyMonths, setWarrantyMonths] = useState('');
+
+  // Reset default category & unit when business mode switches while modal is closed
+  React.useEffect(() => {
+    if (!isModalOpen && !editingProduct) {
+      setCategory(biz.terms.defaultCategory);
+      setUnit(biz.terms.defaultUnit);
+      setSelectedCat('all');
+      setExpiryFilterOnly(false);
+    }
+  }, [biz.id, biz.terms.defaultCategory, biz.terms.defaultUnit, isModalOpen, editingProduct]);
 
   // React to incoming initial SKU from scanner
   React.useEffect(() => {
@@ -70,17 +93,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setEditingProduct(null);
       setName('');
       setSku(initialSku);
-      setCategory('চাল ও ডাল');
-      setUnit('কেজি');
+      setCategory(biz.terms.defaultCategory);
+      setUnit(biz.terms.defaultUnit);
       setBuyPrice('');
       setSalePrice('');
       setStock('10');
       setMinAlert('5');
       setDescription('');
+      setGenericName('');
+      setBatchNo('');
+      setExpiryDate('');
+      setBrandModel('');
+      setWarrantyMonths('');
       setIsModalOpen(true);
       if (onClearInitialSku) onClearInitialSku();
     }
-  }, [initialSku]);
+  }, [initialSku, biz.terms.defaultCategory, biz.terms.defaultUnit]);
 
   // React to highlighted product from barcode scan
   React.useEffect(() => {
@@ -97,6 +125,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         setStock(found.stock.toString());
         setMinAlert((found.minStockAlert || 10).toString());
         setDescription(found.description || '');
+        setGenericName(found.genericName || '');
+        setBatchNo(found.batchNo || '');
+        setExpiryDate(found.expiryDate || '');
+        setBrandModel(found.brandModel || '');
+        setWarrantyMonths(found.warrantyMonths !== undefined ? String(found.warrantyMonths) : '');
         setIsModalOpen(true);
       }
       if (onClearHighlightedProduct) onClearHighlightedProduct();
@@ -109,34 +142,49 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [customCategoryInput, setCustomCategoryInput] = useState('');
 
   const categories = useMemo(() => {
-    const defaultList = [
-      'চাল ও ডাল',
-      'তেল ও ঘি',
-      'চিনি ও লবণ',
-      'চা ও বিস্কুট',
-      'সাবান ও প্রসাধন',
-      'পোশাক ও ফ্যাশন',
-      'ইলেকট্রনিক্স ও গ্যাজেট',
-      'কসমেটিক্স ও বিউটি',
-      'মেডিসিন ও স্বাস্থ্য',
-      'অন্যান্য',
-    ];
+    const defaultList = biz.terms.defaultProductCategories;
     const fromProducts = products
       .map((p) => p.category?.trim())
       .filter((c): c is string => Boolean(c && !defaultList.includes(c)));
     return [...Array.from(new Set(fromProducts)), ...defaultList];
-  }, [products]);
+  }, [products, biz.terms.defaultProductCategories]);
+
+  const unitOptions = useMemo(() => {
+    const list = [...biz.terms.defaultUnits];
+    if (unit && !list.includes(unit)) {
+      list.unshift(unit);
+    }
+    return list;
+  }, [biz.terms.defaultUnits, unit]);
+
+  const expiringCount = useMemo(() => {
+    if (!biz.features.hasExpiryAndBatch) return 0;
+    return products.filter((p) => {
+      const st = getExpiryStatus(p.expiryDate);
+      return st.status === 'expired' || st.status === 'expiring_soon';
+    }).length;
+  }, [products, biz.features.hasExpiryAndBatch]);
 
   const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return products.filter((p) => {
       const matchSearch =
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        (p.sku && p.sku.toLowerCase().includes(search.toLowerCase())) ||
-        p.category.toLowerCase().includes(search.toLowerCase());
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.genericName && p.genericName.toLowerCase().includes(q)) ||
+        (p.batchNo && p.batchNo.toLowerCase().includes(q)) ||
+        (p.brandModel && p.brandModel.toLowerCase().includes(q));
       const matchCat = selectedCat === 'all' || p.category === selectedCat;
-      return matchSearch && matchCat;
+      if (!matchSearch || !matchCat) return false;
+      if (expiryFilterOnly && biz.features.hasExpiryAndBatch) {
+        const st = getExpiryStatus(p.expiryDate);
+        return st.status === 'expired' || st.status === 'expiring_soon';
+      }
+      return true;
     });
-  }, [products, search, selectedCat]);
+  }, [products, search, selectedCat, expiryFilterOnly, biz.features.hasExpiryAndBatch]);
 
   const totalStockValue = useMemo(() => {
     return products.reduce((sum, p) => sum + Number(p.salePrice || 0) * Number(p.stock || 0), 0);
@@ -150,13 +198,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setEditingProduct(null);
     setName('');
     setSku(`PRD-${Math.floor(1000 + Math.random() * 9000)}`);
-    setCategory('চাল ও ডাল');
-    setUnit('কেজি');
+    setCategory(biz.terms.defaultCategory);
+    setUnit(biz.terms.defaultUnit);
     setBuyPrice('');
     setSalePrice('');
     setStock('50');
     setMinAlert('10');
     setDescription('');
+    setGenericName('');
+    setBatchNo('');
+    setExpiryDate('');
+    setBrandModel('');
+    setWarrantyMonths('');
+    setIsCustomCategoryMode(false);
+    setCustomCategoryInput('');
     setIsModalOpen(true);
   };
 
@@ -171,13 +226,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setStock(p.stock.toString());
     setMinAlert((p.minStockAlert || 10).toString());
     setDescription(p.description || '');
+    setGenericName(p.genericName || '');
+    setBatchNo(p.batchNo || '');
+    setExpiryDate(p.expiryDate || '');
+    setBrandModel(p.brandModel || '');
+    setWarrantyMonths(p.warrantyMonths !== undefined ? String(p.warrantyMonths) : '');
+    setIsCustomCategoryMode(false);
+    setCustomCategoryInput('');
     setIsModalOpen(true);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      onShowToast('পণ্যের নাম লিখুন');
+      onShowToast(`${biz.terms.itemLabel}-এর নাম লিখুন`);
       return;
     }
     const sPrice = Number(salePrice || 0);
@@ -190,10 +252,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const finalCategory = isCustomCategoryMode && customCategoryInput.trim()
       ? customCategoryInput.trim()
       : (category || 'অন্যান্য');
+    const parsedWarranty = warrantyMonths.trim() ? Math.max(0, Number(warrantyMonths)) : undefined;
+
+    const extraFields: Partial<Product> = {
+      genericName: genericName.trim() || undefined,
+      batchNo: batchNo.trim() || undefined,
+      expiryDate: expiryDate.trim() || undefined,
+      brandModel: brandModel.trim() || undefined,
+      warrantyMonths: Number.isFinite(parsedWarranty) ? parsedWarranty : undefined,
+    };
 
     if (editingProduct) {
       onUpdateProduct({
         ...editingProduct,
+        ...extraFields,
         name: name.trim(),
         sku: assignedSku,
         category: finalCategory,
@@ -206,10 +278,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         description: description.trim(),
         updatedAt: Date.now(),
       });
-      onShowToast(`'${name}' পণ্য আপডেট করা হয়েছে`);
+      onShowToast(`'${name}' ${biz.terms.itemLabel} আপডেট করা হয়েছে`);
     } else {
       const newProd: Product = {
         id: `prod_${Date.now()}`,
+        ...extraFields,
         name: name.trim(),
         sku: assignedSku,
         category: finalCategory,
@@ -223,7 +296,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         updatedAt: Date.now(),
       };
       onAddProduct(newProd);
-      onShowToast(`নতুন পণ্য '${name}' যুক্ত হয়েছে`);
+      onShowToast(`নতুন ${biz.terms.itemLabel} '${name}' যুক্ত হয়েছে`);
     }
     setIsModalOpen(false);
   };
@@ -236,10 +309,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   return (
     <div className="flex-1 flex flex-col gap-4 pb-8">
       {/* Top Banner & Metric cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 ${biz.features.hasExpiryAndBatch ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
         <div className="bg-[#004D40] text-white p-3.5 sm:p-4 rounded-2xl flex items-center justify-between shadow-xs">
           <div>
-            <p className="text-xs text-teal-200 font-bold">মোট পণ্যের সংখ্যা</p>
+            <p className="text-xs text-teal-200 font-bold">মোট {biz.terms.itemLabel} সংখ্যা</p>
             <h3 className="text-2xl font-black">{products.length} টি</h3>
           </div>
           <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
@@ -249,7 +322,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
         <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between">
           <div>
-            <p className="text-xs text-slate-500 font-bold">মোট স্টক মূল্য (বিক্রয় মূল্য)</p>
+            <p className="text-xs text-slate-500 font-bold">মোট স্টক মূল্য (বিক্রয়)</p>
             <h3 className="text-2xl font-black text-slate-900">
               {currency} {formatMoney(totalStockValue)}
             </h3>
@@ -267,13 +340,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 lowStockCount > 0 ? 'text-amber-600' : 'text-emerald-600'
               }`}
             >
-              {lowStockCount} টি পণ্য
+              {lowStockCount} টি {biz.terms.itemLabel}
             </h3>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
             <AlertTriangle className="w-5 h-5" />
           </div>
         </div>
+
+        {biz.features.hasExpiryAndBatch && (
+          <button
+            type="button"
+            onClick={() => setExpiryFilterOnly(!expiryFilterOnly)}
+            className={`text-left p-3.5 sm:p-4 rounded-2xl border shadow-xs flex items-center justify-between transition cursor-pointer ${
+              expiryFilterOnly
+                ? 'bg-rose-50 border-rose-400 ring-1 ring-rose-300'
+                : 'bg-white border-slate-200/90 hover:border-rose-300'
+            }`}
+          >
+            <div>
+              <p className="text-xs text-slate-500 font-bold">মেয়াদ সতর্কতা</p>
+              <h3 className={`text-2xl font-black ${expiringCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                {expiringCount} টি ওষুধ
+              </h3>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center text-rose-600">
+              <CalendarClock className="w-5 h-5" />
+            </div>
+          </button>
+        )}
       </div>
 
       {/* Action Bar: Search, Category, and Add button */}
@@ -285,7 +380,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="পণ্য খুঁজুন (নাম বা ক্যাটাগরি)..."
+              placeholder={
+                biz.features.hasExpiryAndBatch
+                  ? 'ওষুধ, জেনেরিক নাম, ব্যাচ নং বা ক্যাটাগরি খুঁজুন...'
+                  : biz.features.hasWarrantyAndModel
+                  ? 'মালামাল, ব্র্যান্ড/মডেল বা ক্যাটাগরি খুঁজুন...'
+                  : `${biz.terms.itemLabel} খুঁজুন (নাম, কোড বা ক্যাটাগরি)...`
+              }
               className="w-full pl-9 pr-8 py-2 text-xs font-medium border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none bg-slate-50/50"
             />
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
@@ -306,11 +407,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenScanner}
-                title="ক্যামেরা দিয়ে পণ্য বারকোড বা কিউআর কোড স্ক্যান করুন"
+                title="ক্যামেরা দিয়ে বারকোড বা কিউআর কোড স্ক্যান করুন"
                 className="px-3 py-2 bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 border border-slate-200 transition active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 <Camera className="w-4 h-4 text-teal-700" />
-                <span className="hidden sm:inline">স্ক্যান পণ্য</span>
+                <span className="hidden sm:inline">স্ক্যান</span>
               </button>
             )}
 
@@ -318,7 +419,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenQrGenerator}
-                title="পণ্যের কিউআর কোড স্টিকার প্রিন্ট করুন"
+                title="কিউআর কোড স্টিকার প্রিন্ট করুন"
                 className="px-3 py-2 bg-slate-100 hover:bg-teal-50 hover:text-teal-800 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 border border-slate-200 transition active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 <QrCode className="w-4 h-4 text-teal-700" />
@@ -333,7 +434,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               className="px-3.5 py-2 bg-[#00695C] hover:bg-[#004D40] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              <span>+ নতুন পণ্য</span>
+              <span>{biz.terms.addItemBtn}</span>
             </button>
           </div>
         </div>
@@ -342,15 +443,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           <button
             type="button"
-            onClick={() => setSelectedCat('all')}
+            onClick={() => {
+              setSelectedCat('all');
+              setExpiryFilterOnly(false);
+            }}
             className={`px-3 py-1 text-xs font-bold rounded-xl transition shrink-0 cursor-pointer ${
-              selectedCat === 'all'
+              selectedCat === 'all' && !expiryFilterOnly
                 ? 'bg-[#004D40] text-white shadow-xs'
                 : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
             }`}
           >
             সব ক্যাটাগরি
           </button>
+          {biz.features.hasExpiryAndBatch && (
+            <button
+              type="button"
+              onClick={() => setExpiryFilterOnly(!expiryFilterOnly)}
+              className={`px-3 py-1 text-xs font-bold rounded-xl transition shrink-0 cursor-pointer flex items-center gap-1 ${
+                expiryFilterOnly
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+              }`}
+            >
+              <CalendarClock className="w-3 h-3" />
+              <span>মেয়াদ সতর্কতা ({expiringCount})</span>
+            </button>
+          )}
           {categories.map((c) => (
             <button
               key={c}
@@ -372,11 +490,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
         {filteredProducts.length === 0 ? (
           <div className="col-span-full bg-white p-12 rounded-2xl border border-slate-200 text-center text-slate-400 text-xs font-medium">
-            কোনো পণ্য পাওয়া যায়নি।
+            কোনো {biz.terms.itemLabel} পাওয়া যায়নি।
           </div>
         ) : (
           filteredProducts.map((p) => {
             const isLowStock = Number(p.stock || 0) <= Number(p.minStockAlert || 10);
+            const expiryInfo = biz.features.hasExpiryAndBatch ? getExpiryStatus(p.expiryDate) : null;
             return (
               <div
                 key={p.id}
@@ -389,7 +508,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex justify-between items-start">
+                      <div className="flex justify-between items-start gap-1 flex-wrap">
                         <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md">
                           {p.category}
                         </span>
@@ -402,7 +521,45 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
 
                       <h3 className="text-sm font-black text-slate-900 mt-1 truncate">{p.name}</h3>
+                      {biz.features.hasExpiryAndBatch && (p.genericName || p.batchNo) && (
+                        <p className="text-[10px] text-cyan-800 font-semibold truncate">
+                          {p.genericName ? p.genericName : ''}
+                          {p.genericName && p.batchNo ? ' • ' : ''}
+                          {p.batchNo ? `ব্যাচ: ${p.batchNo}` : ''}
+                        </p>
+                      )}
+                      {biz.features.hasWarrantyAndModel && p.brandModel && (
+                        <p className="text-[10px] text-amber-800 font-semibold truncate">
+                          মডেল: {p.brandModel}
+                        </p>
+                      )}
                       {p.sku && <p className="text-[10px] text-slate-400 font-mono">কোড: {p.sku}</p>}
+
+                      {/* Pharmacy Expiry Pill / Hardware Warranty Pill */}
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {expiryInfo && expiryInfo.status !== 'none' && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${
+                              expiryInfo.status === 'expired'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : expiryInfo.status === 'expiring_soon'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            <CalendarClock className="w-3 h-3" />
+                            <span>
+                              {expiryInfo.status === 'ok' ? `মেয়াদ: ${expiryInfo.label}` : expiryInfo.label}
+                            </span>
+                          </span>
+                        )}
+                        {biz.features.hasWarrantyAndModel && p.warrantyMonths !== undefined && p.warrantyMonths > 0 && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border bg-emerald-50 text-emerald-700 border-emerald-200 inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>ওয়ারেন্টি: {p.warrantyMonths} মাস</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -495,9 +652,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-bold text-slate-800">
-                    {editingProduct ? 'পণ্য তথ্য এডিট' : 'নতুন পণ্য যুক্ত করুন'}
+                    {editingProduct ? `${biz.terms.itemLabel} তথ্য এডিট` : `নতুন ${biz.terms.itemLabel} যুক্ত করুন`}
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-medium">ইনভেন্টরি ও পিওএস বিক্রয়ের তথ্য</p>
+                  <p className="text-[11px] text-slate-500 font-medium">{biz.shortBadgeBn} ইনভেন্টরি তথ্য</p>
                 </div>
               </div>
               <button
@@ -513,13 +670,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 smooth-scroll-container">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">পণ্যের নাম *</label>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">{biz.terms.itemLabel}-এর নাম *</label>
                   <input
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="যেমন: মিনিকেট চাল"
+                    placeholder={biz.terms.sampleItemPlaceholder}
                     className="w-full px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
                   />
                 </div>
@@ -592,26 +749,93 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     onChange={(e) => setUnit(e.target.value)}
                     className="w-full px-2.5 py-2 text-xs font-bold border border-slate-200 rounded-xl bg-slate-50"
                   >
-                    <option value="কেজি">কেজি (Kg)</option>
-                    <option value="লিটার">লিটার (Ltr)</option>
-                    <option value="প্যাকেট">প্যাকেট (Pkt)</option>
-                    <option value="টি">টি / পিস (Pcs)</option>
-                    <option value="বোতল">বোতল</option>
-                    <option value="বস্তা">বস্তা</option>
+                    {unitOptions.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
 
+              {/* Pharmacy Extra Fields */}
+              {biz.features.hasExpiryAndBatch && (
+                <div className="p-3 bg-cyan-50/70 rounded-xl border border-cyan-200 space-y-2.5">
+                  <p className="text-[11px] font-extrabold text-cyan-900">ওষুধের ব্যাচ ও মেয়াদ তথ্য</p>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">জেনেরিক নাম / কোম্পানি (ঐচ্ছিক)</label>
+                    <input
+                      type="text"
+                      value={genericName}
+                      onChange={(e) => setGenericName(e.target.value)}
+                      placeholder="যেমন: Paracetamol 500mg (Beximco)"
+                      className="w-full px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-cyan-500/40 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">ব্যাচ নম্বর</label>
+                      <input
+                        type="text"
+                        value={batchNo}
+                        onChange={(e) => setBatchNo(e.target.value)}
+                        placeholder="যেমন: B-4021"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-cyan-500/40 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">মেয়াদ শেষ তারিখ</label>
+                      <input
+                        type="date"
+                        value={expiryDate}
+                        onChange={(e) => setExpiryDate(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-cyan-500/40 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Hardware Extra Fields */}
+              {biz.features.hasWarrantyAndModel && (
+                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 space-y-2.5">
+                  <p className="text-[11px] font-extrabold text-amber-900">ব্র্যান্ড ও ওয়ারেন্টি তথ্য</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">ব্র্যান্ড / মডেল</label>
+                      <input
+                        type="text"
+                        value={brandModel}
+                        onChange={(e) => setBrandModel(e.target.value)}
+                        placeholder="যেমন: Walton / BRB 2.5"
+                        className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500/40 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 block mb-1">ওয়ারেন্টি (মাস)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={warrantyMonths}
+                        onChange={(e) => setWarrantyMonths(e.target.value)}
+                        placeholder="যেমন: ১২"
+                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500/40 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Product Short Description */}
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">
-                  পণ্যের সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)
+                  সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)
                 </label>
                 <textarea
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="যেমন: ১০০% খাঁটি মিনিকেট চাল, রান্নায় ঝরঝরে ও সুস্বাদু..."
+                  placeholder="প্রয়োজনীয় বাড়তি তথ্য লিখুন..."
                   className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
                 />
               </div>

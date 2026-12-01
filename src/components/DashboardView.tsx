@@ -18,6 +18,7 @@ import {
   ShopSettingsIcon,
 } from './ServiceIcons';
 import { AdBanner } from './ads/AdBanner';
+import { getBusinessProfile, getExpiryStatus } from '../utils/businessProfile';
 import {
   Store,
   UserPlus,
@@ -44,6 +45,9 @@ import {
   BarChart3,
   LayoutGrid,
   Plus,
+  Pill,
+  Wrench,
+  AlertTriangle,
 } from 'lucide-react';
 import { DashboardBannerSettings, DashboardBannerItem } from '../types/adminTypes';
 import { subscribeToDashboardBanners, INITIAL_DASHBOARD_BANNER_SETTINGS } from '../services/adminService';
@@ -377,6 +381,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [safeTransactions, expenses, startDate, endDate]);
 
+  const biz = useMemo(() => getBusinessProfile(store.businessType), [store.businessType]);
+
+  const pharmacyExpiryStats = useMemo(() => {
+    if (!biz.features.hasExpiryAndBatch) return { expired: 0, expiringSoon: 0 };
+    let expired = 0;
+    let expiringSoon = 0;
+    for (const p of products || []) {
+      const st = getExpiryStatus(p.expiryDate);
+      if (st.status === 'expired') expired += 1;
+      else if (st.status === 'expiring_soon') expiringSoon += 1;
+    }
+    return { expired, expiringSoon };
+  }, [biz.features.hasExpiryAndBatch, products]);
+
+  const totalSomitySavings = useMemo(() => {
+    if (!biz.features.isNgoSomity) return 0;
+    return safeCustomers.reduce((acc, c) => acc + (Number(c.savingsBalance) || 0), 0);
+  }, [biz.features.isNgoSomity, safeCustomers]);
+
   // Service Items
   const serviceItems = [
     {
@@ -387,7 +410,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     },
     {
       id: 'due_book',
-      title: 'বাকির খাতা',
+      title: biz.terms.serviceDueTitle,
       icon: DueBookIcon,
       action: () => onNavigateToTab('customers'),
     },
@@ -411,34 +434,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     },
     {
       id: 'pos_sale',
-      title: 'বেচা-বিক্রি',
+      title: biz.terms.servicePosTitle,
       icon: SaleCoinsIcon,
       action: () => onNavigateToTab('pos'),
     },
     {
       id: 'sales_book',
-      title: 'বিক্রির খাতা',
+      title: biz.features.isNgoSomity ? 'কিস্তি রসিদ খাতা' : 'বিক্রির খাতা',
       icon: SalesPrinterIcon,
       action: onOpenSalesHistory ? onOpenSalesHistory : () => onNavigateToTab('pos'),
     },
     {
       id: 'customer_list',
-      title: 'গ্রাহক তালিকা',
+      title: biz.terms.serviceCustomerListTitle,
       icon: CustomerDirectoryIcon,
       action: () => onNavigateToTab('customers'),
     },
     {
       id: 'stock_calc',
-      title: 'স্টকের হিসাব',
+      title: biz.terms.serviceStockTitle,
       icon: StockCalculationIcon,
       action: () => onNavigateToTab('inventory'),
+      badge:
+        biz.features.hasExpiryAndBatch && pharmacyExpiryStats.expired + pharmacyExpiryStats.expiringSoon > 0
+          ? `${pharmacyExpiryStats.expired + pharmacyExpiryStats.expiringSoon}`
+          : undefined,
+      badgeClass: pharmacyExpiryStats.expired > 0 ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-950',
     },
     {
       id: 'inventory_report',
-      title: 'ইনভেন্টরি রিপোর্ট',
+      title: biz.terms.serviceReportTitle,
       icon: ReportAnalyticsIcon,
       action: () => {
-        if (onOpenInventoryReport) {
+        if (biz.features.isNgoSomity) {
+          onNavigateToTab('inventory');
+        } else if (onOpenInventoryReport) {
           onOpenInventoryReport();
         } else {
           setIsInventoryReportOpen(true);
@@ -557,20 +587,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       >
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-[#e8f7f2] border border-[#d2efe6] text-[#064e3b] flex items-center justify-center shrink-0">
-            <Store className="w-4.5 h-4.5 text-[#064e3b]" />
+            {biz.iconKey === 'pill' ? (
+              <Pill className="w-4.5 h-4.5 text-cyan-700" />
+            ) : biz.iconKey === 'wrench' ? (
+              <Wrench className="w-4.5 h-4.5 text-amber-700" />
+            ) : biz.iconKey === 'landmark' ? (
+              <Landmark className="w-4.5 h-4.5 text-indigo-700" />
+            ) : biz.iconKey === 'truck' ? (
+              <Truck className="w-4.5 h-4.5 text-purple-700" />
+            ) : (
+              <Store className="w-4.5 h-4.5 text-[#064e3b]" />
+            )}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap leading-tight">
               <h3 className="text-xs sm:text-sm font-black text-slate-900 truncate">
                 {store.name || 'আমার দোকান'}
               </h3>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e6f7f0] text-[#065f46] text-[9.5px] font-bold border border-[#bbf0da] leading-none">
-                <span className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse" />
-                <span>সক্রিয় খাতা</span>
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold border leading-none ${biz.badgeClasses}`}>
+                <span>{biz.shortBadgeBn}</span>
               </span>
             </div>
             <p className="text-[10px] text-slate-500 font-medium leading-none mt-1 truncate">
-              প্রোপাইটার: <strong className="text-slate-700">{store.owner || 'দোকান মালিক'}</strong> &nbsp;|&nbsp; 📅 {formatSlashDate(today)}
+              {biz.terms.ownerLabel}: <strong className="text-slate-700">{store.owner || 'দোকান মালিক'}</strong> &nbsp;|&nbsp; 📅 {formatSlashDate(today)}
             </p>
           </div>
         </div>
@@ -586,7 +625,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#c8f0e5] hover:bg-[#b8e8db] text-[#053d33] font-black text-[10.5px] sm:text-xs flex items-center gap-1 transition cursor-pointer shadow-2xs border border-[#aee2d4]"
           >
             <UserPlus className="w-3.5 h-3.5 text-[#064e3b]" />
-            <span>+ নতুন কাস্টমার</span>
+            <span>{biz.terms.addCustomerBtn}</span>
           </motion.button>
           <motion.button
             type="button"
@@ -597,10 +636,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#c8f0e5] hover:bg-[#b8e8db] text-[#053d33] font-black text-[10.5px] sm:text-xs flex items-center gap-1 transition cursor-pointer shadow-2xs border border-[#aee2d4]"
           >
             <ShoppingCart className="w-3.5 h-3.5 text-[#064e3b]" />
-            <span>পণ্য বিক্রয়</span>
+            <span>{biz.terms.posActionBtn}</span>
           </motion.button>
         </div>
       </section>
+
+      {/* Pharmacy Expiry Alert Banner (only when pharmacy has expired or expiring soon items) */}
+      {biz.features.hasExpiryAndBatch && (pharmacyExpiryStats.expired > 0 || pharmacyExpiryStats.expiringSoon > 0) && (
+        <button
+          type="button"
+          onClick={() => onNavigateToTab('inventory')}
+          className={`w-full rounded-xl px-3 py-2 border text-left flex items-center justify-between gap-2 cursor-pointer transition ${
+            pharmacyExpiryStats.expired > 0
+              ? 'bg-red-50 border-red-200 text-red-800 hover:bg-red-100/70'
+              : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100/70'
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              ওষুধ মেয়াদ সতর্কতা: {pharmacyExpiryStats.expired > 0 ? `${pharmacyExpiryStats.expired}টি মেয়াদোত্তীর্ণ` : ''}
+              {pharmacyExpiryStats.expired > 0 && pharmacyExpiryStats.expiringSoon > 0 ? ' ও ' : ''}
+              {pharmacyExpiryStats.expiringSoon > 0 ? `${pharmacyExpiryStats.expiringSoon}টি ৩০ দিনের মধ্যে মেয়াদ শেষ হবে` : ''}
+            </span>
+          </div>
+          <span className="text-[11px] font-black underline shrink-0">দেখুন →</span>
+        </button>
+      )}
 
       {/* 3. The 4 Metric Cards Grid with Mode Toggle */}
       <section id="dashboard-metric-cards-section" className="space-y-1.5 shrink-0">
@@ -647,32 +709,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <CircleDollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">মোট বাকি</p>
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">{biz.terms.dueLabel}</p>
                   <p className="text-xs sm:text-sm md:text-base font-black text-rose-700 tracking-tight mt-0.5 leading-tight">
                     ৳ {formatMoney(totalDue)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-rose-600 font-bold leading-none mt-0.5 truncate">
-                    বকেয়া পাওনা
+                    {biz.terms.dueSubLabel}
                   </p>
                 </div>
               </div>
 
-              {/* Card 2: মোট আদায় (Total Collected) */}
+              {/* Card 2: মোট আদায় / সঞ্চয় */}
               <div
-                onClick={onOpenCashbook}
+                onClick={biz.features.isNgoSomity ? () => onNavigateToTab('inventory') : onOpenCashbook}
                 className="bg-white rounded-xl p-1.5 sm:p-2 border border-[#d2e8de] hover:border-emerald-300 shadow-xs hover:shadow-md transition flex flex-col justify-between text-center cursor-pointer group"
-                title="ক্যাশবুকে আদায়ের হিসাব দেখতে ক্লিক করুন"
+                title="বিস্তারিত দেখতে ক্লিক করুন"
               >
                 <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#004D40] text-emerald-300 group-hover:scale-105 transition flex items-center justify-center font-black mx-auto mb-1 shadow-xs">
                   <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">মোট আদায়</p>
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">
+                    {biz.features.isNgoSomity ? 'মোট সঞ্চয় জের' : biz.terms.collectedLabel}
+                  </p>
                   <p className="text-xs sm:text-sm md:text-base font-black text-emerald-700 tracking-tight mt-0.5 leading-tight">
-                    ৳ {formatMoney(totalCollected)}
+                    ৳ {formatMoney(biz.features.isNgoSomity ? totalSomitySavings : totalCollected)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-emerald-700 font-bold leading-none mt-0.5 truncate">
-                    সর্বমোট ক্যাশ ইন
+                    {biz.features.isNgoSomity ? `আদায়: ৳${formatMoney(totalCollected)}` : 'সর্বমোট ক্যাশ ইন'}
                   </p>
                 </div>
               </div>
@@ -712,7 +776,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ৳ {formatMoney(todayMetrics.expense)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-rose-700 font-bold leading-none mt-0.5 truncate">
-                    দোকান খরচ
+                    {biz.features.isNgoSomity ? 'অফিস/অন্যান্য খরচ' : 'দোকান খরচ'}
                   </p>
                 </div>
               </div>
@@ -733,22 +797,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               </div>
 
-              {/* Card 6: সর্বমোট খাতা */}
+              {/* Card 6: সর্বমোট খাতা / সদস্য */}
               <div
                 onClick={() => onNavigateToTab('customers')}
                 className="bg-white rounded-xl p-1.5 sm:p-2 border border-[#d2e8de] hover:border-teal-300 shadow-xs hover:shadow-md transition flex flex-col justify-between text-center cursor-pointer group"
-                title="কাস্টমার তালিকা দেখতে ক্লিক করুন"
+                title="তালিকা দেখতে ক্লিক করুন"
               >
                 <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#004D40] text-white group-hover:scale-105 transition flex items-center justify-center font-black mx-auto mb-1 shadow-xs">
                   <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
                 </div>
                 <div>
-                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">সর্বমোট খাতা</p>
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">{biz.terms.totalAccountsLabel}</p>
                   <p className="text-xs sm:text-sm md:text-base font-black text-slate-900 tracking-tight mt-0.5 leading-tight">
                     {todayMetrics.totalCustomers}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-emerald-700 font-bold leading-none mt-0.5 truncate">
-                    কাস্টমার সংখ্যা
+                    {biz.terms.customerSingular} সংখ্যা
                   </p>
                 </div>
               </div>

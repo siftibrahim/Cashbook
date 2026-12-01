@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { StoreProfile, Customer, Transaction, DailyExpense, PrintPaperSize, ThemeColor } from '../types';
+import { StoreProfile, Customer, Transaction, DailyExpense, PrintPaperSize, ThemeColor, BusinessCategoryId } from '../types';
 import { authApi, getStoredUser } from '../services/apiService';
+import { BUSINESS_CATEGORIES, normalizeBusinessCategory, getBusinessProfile } from '../utils/businessProfile';
 import {
   X,
   Store,
@@ -26,6 +27,10 @@ import {
   Palette,
   Headphones,
   Mail,
+  Pill,
+  Wrench,
+  Landmark,
+  Truck,
 } from 'lucide-react';
 import { playPaymentChime } from '../utils/audio';
 import { SUPPORT_CONTACT } from '../types/adminTypes';
@@ -67,6 +72,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<TabType>('store');
 
   // Form states
+  const [businessType, setBusinessType] = useState<BusinessCategoryId>(
+    normalizeBusinessCategory(store.businessType)
+  );
   const [name, setName] = useState(store.name || '');
   const [owner, setOwner] = useState(store.owner || '');
   const [phone, setPhone] = useState(store.phone || '');
@@ -105,6 +113,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setBusinessType(normalizeBusinessCategory(store.businessType));
       setName(store.name || '');
       setOwner(store.owner || '');
       setPhone(store.phone || '');
@@ -130,10 +139,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const activeBizProfile = getBusinessProfile(businessType);
+
+  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck', className = 'w-4 h-4') => {
+    switch (iconKey) {
+      case 'pill':
+        return <Pill className={className} />;
+      case 'wrench':
+        return <Wrench className={className} />;
+      case 'landmark':
+        return <Landmark className={className} />;
+      case 'truck':
+        return <Truck className={className} />;
+      case 'store':
+      default:
+        return <Store className={className} />;
+    }
+  };
+
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      onShowToast('দোকানের নাম খালি রাখা যাবে না!');
+      onShowToast('দোকান বা প্রতিষ্ঠানের নাম খালি রাখা যাবে না!');
       return;
     }
 
@@ -144,6 +171,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         owner: owner.trim(),
         phone: phone.trim(),
         address: address.trim(),
+        businessType,
         footerNote: footerNote.trim(),
         currencySymbol: currencySymbol.trim() || '৳',
         highDueLimit: Number(highDueLimit) || 5000,
@@ -459,6 +487,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         ...store,
                         name: name.trim() || store.name,
                         owner: owner.trim() || store.owner,
+                        businessType,
                         logoUrl: newUrl || undefined,
                       };
                       onSaveStore(updated);
@@ -468,16 +497,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
+              {/* Business Category / Mode Switcher */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  ব্যবসার ধরন / সফটওয়্যার মোড নির্বাচন করুন
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {BUSINESS_CATEGORIES.map((cat) => {
+                    const isSelected = businessType === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setBusinessType(cat.id)}
+                        className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                          isSelected
+                            ? 'border-[#00695C] bg-teal-50/80 ring-1 ring-[#00695C]/30 shadow-xs'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        } ${cat.id === 'dealer' ? 'sm:col-span-2' : ''}`}
+                      >
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                            isSelected ? cat.badgeClasses : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {renderCategoryIcon(cat.iconKey, 'w-4 h-4')}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold text-slate-800 truncate">{cat.labelBn}</span>
+                            {isSelected && <CheckCircle className="w-3.5 h-3.5 text-[#00695C] shrink-0" />}
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-snug mt-0.5">{cat.subtitleBn}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  দোকানের নাম <span className="text-red-500">*</span>
+                  {activeBizProfile.terms.orgNameLabel} <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="যেমন: TWING হিসাবি"
+                  placeholder={activeBizProfile.terms.orgNamePlaceholder}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-bold text-slate-800"
                 />
               </div>
@@ -485,7 +553,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    প্রোপাইটর / মালিকের নাম
+                    {activeBizProfile.terms.ownerLabel}
                   </label>
                   <input
                     type="text"

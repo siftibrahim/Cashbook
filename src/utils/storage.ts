@@ -6,6 +6,7 @@ export const DEFAULT_STORE: StoreProfile = {
   owner: 'দোকান মালিক',
   phone: '০১XXXXXXXXX',
   address: 'দোকানের ঠিকানা',
+  businessType: 'grocery',
   footerNote: 'আমাদের সাথে থাকার জন্য ধন্যবাদ! আবার আসবেন।',
   currencySymbol: '৳',
   highDueLimit: 5000,
@@ -339,6 +340,7 @@ export function loadStoreProfile(userId?: string): StoreProfile {
     let userShopName = '';
     let userName = '';
     let userPhone = '';
+    let userBusinessType = '';
     try {
       const uRaw = localStorage.getItem('twing_user_data') || localStorage.getItem('twing_auth_user');
       if (uRaw) {
@@ -347,6 +349,7 @@ export function loadStoreProfile(userId?: string): StoreProfile {
           userShopName = u.shopName || u.shop_name || '';
           userName = u.name || u.owner || '';
           userPhone = u.phone || '';
+          userBusinessType = u.businessType || '';
         }
       }
     } catch {
@@ -358,6 +361,7 @@ export function loadStoreProfile(userId?: string): StoreProfile {
       name: userShopName || DEFAULT_STORE.name,
       owner: userName || DEFAULT_STORE.owner,
       phone: userPhone || DEFAULT_STORE.phone,
+      businessType: userBusinessType || DEFAULT_STORE.businessType,
     };
 
     if (!raw) return fallbackStore;
@@ -380,6 +384,7 @@ export function loadStoreProfile(userId?: string): StoreProfile {
       name: effectiveName,
       owner: effectiveOwner,
       phone: effectivePhone,
+      businessType: parsed.businessType || userBusinessType || DEFAULT_STORE.businessType,
     };
   } catch (e) {
     console.error('Error loading store profile:', e);

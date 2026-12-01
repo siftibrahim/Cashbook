@@ -33,6 +33,13 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         category: row.category || 'regular',
         creditLimit: Number(row.creditLimit) || 10000,
         notes: row.notes || '',
+        ...(row.memberNo ? { memberNo: row.memberNo } : {}),
+        ...(row.installmentFrequency ? { installmentFrequency: row.installmentFrequency } : {}),
+        ...(row.installmentAmount !== undefined ? { installmentAmount: Number(row.installmentAmount) || 0 } : {}),
+        ...(row.savingsBalance !== undefined ? { savingsBalance: Number(row.savingsBalance) || 0 } : {}),
+        ...(row.nextInstallmentDate ? { nextInstallmentDate: row.nextInstallmentDate } : {}),
+        ...(row.partyShopName ? { partyShopName: row.partyShopName } : {}),
+        ...(row.srName ? { srName: row.srName } : {}),
         createdAt: Number(row.createdAt) || 0,
         updatedAt: Number(row.updatedAt) || 0,
       }))
@@ -53,9 +60,25 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const { id, name, phone, address, balance, category, creditLimit, notes } = req.body;
+    const {
+      id,
+      name,
+      phone,
+      address,
+      balance,
+      category,
+      creditLimit,
+      notes,
+      memberNo,
+      installmentFrequency,
+      installmentAmount,
+      savingsBalance,
+      nextInstallmentDate,
+      partyShopName,
+      srName,
+    } = req.body;
     if (!name || !String(name).trim()) {
-      return res.status(400).json({ error: 'কাস্টমারের নাম আবশ্যক' });
+      return res.status(400).json({ error: 'নাম আবশ্যক' });
     }
 
     const customerId = id || 'cust_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
@@ -77,7 +100,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const createdAt = existingSnap.exists ? Number(existingSnap.data()?.createdAt || now) : now;
-    const custData = {
+    const custData: Record<string, any> = {
       id: customerId,
       userId,
       name: String(name).trim(),
@@ -87,6 +110,13 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       category: category || 'regular',
       creditLimit: cleanCreditLimit,
       notes: notes || '',
+      ...(memberNo !== undefined ? { memberNo: String(memberNo || '').trim() } : {}),
+      ...(installmentFrequency !== undefined ? { installmentFrequency } : {}),
+      ...(installmentAmount !== undefined ? { installmentAmount: parseFloat(installmentAmount) || 0 } : {}),
+      ...(savingsBalance !== undefined ? { savingsBalance: parseFloat(savingsBalance) || 0 } : {}),
+      ...(nextInstallmentDate !== undefined ? { nextInstallmentDate: nextInstallmentDate || '' } : {}),
+      ...(partyShopName !== undefined ? { partyShopName: String(partyShopName || '').trim() } : {}),
+      ...(srName !== undefined ? { srName: String(srName || '').trim() } : {}),
       createdAt,
       updatedAt: now,
     };
@@ -96,20 +126,10 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const countSnap = await col(COLLECTIONS.CUSTOMERS).where('userId', '==', userId).get();
     await col(COLLECTIONS.USERS).doc(userId).set({ totalCustomers: countSnap.size }, { merge: true });
 
+    const { userId: _omit, ...publicCust } = custData;
     return res.json({
-      message: '✅ কাস্টমার তথ্য সংরক্ষিত হয়েছে',
-      customer: {
-        id: customerId,
-        name: custData.name,
-        phone: custData.phone,
-        address: custData.address,
-        balance: cleanBalance,
-        category: custData.category,
-        creditLimit: cleanCreditLimit,
-        notes: custData.notes,
-        createdAt,
-        updatedAt: now,
-      },
+      message: '✅ তথ্য সংরক্ষিত হয়েছে',
+      customer: publicCust,
     });
   } catch (err: any) {
     console.error('Error saving customer:', err);

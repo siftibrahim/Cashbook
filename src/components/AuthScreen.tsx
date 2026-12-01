@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { StoreProfile } from '../types';
+import { StoreProfile, BusinessCategoryId } from '../types';
 import { AdminSession } from '../types/adminTypes';
+import { BUSINESS_CATEGORIES, getBusinessProfile } from '../utils/businessProfile';
 import {
   Store,
   Lock,
@@ -23,6 +24,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Sparkles,
+  Pill,
+  Wrench,
+  Landmark,
+  Truck,
 } from 'lucide-react';
 import { ADMIN_EMAIL } from '../services/adminService';
 import { authApi } from '../services/apiService';
@@ -64,7 +69,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [twoFaSimulatedOtp, setTwoFaSimulatedOtp] = useState('');
   const [twoFaCountdown, setTwoFaCountdown] = useState(0);
 
-  // Shop registration state (11-digit Phone, PIN, Shop Name, Owner Name & SMS OTP)
+  // Shop registration state (11-digit Phone, PIN, Shop Name, Owner Name, Business Category & SMS OTP)
+  const [regBusinessType, setRegBusinessType] = useState<BusinessCategoryId>('grocery');
   const [regShopName, setRegShopName] = useState('');
   const [regOwnerName, setRegOwnerName] = useState('');
   const [regPhone, setRegPhone] = useState('');
@@ -76,6 +82,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [regSessionToken, setRegSessionToken] = useState('');
   const [regMaskedPhone, setRegMaskedPhone] = useState('');
   const [regCountdown, setRegCountdown] = useState(0);
+
+  const selectedBizProfile = getBusinessProfile(regBusinessType);
+
+  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck', className = 'w-4 h-4') => {
+    switch (iconKey) {
+      case 'pill':
+        return <Pill className={className} />;
+      case 'wrench':
+        return <Wrench className={className} />;
+      case 'landmark':
+        return <Landmark className={className} />;
+      case 'truck':
+        return <Truck className={className} />;
+      case 'store':
+      default:
+        return <Store className={className} />;
+    }
+  };
 
   // OTP Password Reset State (User & Super Admin)
   const [resetStep, setResetStep] = useState<'phone' | 'otp' | 'new_password' | 'success'>('phone');
@@ -452,6 +476,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         password: cleanPin,
         otp: cleanOtp,
         sessionToken: regSessionToken,
+        businessType: regBusinessType,
       });
 
       setSuccessMsg(res.message || '🎉 আপনার নতুন দোকান সফলভাবে খোলা হয়েছে! স্বাগতম...');
@@ -1089,18 +1114,71 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </div>
 
                   <div>
+                    <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                      ব্যবসার ধরন / ক্যাটাগরি বেছে নিন <span className="text-emerald-400">*</span>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {BUSINESS_CATEGORIES.map((cat) => {
+                        const isSelected = regBusinessType === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setRegBusinessType(cat.id)}
+                            className={`text-left p-2.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                              isSelected
+                                ? 'border-emerald-400 bg-emerald-500/15 shadow-sm ring-1 ring-emerald-400/50'
+                                : 'border-slate-700/90 bg-slate-900/70 hover:border-slate-600 hover:bg-slate-900'
+                            } ${cat.id === 'dealer' ? 'sm:col-span-2' : ''}`}
+                          >
+                            <div
+                              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                                isSelected ? cat.darkCardClasses : 'border-slate-700 bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {renderCategoryIcon(cat.iconKey, 'w-4 h-4')}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <p className={`text-xs font-bold truncate ${isSelected ? 'text-white' : 'text-slate-200'}`}>
+                                  {cat.labelBn}
+                                </p>
+                                {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                              </div>
+                              <p className="text-[10.5px] text-slate-400 leading-snug mt-0.5 line-clamp-2">
+                                {cat.subtitleBn}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-2 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-wrap gap-1.5 items-center">
+                      <span className="text-[10px] font-bold text-emerald-400">এই মোডে পাবেন:</span>
+                      {selectedBizProfile.highlightsBn.map((hl) => (
+                        <span
+                          key={hl}
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700"
+                        >
+                          ✓ {hl}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1">
-                      দোকানের নাম <span className="text-emerald-400">*</span>
+                      {selectedBizProfile.terms.orgNameLabel} <span className="text-emerald-400">*</span>
                     </label>
                     <div className="relative">
-                      <Store className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                      {renderCategoryIcon(selectedBizProfile.iconKey, 'w-4 h-4 text-slate-500 absolute left-3.5 top-3.5')}
                       <input
                         type="text"
                         required
                         value={regShopName}
                         onFocus={handleInputFocus}
                         onChange={(e) => setRegShopName(e.target.value)}
-                        placeholder="যেমন: ভাই ভাই স্টোর / মেসার্স ট্রেডার্স"
+                        placeholder={selectedBizProfile.terms.orgNamePlaceholder}
                         className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
                       />
                     </div>
@@ -1108,7 +1186,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1">
-                      আপনার নাম (মালিক / প্রোপ্রাইটর)
+                      আপনার নাম ({selectedBizProfile.terms.ownerLabel})
                     </label>
                     <div className="relative">
                       <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />

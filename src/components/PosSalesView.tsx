@@ -7,6 +7,7 @@ import {
   normalizeToEnglishDigits,
   normalizePhoneNumber,
 } from '../utils/storage';
+import { getBusinessProfile, getExpiryStatus } from '../utils/businessProfile';
 import {
   ShoppingCart,
   Plus,
@@ -95,33 +96,26 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
   scannedProductToAdd,
   onClearScannedProduct,
 }) => {
+  const biz = getBusinessProfile(store.businessType);
+
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [customerFilterTab, setCustomerFilterTab] = useState<'all' | 'due' | 'clear'>('all');
-  const [walkInName, setWalkInName] = useState('খুচরা খরিদ্দার');
+  const [walkInName, setWalkInName] = useState(biz.terms.walkInName);
   const [walkInPhone, setWalkInPhone] = useState('');
   const [detectedExistingCustomer, setDetectedExistingCustomer] = useState<Customer | null>(null);
 
-  // Cart items
-  const [items, setItems] = useState<InvoiceItem[]>([
-    {
-      id: 'item_1',
-      name: 'মিনিকেট চাল',
-      quantity: 5,
-      unit: 'কেজি',
-      price: 72,
-      total: 360,
-    },
-    {
-      id: 'item_2',
-      name: 'সয়াবিন তেল (৫ লিটার)',
-      quantity: 1,
-      unit: 'বোতল',
-      price: 890,
-      total: 890,
-    },
-  ]);
+  // Cart items (starts empty so each business starts with a clean slate)
+  const [items, setItems] = useState<InvoiceItem[]>([]);
+
+  // Sync default walk-in name and unit when business type changes
+  React.useEffect(() => {
+    setNewItemUnit(biz.terms.defaultUnit);
+    if (!selectedCustomerId) {
+      setWalkInName(biz.terms.walkInName);
+    }
+  }, [biz.id, biz.terms.defaultUnit, biz.terms.walkInName, selectedCustomerId]);
 
   // Automatically add scanned product into cart
   React.useEffect(() => {
@@ -150,7 +144,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
               id: scannedProductToAdd.id || `pos_${Date.now()}`,
               name: scannedProductToAdd.name,
               quantity: 1,
-              unit: scannedProductToAdd.unit || 'পিস',
+              unit: scannedProductToAdd.unit || biz.terms.defaultUnit,
               price: price,
               total: price,
             },
@@ -159,18 +153,18 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
       });
       if (onClearScannedProduct) onClearScannedProduct();
     }
-  }, [scannedProductToAdd]);
+  }, [scannedProductToAdd, biz.terms.defaultUnit]);
 
   // Discount & Payment
   const [discount, setDiscount] = useState<number>(0);
-  const [paidAmount, setPaidAmount] = useState<number>(1000);
+  const [paidAmount, setPaidAmount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'bkash' | 'nagad' | 'bank'>('cash');
   const [notes, setNotes] = useState('');
 
   // Add Item Inputs
   const [newItemName, setNewItemName] = useState('');
   const [newItemQty, setNewItemQty] = useState('1');
-  const [newItemUnit, setNewItemUnit] = useState('কেজি');
+  const [newItemUnit, setNewItemUnit] = useState(biz.terms.defaultUnit);
   const [newItemPrice, setNewItemPrice] = useState('');
 
   const currency = store.currencySymbol || '৳';
@@ -297,8 +291,8 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
     if (dueAmount > 0) {
       if (!finalCustId) {
         // It's a new customer taking due
-        if (!custName || custName === 'খুচরা খরিদ্দার') {
-          onShowToast('❌ বাকি বিক্রির জন্য কাস্টমারের নাম লিখুন!');
+        if (!custName || custName === biz.terms.walkInName || custName === 'খুচরা খরিদ্দার') {
+          onShowToast(`❌ বাকি বিক্রির জন্য ${biz.terms.customerSingular}-এর নাম লিখুন!`);
           return;
         }
         if (!normPhone || normPhone.length !== 11 || !normPhone.startsWith('01')) {
@@ -314,7 +308,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
 
     onCompleteSale({
       customerId: finalCustId || undefined,
-      customerName: custName || 'খুচরা খরিদ্দার',
+      customerName: custName || biz.terms.walkInName,
       customerPhone: custPhone,
       items,
       totalAmount: subtotal,
@@ -329,7 +323,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
     // Also trigger instant invoice modal preview with complete breakdown
     onOpenInvoiceModal({
       customerId: finalCustId || undefined,
-      customerName: custName || 'খুচরা খরিদ্দার',
+      customerName: custName || biz.terms.walkInName,
       customerPhone: custPhone,
       customerAddress: custAddress,
       items,
@@ -347,7 +341,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
     });
 
     if (dueAmount > 0 && !matchedCust) {
-      onShowToast(`নতুন কাস্টমার '${custName}' বাকি তালিকায় যুক্ত হয়েছে ও মেমো তৈরি হয়েছে!`);
+      onShowToast(`নতুন ${biz.terms.customerSingular} '${custName}' বাকি তালিকায় যুক্ত হয়েছে ও মেমো তৈরি হয়েছে!`);
     } else {
       onShowToast('বিক্রি সফলভাবে সম্পন্ন হয়েছে ও মেমো তৈরি হয়েছে!');
     }
@@ -362,8 +356,8 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
             <ShoppingCart className="w-5 h-5 text-teal-200" />
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-black leading-tight">বিক্রয় ও পিওএস কাউন্টার</h2>
-            <p className="text-xs text-teal-100/80 font-medium">দ্রুত ক্যাশ মেমো ও বাকি বিল তৈরি করুন</p>
+            <h2 className="text-base sm:text-lg font-black leading-tight">{biz.terms.posHeaderTitle}</h2>
+            <p className="text-xs text-teal-100/80 font-medium">{biz.terms.posHeaderSubtitle}</p>
           </div>
         </div>
 
@@ -413,7 +407,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                 <Package className="w-3.5 h-3.5 text-teal-700" />
-                <span>জনপ্রিয় পণ্য তালিকা (ট্যাপ করে কার্টে নিন)</span>
+                <span>{biz.terms.itemLabel} তালিকা (ট্যাপ করে কার্টে নিন)</span>
               </h3>
               {onOpenScanner && (
                 <button
@@ -427,20 +421,39 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
               )}
             </div>
             <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-0.5">
-              {products.map((prod) => (
-                <button
-                  key={prod.id}
-                  type="button"
-                  onClick={() => handleSelectProduct(prod.id)}
-                  className="px-2.5 py-1.5 bg-slate-50 hover:bg-teal-50 border border-slate-200 hover:border-teal-400 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-2xs"
-                >
-                  <span>{prod.name}</span>
-                  <span className="text-teal-700 font-black">
-                    {currency}
-                    {prod.salePrice}
-                  </span>
-                </button>
-              ))}
+              {products.length === 0 ? (
+                <p className="text-[11px] text-slate-400 py-2">
+                  এখনো স্টকে কোনো {biz.terms.itemLabel} যুক্ত নেই — নিচে সরাসরি নাম লিখে বিল তৈরি করুন।
+                </p>
+              ) : (
+                products.map((prod) => {
+                  const exp = biz.features.hasExpiryAndBatch ? getExpiryStatus(prod.expiryDate) : null;
+                  return (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      onClick={() => handleSelectProduct(prod.id)}
+                      className="px-2.5 py-1.5 bg-slate-50 hover:bg-teal-50 border border-slate-200 hover:border-teal-400 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-2xs"
+                    >
+                      <span>{prod.name}</span>
+                      <span className="text-teal-700 font-black">
+                        {currency}
+                        {prod.salePrice}
+                      </span>
+                      {exp && (exp.status === 'expired' || exp.status === 'expiring_soon') && (
+                        <span className="text-[9px] px-1 py-0.2 rounded bg-rose-100 text-rose-700 font-extrabold">
+                          {exp.status === 'expired' ? 'মেয়াদ শেষ' : 'সতর্কতা'}
+                        </span>
+                      )}
+                      {biz.features.hasWarrantyAndModel && prod.warrantyMonths ? (
+                        <span className="text-[9px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
+                          {prod.warrantyMonths}মাস
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -448,39 +461,50 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
           <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs space-y-2.5">
             <h3 className="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
               <Plus className="w-3.5 h-3.5 text-teal-700" />
-              <span>নতুন বা কাস্টম পণ্য যোগ করুন</span>
+              <span>নতুন বা কাস্টম {biz.terms.itemLabel} যোগ করুন</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-              <div className="sm:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="sm:col-span-5">
                 <input
                   type="text"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
-                  placeholder="পণ্যের নাম (যেমন: চিনি, তেল)..."
+                  placeholder={biz.terms.sampleItemPlaceholder}
                   className="w-full px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <input
                   type="number"
                   value={newItemPrice}
                   onChange={(e) => setNewItemPrice(e.target.value)}
                   placeholder={`দর (${currency})`}
-                  className="w-full px-3 py-2 text-xs font-bold border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
+                  className="w-full px-2.5 py-2 text-xs font-bold border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
                 />
               </div>
-              <div className="flex gap-1">
+              <div className="sm:col-span-5 flex gap-1">
                 <input
                   type="number"
                   value={newItemQty}
                   onChange={(e) => setNewItemQty(e.target.value)}
                   placeholder="পরিমাণ"
-                  className="w-16 px-2 py-2 text-xs font-bold border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none text-center"
+                  className="w-14 px-2 py-2 text-xs font-bold border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none text-center"
                 />
+                <select
+                  value={newItemUnit}
+                  onChange={(e) => setNewItemUnit(e.target.value)}
+                  className="px-2 py-2 text-xs font-bold border border-slate-200 rounded-xl bg-slate-50 text-slate-700"
+                >
+                  {biz.terms.defaultUnits.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={handleAddNewItem}
-                  className="flex-1 bg-[#00695C] hover:bg-[#004D40] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 shadow-xs transition active:scale-95 cursor-pointer"
+                  className="flex-1 bg-[#00695C] hover:bg-[#004D40] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 shadow-xs transition active:scale-95 cursor-pointer px-2.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>যোগ</span>
@@ -577,25 +601,25 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-teal-700" />
-                <span>ক্রেতা / খরিদ্দার নির্বাচন</span>
+                <span>{biz.terms.customerSingular} নির্বাচন</span>
               </h3>
               {selectedCustomerId ? (
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedCustomerId('');
-                    setWalkInName('খুচরা খরিদ্দার');
+                    setWalkInName(biz.terms.walkInName);
                     setWalkInPhone('');
-                    onShowToast('খুচরা / নগদ খরিদ্দার সিলেক্ট করা হয়েছে');
+                    onShowToast(`${biz.terms.walkInName} সিলেক্ট করা হয়েছে`);
                   }}
                   className="text-[11px] font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>খুচরা ক্রেতায় ফিরুন</span>
+                  <span>{biz.terms.walkInName}-এ ফিরুন</span>
                 </button>
               ) : (
                 <span className="text-[11px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
-                  নগদ খরিদ্দার
+                  {biz.terms.walkInName}
                 </span>
               )}
             </div>
@@ -665,9 +689,9 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                     </div>
                     <div>
                       <p className="text-xs font-bold text-slate-800 group-hover:text-teal-900">
-                        খাতা থেকে কাস্টমার নির্বাচন করুন
+                        খাতা থেকে {biz.terms.customerSingular} নির্বাচন করুন
                       </p>
-                      <p className="text-[10px] text-slate-500">বাকি বা নির্দিষ্ট কাস্টমারের হিসাবে বিক্রির জন্য</p>
+                      <p className="text-[10px] text-slate-500">বাকি বা নির্দিষ্ট {biz.terms.customerSingular}-এর হিসাবে বিক্রির জন্য</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-teal-700 bg-white px-2 py-1 rounded-lg border border-slate-200 shadow-2xs group-hover:bg-teal-700 group-hover:text-white transition">
@@ -678,13 +702,13 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   <div>
                     <label className="text-[10px] font-bold text-slate-500 block mb-0.5">
-                      খুচরা ক্রেতার নাম: {dueAmount > 0 && <span className="text-red-500 font-bold">*</span>}
+                      {biz.terms.customerSingular}-এর নাম: {dueAmount > 0 && <span className="text-red-500 font-bold">*</span>}
                     </label>
                     <input
                       type="text"
                       value={walkInName}
                       onChange={(e) => setWalkInName(e.target.value)}
-                      placeholder="ক্রেতার নাম লিখুন..."
+                      placeholder={`${biz.terms.customerSingular}-এর নাম লিখুন...`}
                       className="w-full px-2.5 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
                     />
                   </div>
@@ -909,9 +933,9 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                   <User className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm sm:text-base font-black text-slate-800">খরিদ্দার / ক্রেতা নির্বাচন করুন</h3>
+                  <h3 className="text-sm sm:text-base font-black text-slate-800">{biz.terms.customerSingular} নির্বাচন করুন</h3>
                   <p className="text-[11px] text-slate-500 font-medium">
-                    মোট {customers.length} জন কাস্টমার তালিকাভুক্ত
+                    মোট {customers.length} জন তালিকাভুক্ত
                   </p>
                 </div>
               </div>
@@ -932,7 +956,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                   type="text"
                   value={customerSearchQuery}
                   onChange={(e) => setCustomerSearchQuery(e.target.value)}
-                  placeholder="কাস্টমারের নাম বা মোবাইল নম্বর দিয়ে খুঁজুন..."
+                  placeholder={`${biz.terms.customerSingular}-এর নাম বা মোবাইল নম্বর দিয়ে খুঁজুন...`}
                   autoFocus
                   className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-slate-800"
                 />
@@ -972,7 +996,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                           : 'bg-red-50/70 text-red-700 border-red-200 hover:bg-red-100'
                       }`}
                     >
-                      বাকি আছে ({validPickerCusts.filter((c) => Number(c.balance || 0) > 0).length})
+                      {biz.terms.dueItemLabel} ({validPickerCusts.filter((c) => Number(c.balance || 0) > 0).length})
                     </button>
                     <button
                       type="button"
@@ -983,7 +1007,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                           : 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                       }`}
                     >
-                      পরিশোধিত ({validPickerCusts.filter((c) => Number(c.balance || 0) <= 0).length})
+                      {biz.terms.paidItemLabel} ({validPickerCusts.filter((c) => Number(c.balance || 0) <= 0).length})
                     </button>
                   </div>
                 );
@@ -993,13 +1017,13 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
             {/* Customer Options List */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2 smooth-scroll-container">
               {/* Option: Walk-in Retail Customer */}
-              {(!customerSearchQuery || 'নগদ খুচরা খরিদ্দার walk in'.toLowerCase().includes(customerSearchQuery.toLowerCase())) && (
+              {(!customerSearchQuery || `${biz.terms.walkInName} নগদ খুচরা খরিদ্দার walk in`.toLowerCase().includes(customerSearchQuery.toLowerCase())) && (
                 <div
                   onClick={() => {
                     setSelectedCustomerId('');
-                    setWalkInName('খুচরা খরিদ্দার');
+                    setWalkInName(biz.terms.walkInName);
                     setIsCustomerPickerOpen(false);
-                    onShowToast('নগদ / খুচরা খরিদ্দার নির্বাচিত হয়েছে');
+                    onShowToast(`${biz.terms.walkInName} নির্বাচিত হয়েছে`);
                   }}
                   className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
                     !selectedCustomerId
@@ -1013,7 +1037,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <h4 className="text-xs font-black text-slate-800">নগদ / খুচরা খরিদ্দার</h4>
+                        <h4 className="text-xs font-black text-slate-800">{biz.terms.walkInName}</h4>
                         <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
                           নগদ মেমো
                         </span>

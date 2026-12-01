@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Customer, CustomerFilter, CustomerCategory } from '../types';
+import { Customer, CustomerFilter, CustomerCategory, StoreProfile } from '../types';
 import { formatMoney, getCategoryLabel } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import {
   Search,
   UserPlus,
@@ -21,6 +22,7 @@ import {
 
 interface CustomerListProps {
   customers: Customer[];
+  store?: StoreProfile;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   filter: CustomerFilter;
@@ -39,6 +41,7 @@ type SortOption = 'due_desc' | 'due_asc' | 'name_asc' | 'recent';
 
 export const CustomerList: React.FC<CustomerListProps> = ({
   customers,
+  store,
   searchQuery,
   onSearchChange,
   filter,
@@ -52,6 +55,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
   onOpenCashbook,
   highDueLimit = 5000,
 }) => {
+  const biz = getBusinessProfile(store?.businessType);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('due_desc');
 
@@ -70,7 +74,10 @@ export const CustomerList: React.FC<CustomerListProps> = ({
         !q ||
         nameStr.includes(q) ||
         phoneStr.includes(q) ||
-        addressStr.includes(q);
+        addressStr.includes(q) ||
+        (c.memberNo || '').toLowerCase().includes(q) ||
+        (c.partyShopName || '').toLowerCase().includes(q) ||
+        (c.srName || '').toLowerCase().includes(q);
 
       if (!match) return false;
 
@@ -111,7 +118,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
               id="customer-search-input"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="কাস্টমার খুঁজুন (নাম, মোবাইল নম্বর বা এলাকা)..."
+              placeholder={`${biz.terms.customerSingular} খুঁজুন (নাম, মোবাইল নম্বর বা এলাকা)...`}
               className="w-full pl-10 pr-9 py-2.5 sm:py-3 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-sm sm:text-base text-slate-800 shadow-2xs font-semibold placeholder:text-slate-400"
             />
             <Search className="w-4.5 h-4.5 absolute left-3.5 top-3 sm:top-3.5 text-slate-400" />
@@ -177,7 +184,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
               className="flex-1 sm:flex-initial px-4 py-2.5 sm:py-3 bg-[#00695C] hover:bg-[#004D40] active:scale-95 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition border border-teal-700 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              <span>+ কাস্টমার</span>
+              <span>{biz.terms.addCustomerBtn}</span>
             </button>
           </div>
         </div>
@@ -216,7 +223,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                 : 'text-slate-700 hover:text-slate-900 bg-transparent'
             }`}
           >
-            <span>বাকি আছে</span>
+            <span>{biz.terms.dueItemLabel}</span>
             <span
               className={`text-[11px] sm:text-xs px-2 py-0.5 rounded-full font-black ${
                 filter === 'due'
@@ -238,7 +245,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                 : 'text-slate-700 hover:text-slate-900 bg-transparent'
             }`}
           >
-            <span>পরিশোধিত</span>
+            <span>{biz.terms.paidItemLabel}</span>
             <span
               className={`text-[11px] sm:text-xs px-2 py-0.5 rounded-full font-black ${
                 filter === 'paid'
@@ -295,11 +302,11 @@ export const CustomerList: React.FC<CustomerListProps> = ({
             <div className="w-14 h-14 rounded-2xl bg-teal-50 text-[#00695C] flex items-center justify-center mx-auto mb-3 shadow-inner">
               <Users className="w-7 h-7" />
             </div>
-            <h4 className="text-sm font-bold text-slate-800">কোনো কাস্টমার পাওয়া যায়নি</h4>
+            <h4 className="text-sm font-bold text-slate-800">কোনো {biz.terms.customerSingular} পাওয়া যায়নি</h4>
             <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
               {searchQuery
-                ? `"${searchQuery}" এর সাথে মিলে এমন কোনো কাস্টমার নেই।`
-                : 'নতুন কাস্টমার যোগ করতে উপরের "+ কাস্টমার" বাটনে ক্লিক করুন।'}
+                ? `"${searchQuery}" এর সাথে মিলে এমন কোনো ${biz.terms.customerSingular} নেই।`
+                : `নতুন ${biz.terms.customerSingular} যোগ করতে উপরের "${biz.terms.addCustomerBtn}" বাটনে ক্লিক করুন।`}
             </p>
             {!searchQuery && (
               <button
@@ -307,7 +314,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                 onClick={onOpenNewCustomer}
                 className="mt-4 px-4 py-2 bg-[#00695C] hover:bg-[#004D40] text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
               >
-                + প্রথম কাস্টমার যোগ করুন
+                + প্রথম {biz.terms.customerSingular} যোগ করুন
               </button>
             )}
           </div>
@@ -343,13 +350,18 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                     {/* Customer Info */}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        {biz.features.isNgoSomity && customer.memberNo && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
+                            #{customer.memberNo}
+                          </span>
+                        )}
                         <h4 className="font-bold text-sm sm:text-base text-slate-900 truncate group-hover:text-[#004D40] transition leading-snug">
                           {customer.name}
                         </h4>
                         {isHighDue && (
                           <span className="text-[11px] px-2 py-0.5 bg-amber-100 text-amber-900 rounded-full font-bold border border-amber-300 flex items-center gap-1 shadow-2xs">
                             <AlertTriangle className="w-3 h-3 text-amber-600" />
-                            উচ্চ বাকি
+                            {biz.features.isNgoSomity ? 'বেশি ঋণ' : 'উচ্চ বাকি'}
                           </span>
                         )}
                         {customer.category && customer.category !== 'regular' && (
@@ -357,15 +369,30 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                             {getCategoryLabel(customer.category)}
                           </span>
                         )}
+                        {biz.features.isDealer && customer.partyShopName && (
+                          <span className="text-[10.5px] px-2 py-0.5 bg-purple-50 text-purple-800 rounded-full font-bold border border-purple-200">
+                            {customer.partyShopName}
+                          </span>
+                        )}
                       </div>
 
-                      <div className="flex items-center gap-2 text-xs sm:text-[13px] text-slate-600 font-medium mt-1">
+                      <div className="flex items-center gap-2 text-xs sm:text-[13px] text-slate-600 font-medium mt-1 flex-wrap">
                         {customer.phone ? (
                           <span className="flex items-center gap-1 font-semibold text-slate-700">
                             <Phone className="w-3.5 h-3.5 text-slate-400" />
                             <span>{customer.phone}</span>
                           </span>
                         ) : null}
+                        {biz.features.isNgoSomity && Number(customer.savingsBalance || 0) > 0 && (
+                          <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
+                            সঞ্চয়: ৳{formatMoney(customer.savingsBalance || 0)}
+                          </span>
+                        )}
+                        {biz.features.isDealer && customer.srName && (
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            SR: {customer.srName}
+                          </span>
+                        )}
                         {customer.address && (
                           <span className="hidden sm:flex items-center gap-1 truncate max-w-[170px] text-slate-500">
                             <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -399,7 +426,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                             : 'text-emerald-600'
                         }`}
                       >
-                        {isDue ? 'বাকি বকেয়া' : balance < 0 ? 'অগ্রিম জমা' : 'পরিশোধিত'}
+                        {isDue ? (biz.features.isNgoSomity ? 'ঋণ পাওনা' : 'বাকি বকেয়া') : balance < 0 ? 'অগ্রিম জমা' : 'পরিশোধিত'}
                       </div>
                     </div>
 
@@ -429,16 +456,16 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                   <div className="flex items-center justify-center gap-2 flex-wrap text-xs sm:text-sm font-bold text-slate-700">
                     <span className="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200/80 shadow-2xs">
                       <span className="w-2 h-2 rounded-full bg-teal-600 inline-block animate-pulse" />
-                      <span>সর্বমোট {filtered.length} জন কাস্টমার</span>
+                      <span>সর্বমোট {filtered.length} জন {biz.terms.customerSingular}</span>
                     </span>
                     {totalDue > 0 && (
                       <span className="inline-flex items-center gap-1 bg-red-50 text-red-700 px-2.5 py-1 rounded-full border border-red-200/80 shadow-2xs">
-                        <span>মোট বাকি:</span>
+                        <span>{biz.terms.dueLabel}:</span>
                         <span className="font-black">৳ {formatMoney(totalDue)}</span>
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-400 font-medium">সব কাস্টমার শেষ হয়েছে</p>
+                  <p className="text-[11px] sm:text-xs text-slate-400 font-medium">তালিকা শেষ হয়েছে</p>
                 </div>
               );
             })()}
