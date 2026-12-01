@@ -17,7 +17,6 @@ import {
   ReportAnalyticsIcon,
   ShopSettingsIcon,
 } from './ServiceIcons';
-import { AdCard } from './ads/AdCard';
 import { AdBanner } from './ads/AdBanner';
 import {
   Store,
@@ -466,82 +465,89 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       id="dashboard-root-view"
       className="w-full flex flex-col gap-2 sm:gap-2.5 select-none text-slate-800"
     >
-      {/* 1. Super Admin Controlled Promo Hero Banner */}
-      {dashboardBanners?.isEnabled !== false && (
-        <section
-          id="dashboard-promo-banner"
-          onClick={() => hasBannerAction ? handleBannerAction(currentBanner) : undefined}
-          className={`${currentTheme.bg} ${currentTheme.border} border rounded-2xl p-2.5 sm:p-3 flex items-center justify-between shadow-2xs overflow-hidden shrink-0 h-[78px] sm:h-[90px] ${
-            hasBannerAction ? 'cursor-pointer hover:shadow-xs transition' : ''
-          }`}
-        >
-          <div className="flex flex-col justify-between h-full py-0.5 min-w-0 flex-1 pr-1.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white shadow-2xs border border-white flex items-center justify-center text-[#064e3b] shrink-0">
-                <Store className="w-4 h-4 text-[#064e3b]" />
+      {/* 1. Super Admin Controlled Promo Hero Banner + Non-intrusive Banner Ad Below */}
+      {dashboardBanners?.isEnabled !== false ? (
+        <div className="relative w-full">
+          <section
+            id="dashboard-promo-banner"
+            onClick={() => hasBannerAction ? handleBannerAction(currentBanner) : undefined}
+            className={`${currentTheme.bg} ${currentTheme.border} border rounded-2xl p-2.5 sm:p-3 flex items-center justify-between shadow-2xs overflow-hidden shrink-0 h-[78px] sm:h-[90px] ${
+              hasBannerAction ? 'cursor-pointer hover:shadow-xs transition' : ''
+            }`}
+          >
+            <div className="flex flex-col justify-between h-full py-0.5 min-w-0 flex-1 pr-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white shadow-2xs border border-white flex items-center justify-center text-[#064e3b] shrink-0">
+                  <Store className="w-4 h-4 text-[#064e3b]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className={`text-[10px] sm:text-[11px] font-bold ${currentTheme.sub} leading-none truncate`}>
+                      {currentBanner.badgeText || 'আপনার ব্যবসার সঙ্গী'}
+                    </p>
+                    {hasBannerAction && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleBannerAction(currentBanner);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 hover:bg-white text-[9.5px] sm:text-[10px] font-black text-emerald-950 border border-emerald-300/80 shadow-2xs cursor-pointer active:scale-95 transition-all"
+                      >
+                        <span>{currentBanner.actionText || 'অফারটি দেখুন'}</span>
+                        <ArrowUpRight className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-700" />
+                      </button>
+                    )}
+                  </div>
+                  <h2 className="text-sm sm:text-base font-black text-slate-900 tracking-tight leading-tight mt-0.5 truncate">
+                    {currentBanner.title || 'আপনার ব্যবসার বিশ্বস্ত ডিজিটাল সঙ্গী'}
+                  </h2>
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className={`text-[10px] sm:text-[11px] font-bold ${currentTheme.sub} leading-none truncate`}>
-                    {currentBanner.badgeText || 'আপনার ব্যবসার সঙ্গী'}
-                  </p>
-                  {hasBannerAction && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleBannerAction(currentBanner);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 hover:bg-white text-[9.5px] sm:text-[10px] font-black text-emerald-950 border border-emerald-300/80 shadow-2xs cursor-pointer active:scale-95 transition-all"
-                    >
-                      <span>{currentBanner.actionText || 'অফারটি দেখুন'}</span>
-                      <ArrowUpRight className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-700" />
-                    </button>
+
+              <div className="flex items-center justify-between gap-3 mt-auto">
+                <p className={`text-[10px] sm:text-xs ${currentTheme.sub} font-medium leading-none truncate`}>
+                  {currentBanner.subtitle || 'সহজে হিসাব রাখুন, এগিয়ে যান'}
+                </p>
+                {/* Pagination Dots */}
+                <div className="flex items-center gap-1 shrink-0">
+                  {activeBanners.length > 1 ? (
+                    activeBanners.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveBannerIndex(idx);
+                        }}
+                        aria-label={`স্লাইড ${idx + 1}`}
+                        className={`transition-all duration-300 cursor-pointer ${
+                          idx === activeBannerIndex
+                            ? `w-2.5 h-1.5 rounded-full ${currentTheme.dotActive}`
+                            : `w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive} hover:opacity-80`
+                        }`}
+                      />
+                    ))
+                  ) : (
+                    <>
+                      <span className={`w-2.5 h-1.5 rounded-full ${currentTheme.dotActive}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
+                    </>
                   )}
                 </div>
-                <h2 className="text-sm sm:text-base font-black text-slate-900 tracking-tight leading-tight mt-0.5 truncate">
-                  {currentBanner.title || 'আপনার ব্যবসার বিশ্বস্ত ডিজিটাল সঙ্গী'}
-                </h2>
               </div>
             </div>
-
-            <div className="flex items-center justify-between gap-3 mt-auto">
-              <p className={`text-[10px] sm:text-xs ${currentTheme.sub} font-medium leading-none truncate`}>
-                {currentBanner.subtitle || 'সহজে হিসাব রাখুন, এগিয়ে যান'}
-              </p>
-              {/* Pagination Dots */}
-              <div className="flex items-center gap-1 shrink-0">
-                {activeBanners.length > 1 ? (
-                  activeBanners.map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveBannerIndex(idx);
-                      }}
-                      aria-label={`স্লাইড ${idx + 1}`}
-                      className={`transition-all duration-300 cursor-pointer ${
-                        idx === activeBannerIndex
-                          ? `w-2.5 h-1.5 rounded-full ${currentTheme.dotActive}`
-                          : `w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive} hover:opacity-80`
-                      }`}
-                    />
-                  ))
-                ) : (
-                  <>
-                    <span className={`w-2.5 h-1.5 rounded-full ${currentTheme.dotActive}`} />
-                    <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
-                    <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
-                    <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
-                    <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
-                    <span className={`w-1.5 h-1.5 rounded-full ${currentTheme.dotInactive}`} />
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
+          </section>
+          <AdBanner placement="below_banner" className="mt-2 sm:mt-2.5" />
+        </div>
+      ) : (
+        <div className="relative w-full">
+          <AdBanner placement="below_banner" />
+        </div>
       )}
 
       {/* 2. Store Profile & Quick Action Bar */}
@@ -997,11 +1003,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* 5. প্রয়োজনীয় সেবা - 3-Column Grid Matching the Uploaded Screenshot */}
-      <section
-        id="dashboard-services-grid"
-        className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.04)] overflow-hidden"
-      >
+      {/* 5. প্রয়োজনীয় সেবা - Above Services Banner Ad + 3-Column Grid */}
+      <div className="relative w-full">
+        <AdBanner placement="above_services" className="mb-2 sm:mb-2.5" />
+        <section
+          id="dashboard-services-grid"
+          className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.04)] overflow-hidden"
+        >
         <div className="px-3.5 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/40">
           <div className="flex items-center gap-2">
             <div className="w-6 h-6 rounded-lg bg-[#e8f7f2] text-[#064e3b] flex items-center justify-center border border-[#bcebda]">
@@ -1054,12 +1062,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </motion.button>
             );
           })}
-        </div>
-      </section>
-
-      {/* Non-intrusive Google AdSense Placements at Dashboard Bottom (Never blocks work screens) */}
-      <AdCard />
-      <AdBanner placement="footer" className="rounded-2xl bg-white border border-slate-200/80 shadow-2xs p-2" />
+          </div>
+          <AdBanner placement="dashboard_bottom" className="m-2" />
+        </section>
+      </div>
 
       {/* Date-wise Detailed Business Report Modal */}
       <DateWiseReportModal

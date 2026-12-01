@@ -8,13 +8,15 @@ import {
   pushAdSenseUnit,
 } from '../../utils/googleAdsLoader';
 
+export type AdBannerPlacement = 'below_banner' | 'above_services' | 'dashboard_bottom' | 'banner' | 'footer';
+
 interface AdBannerProps {
-  placement?: 'banner' | 'footer';
+  placement?: AdBannerPlacement;
   className?: string;
 }
 
 export const AdBanner: React.FC<AdBannerProps> = ({
-  placement = 'banner',
+  placement = 'below_banner',
   className = '',
 }) => {
   const [settings, setSettings] = useState<SystemAdSettings | null>(null);
@@ -48,25 +50,34 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   }, []);
 
   const publisherId = normalizeAdSensePublisherId(settings?.adsensePublisherId);
-  const slotId = (
-    placement === 'footer'
-      ? settings?.footerAdSlotId?.trim() || settings?.bannerAdSlotId?.trim()
-      : settings?.bannerAdSlotId?.trim()
-  ) || '';
-  const isPlacementEnabled =
-    placement === 'footer'
-      ? Boolean(settings?.footerBannerAdEnabled)
-      : Boolean(settings?.bannerAdEnabled);
-  const isTestMode = Boolean(settings?.adTestMode);
 
+  const slotId = (() => {
+    if (placement === 'below_banner') {
+      return settings?.cardAdSlotId?.trim() || '';
+    }
+    if (placement === 'above_services' || placement === 'footer') {
+      return settings?.footerAdSlotId?.trim() || '';
+    }
+    return settings?.bannerAdSlotId?.trim() || '';
+  })();
+
+  const isPlacementEnabled = (() => {
+    if (placement === 'below_banner') {
+      return Boolean(settings?.dashboardCardAdEnabled);
+    }
+    if (placement === 'above_services' || placement === 'footer') {
+      return Boolean(settings?.footerBannerAdEnabled);
+    }
+    return Boolean(settings?.bannerAdEnabled);
+  })();
+
+  const isTestMode = Boolean(settings?.adTestMode);
   const isMasterAdSenseReady =
     Boolean(settings?.isAdsEnabled) && isValidAdSensePublisherId(publisherId);
-
-  const shouldRender =
-    isMasterAdSenseReady && isPlacementEnabled && Boolean(slotId);
+  const shouldRender = isMasterAdSenseReady && isPlacementEnabled && Boolean(slotId);
 
   useEffect(() => {
-    if (!isMasterAdSenseReady || !publisherId) return;
+    if (!shouldRender || !publisherId || !slotId) return;
 
     let cancelled = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
@@ -122,46 +133,81 @@ export const AdBanner: React.FC<AdBannerProps> = ({
       resizeObserver?.disconnect();
       attrObserver?.disconnect();
     };
-  }, [isMasterAdSenseReady, shouldRender, publisherId, slotId, settings?.enableAutoAds, settings?.adTestMode, settings?.adFormat]);
+  }, [shouldRender, publisherId, slotId, settings?.enableAutoAds, settings?.adTestMode, settings?.adFormat]);
 
   if (!shouldRender || !slotId) {
     return null;
   }
 
-  const hideUnfilledLive = !isTestMode && adStatus === 'unfilled';
-  const showVirtualPreview = isTestMode && adStatus !== 'filled';
+  const isFilled = adStatus === 'filled';
+  const showVirtualPreview = isTestMode && !isFilled;
+  const isVisibleInFlow = isFilled || showVirtualPreview;
+
+  const placementLabel =
+    placement === 'below_banner'
+      ? 'ব্যানারের নিচের বিজ্ঞাপন'
+      : placement === 'above_services' || placement === 'footer'
+      ? 'প্রয়োজনীয় সেবার উপরের বিজ্ঞাপন'
+      : 'ড্যাশবোর্ড বটম ব্যানার বিজ্ঞাপন';
 
   return (
     <div
-      className={`w-full shrink-0 flex flex-col items-center justify-center overflow-hidden transition-all ${
-        hideUnfilledLive
-          ? 'h-0 p-0 m-0 border-0 opacity-0 pointer-events-none'
-          : `px-2 sm:px-4 py-1 ${className || 'bg-slate-50/90 border-b border-slate-200/80'}`
-      }`}
+      aria-hidden={!isVisibleInFlow}
+      className={
+        isVisibleInFlow
+          ? `w-full rounded-xl bg-white border border-[#d2e8de] shadow-2xs px-2 py-1.5 overflow-hidden ${className}`
+          : 'absolute top-0 left-0 right-0 h-[60px] opacity-[0.001] pointer-events-none -z-10 overflow-hidden'
+      }
     >
-      <div className="w-full max-w-5xl mx-auto min-w-[280px]">
-        {showVirtualPreview && (
-          <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/80 px-3 py-2 text-center mb-1">
-            <div className="text-[11px] font-extrabold text-slate-800">
-              ভার্চুয়াল ফুটার ব্যানার প্রিভিউ (Test Mode) — {scriptLoaded ? 'AdSense কোড সক্রিয় ✅' : 'যাচাই হচ্ছে...'}
-            </div>
-            <div className="text-[10px] font-mono text-slate-500">
-              Slot: {slotId} | {publisherId}
+      {showVirtualPreview && (
+        <div className="w-full h-[54px] sm:h-[60px] rounded-lg border border-dashed border-emerald-300 bg-gradient-to-r from-[#eefaf5] via-white to-[#f0fdf9] px-3 flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="px-1.5 py-0.5 rounded bg-[#004D40] text-white text-[9px] font-black uppercase tracking-wider shrink-0">
+              AD
+            </span>
+            <div className="min-w-0">
+              <div className="text-[11px] font-black text-slate-800 truncate">
+                {placementLabel} (ব্যানার সাইজ)
+              </div>
+              <div className="text-[10px] font-semibold text-emerald-700 truncate">
+                {scriptLoaded
+                  ? 'AdSense কোড সক্রিয় — অনুমোদন পেলে এখানে ব্যানার অ্যাড চলবে'
+                  : 'AdSense স্ক্রিপ্ট যাচাই হচ্ছে...'}
+              </div>
             </div>
           </div>
-        )}
+          <div className="text-right shrink-0">
+            <span className="inline-block text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+              Test Mode
+            </span>
+            <div className="text-[9px] font-mono text-slate-400 mt-0.5">
+              {slotId}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div
+        className={
+          isFilled
+            ? 'w-full max-w-5xl mx-auto max-h-[68px] sm:max-h-[84px] overflow-hidden flex items-center justify-center'
+            : 'absolute top-0 left-0 right-0 h-[60px] opacity-[0.001] pointer-events-none -z-10 overflow-hidden'
+        }
+      >
         <ins
           key={`${publisherId}_${slotId}_${placement}_${settings?.adTestMode ? 'test' : 'live'}`}
           ref={insRef}
           style={{
             display: 'block',
-            minHeight: showVirtualPreview || hideUnfilledLive ? '0px' : placement === 'footer' ? '50px' : '60px',
+            width: '100%',
+            height: '60px',
+            maxHeight: '80px',
           }}
           className="adsbygoogle block w-full"
           data-ad-client={publisherId}
           data-ad-slot={slotId}
-          data-ad-format={settings?.adFormat === 'rectangle' ? 'horizontal' : settings?.adFormat || 'auto'}
-          data-full-width-responsive="true"
+          data-ad-format="horizontal"
+          data-full-width-responsive="false"
           {...(settings?.adTestMode ? { 'data-adtest': 'on' } : {})}
         />
       </div>

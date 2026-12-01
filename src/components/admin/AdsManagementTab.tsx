@@ -345,14 +345,16 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
             <span className="text-[11px] text-slate-400">প্রতি জায়গার আলাদা স্লট</span>
           </div>
 
-          {/* 1. Dashboard Card Slot */}
+          {/* 1. Below Dashboard Hero Banner */}
           <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="text-xs font-black text-slate-200">
-                  ১) ড্যাশবোর্ডের নিচে অ্যাড কার্ড (বিরক্তিহীন জায়গা)
+                  ১) ড্যাশবোর্ড ব্যানারের নিচে (স্লিম ব্যানার অ্যাড)
                 </h4>
-                <p className="text-[11px] text-slate-400">শুধু হোম ড্যাশবোর্ডের একদম নিচে দেখাবে — হিসাব বা বিলিং স্ক্রিনে আসবে না</p>
+                <p className="text-[11px] text-slate-400">
+                  ড্যাশবোর্ডের টপ ব্যানারের ঠিক নিচে ছোট ব্যানার সাইজে দেখাবে — অ্যাড না থাকলে জায়গাটি একদম মিশে যাবে
+                </p>
               </div>
               <button
                 type="button"
@@ -379,19 +381,21 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
               onChange={(e) =>
                 setSettings((prev) => ({ ...prev, cardAdSlotId: e.target.value }))
               }
-              placeholder="Card Ad Slot ID (যেমন: 1234567890)"
+              placeholder="Banner Slot ID (যেমন: 9936542565)"
               className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
             />
           </div>
 
-          {/* 2. Footer Banner Slot (Dashboard Bottom) */}
+          {/* 2. Above Necessary Services Section */}
           <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="text-xs font-black text-slate-200">
-                  ২) ড্যাশবোর্ড ফুটার ব্যানার (ঐচ্ছিক)
+                  ২) প্রয়োজনীয় সেবা সেকশনের উপরে (স্লিম ব্যানার অ্যাড)
                 </h4>
-                <p className="text-[11px] text-slate-400">অ্যাড কার্ডের নিচে হালকা ব্যানার — কাস্টমার বা POS কাজে কোনো বাধা দেবে না</p>
+                <p className="text-[11px] text-slate-400">
+                  প্রয়োজনীয় সেবা কার্ডের ঠিক উপরে ছোট ব্যানার সাইজে দেখাবে — অ্যাড না থাকলে কোনো ফাঁকা জায়গা থাকবে না
+                </p>
               </div>
               <button
                 type="button"
@@ -418,7 +422,7 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
               onChange={(e) =>
                 setSettings((prev) => ({ ...prev, footerAdSlotId: e.target.value }))
               }
-              placeholder="Footer Banner Slot ID (যেমন: 3456789012)"
+              placeholder="Above Services Slot ID (যেমন: 1774981514)"
               className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
             />
           </div>
