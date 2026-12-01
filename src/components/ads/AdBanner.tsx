@@ -105,7 +105,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({
 
   return (
     <div
-      className={`w-full shrink-0 bg-slate-50/90 border-b border-slate-200/80 px-2 sm:px-4 py-1 flex flex-col items-center justify-center overflow-hidden ${className}`}
+      className={`w-full shrink-0 px-2 sm:px-4 py-1 flex flex-col items-center justify-center overflow-hidden ${
+        className || 'bg-slate-50/90 border-b border-slate-200/80'
+      }`}
     >
       <div className="w-full max-w-5xl mx-auto min-w-[280px]">
         <ins

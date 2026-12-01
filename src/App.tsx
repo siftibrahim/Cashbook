@@ -87,7 +87,6 @@ import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { UserSmsModal } from './components/sms/UserSmsModal';
 import { QrGeneratorModal } from './components/qr/QrGeneratorModal';
 import { ProductScannerModal } from './components/scanner/ProductScannerModal';
-import { AdBanner } from './components/ads/AdBanner';
 import {
   subscribeToUserSupportMessages,
   subscribeToAnnouncements,
@@ -1510,9 +1509,6 @@ export const App: React.FC = () => {
               {/* In-app Announcement Ticker & Popups */}
               <AnnouncementDisplay announcements={announcements} />
 
-              {/* Top Ad Banner (if enabled by Super Admin) */}
-              <AdBanner />
-
               {/* View Switching */}
               {activeCustomerId && activeCustomer ? (
                 <motion.div
@@ -1709,9 +1705,6 @@ export const App: React.FC = () => {
                   </AnimatePresence>
                 </main>
               )}
-
-              {/* Footer Google AdSense Banner (if enabled by Super Admin) */}
-              <AdBanner placement="footer" />
 
               {/* Bottom Navigation Bar */}
               <BottomNav

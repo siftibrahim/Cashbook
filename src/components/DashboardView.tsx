@@ -18,6 +18,7 @@ import {
   ShopSettingsIcon,
 } from './ServiceIcons';
 import { AdCard } from './ads/AdCard';
+import { AdBanner } from './ads/AdBanner';
 import {
   Store,
   UserPlus,
@@ -1056,8 +1057,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Google AdSense Dashboard Card Placement (if enabled by Super Admin) */}
+      {/* Non-intrusive Google AdSense Placements at Dashboard Bottom (Never blocks work screens) */}
       <AdCard />
+      <AdBanner placement="footer" className="rounded-2xl bg-white border border-slate-200/80 shadow-2xs p-2" />
 
       {/* Date-wise Detailed Business Report Modal */}
       <DateWiseReportModal

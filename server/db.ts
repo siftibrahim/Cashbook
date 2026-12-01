@@ -297,15 +297,15 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           adProvider: 'google_adsense',
           adsensePublisherId: 'ca-pub-1640120163217778',
           bannerAdSlotId: '',
-          cardAdSlotId: '',
-          footerAdSlotId: '',
+          cardAdSlotId: '9936542565',
+          footerAdSlotId: '1774981514',
           adFormat: 'auto',
           enableAutoAds: true,
           adTestMode: false,
           admobAppId: '',
           admobBannerUnitId: '',
           admobInterstitialUnitId: '',
-          bannerAdEnabled: true,
+          bannerAdEnabled: false,
           dashboardCardAdEnabled: true,
           footerBannerAdEnabled: true,
           updatedAt: now,
@@ -335,6 +335,33 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           updatedAt: now,
           updatedBy: 'system',
         });
+      } else if (cfg.id === 'system_ad_settings') {
+        const existingDoc = cfgSnap.data();
+        const existingData = existingDoc?.data || {};
+        if (
+          existingDoc?.updatedBy === 'system' &&
+          !existingData.cardAdSlotId &&
+          !existingData.footerAdSlotId
+        ) {
+          await cfgRef.set(
+            {
+              id: cfg.id,
+              data: {
+                ...existingData,
+                isAdsEnabled: true,
+                adsensePublisherId: existingData.adsensePublisherId || 'ca-pub-1640120163217778',
+                cardAdSlotId: '9936542565',
+                footerAdSlotId: '1774981514',
+                dashboardCardAdEnabled: true,
+                footerBannerAdEnabled: true,
+                updatedAt: now,
+              },
+              updatedAt: now,
+              updatedBy: 'system',
+            },
+            { merge: true }
+          );
+        }
       }
     }
 

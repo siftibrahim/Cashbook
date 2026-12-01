@@ -32,15 +32,15 @@ const DEFAULT_AD_SETTINGS: SystemAdSettings = {
   adProvider: 'google_adsense',
   adsensePublisherId: 'ca-pub-1640120163217778',
   bannerAdSlotId: '',
-  cardAdSlotId: '',
-  footerAdSlotId: '',
+  cardAdSlotId: '9936542565',
+  footerAdSlotId: '1774981514',
   adFormat: 'auto',
   enableAutoAds: true,
   adTestMode: false,
   admobAppId: '',
   admobBannerUnitId: '',
   admobInterstitialUnitId: '',
-  bannerAdEnabled: true,
+  bannerAdEnabled: false,
   dashboardCardAdEnabled: true,
   footerBannerAdEnabled: true,
   updatedAt: Date.now(),
@@ -350,9 +350,9 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="text-xs font-black text-slate-200">
-                  ১) ড্যাশবোর্ড রেস্পন্সিভ অ্যাড কার্ড
+                  ১) ড্যাশবোর্ডের নিচে অ্যাড কার্ড (বিরক্তিহীন জায়গা)
                 </h4>
-                <p className="text-[11px] text-slate-400">ড্যাশবোর্ডের সারসংক্ষেপের নিচে দেখাবে</p>
+                <p className="text-[11px] text-slate-400">শুধু হোম ড্যাশবোর্ডের একদম নিচে দেখাবে — হিসাব বা বিলিং স্ক্রিনে আসবে না</p>
               </div>
               <button
                 type="button"
@@ -384,53 +384,14 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
             />
           </div>
 
-          {/* 2. Top Banner Slot */}
+          {/* 2. Footer Banner Slot (Dashboard Bottom) */}
           <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="text-xs font-black text-slate-200">
-                  ২) টপ হেডার ব্যানার বিজ্ঞাপন
+                  ২) ড্যাশবোর্ড ফুটার ব্যানার (ঐচ্ছিক)
                 </h4>
-                <p className="text-[11px] text-slate-400">উপরের ন্যাভবারের ঠিক নিচে দেখাবে</p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    bannerAdEnabled: !prev.bannerAdEnabled,
-                  }))
-                }
-                className={`w-12 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
-                  settings.bannerAdEnabled ? 'bg-emerald-500' : 'bg-slate-700'
-                }`}
-              >
-                <span
-                  className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                    settings.bannerAdEnabled ? 'translate-x-7' : 'translate-x-1'
-                  }`}
-                />
-              </button>
-            </div>
-            <input
-              type="text"
-              value={settings.bannerAdSlotId || ''}
-              onChange={(e) =>
-                setSettings((prev) => ({ ...prev, bannerAdSlotId: e.target.value }))
-              }
-              placeholder="Top Banner Slot ID (যেমন: 2345678901)"
-              className="w-full px-3 py-2 bg-slate-900 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          {/* 3. Footer Banner Slot */}
-          <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h4 className="text-xs font-black text-slate-200">
-                  ৩) ফুটার বটম ব্যানার বিজ্ঞাপন
-                </h4>
-                <p className="text-[11px] text-slate-400">নিচের বটম নেভিগেশনের উপরে দেখাবে</p>
+                <p className="text-[11px] text-slate-400">অ্যাড কার্ডের নিচে হালকা ব্যানার — কাস্টমার বা POS কাজে কোনো বাধা দেবে না</p>
               </div>
               <button
                 type="button"
