@@ -13,9 +13,9 @@ import {
   X,
   ChevronRight,
   MessageSquare,
-  QrCode,
   Store,
 } from 'lucide-react';
+import { getBusinessProfile } from '../utils/businessProfile';
 import {
   subscribeSyncStatus,
   performFullCloudSync,
@@ -31,7 +31,6 @@ interface NavbarProps {
   onOpenNotifications?: () => void;
   onOpenPermissions?: () => void;
   onOpenSms?: () => void;
-  onOpenQrCode?: () => void;
   unreadNotificationsCount?: number;
   smsBalance?: number;
 }
@@ -43,10 +42,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenNotifications,
   onOpenPermissions,
   onOpenSms,
-  onOpenQrCode,
   unreadNotificationsCount = 0,
   smsBalance,
 }) => {
+  const biz = getBusinessProfile(store.businessType);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(getCurrentSyncStatus());
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -88,13 +87,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            title="দোকান প্রোফাইল ও সেটিংস খুলুন"
+            title={biz.features.isNgoSomity ? 'সমিতি প্রোফাইল ও সেটিংস খুলুন' : 'প্রতিষ্ঠানের প্রোফাইল ও সেটিংস খুলুন'}
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shrink-0 border border-emerald-400/40 shadow-xs cursor-pointer active:scale-95 transition bg-[#002B23] flex items-center justify-center"
           >
             {store.logoUrl ? (
               <img
                 src={store.logoUrl}
-                alt={store.name || 'দোকান প্রোফাইল'}
+                alt={store.name || biz.terms.orgNameLabel}
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -108,10 +107,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <h1
                 onClick={onOpenSettings}
-                title={store.name || 'আমার দোকান'}
+                title={store.name || biz.terms.orgNameLabel}
                 className="text-xs sm:text-sm font-bold text-white tracking-tight truncate cursor-pointer hover:text-emerald-200 transition max-w-[140px] xs:max-w-[200px] sm:max-w-[320px]"
               >
-                {store.name || 'আমার দোকান'}
+                {store.name || (biz.features.isNgoSomity ? 'আমার সমিতি' : 'আমার প্রতিষ্ঠান')}
               </h1>
 
               {/* Online / Sync Status Dot */}
@@ -159,20 +158,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Clean & Elegant Action Bar */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-
-          {/* Quick QR Code Button (When available) */}
-          {onOpenQrCode && (
-            <button
-              type="button"
-              onClick={onOpenQrCode}
-              title="দোকানের পেমেন্ট ও কিউআর কোড"
-              className="hidden sm:flex w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/10 text-teal-100 hover:text-white items-center justify-center transition cursor-pointer"
-            >
-              <QrCode className="w-4.5 h-4.5" />
-            </button>
-          )}
-
           {/* Notifications Button */}
           {onOpenNotifications && (
             <button
@@ -234,7 +219,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {store.logoUrl ? (
                       <img
                         src={store.logoUrl}
-                        alt={store.name || 'দোকান প্রোফাইল'}
+                        alt={store.name || biz.terms.orgNameLabel}
                         className="w-full h-full object-cover rounded-[14px]"
                       />
                     ) : (
@@ -296,7 +281,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                           )}
                         </div>
                         <span className="text-[10px] text-teal-200/80 block">
-                          প্যাকেজ ক্রয় ও বাকি তাগাদা পাঠান
+                          {biz.features.isNgoSomity
+                            ? 'প্যাকেজ ক্রয় ও কিস্তি রিমাইন্ডার পাঠান'
+                            : 'প্যাকেজ ক্রয় ও বাকি তাগাদা পাঠান'}
                         </span>
                       </div>
                     </div>
@@ -304,34 +291,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 )}
 
-                {/* QR Code Modal Trigger */}
-                {onOpenQrCode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onOpenQrCode();
-                    }}
-                    className="w-full p-3 rounded-2xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 text-left flex items-center justify-between transition cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-xl bg-slate-800 text-teal-300">
-                        <QrCode className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-bold text-white block">
-                          দোকানের পেমেন্ট কিউআর কোড
-                        </span>
-                        <span className="text-[10px] text-slate-400 block">
-                          বিকাশ, নগদ বা ব্যাংক কিউআর দেখান
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:translate-x-0.5 transition" />
-                  </button>
-                )}
-
-                {/* Store Settings */}
+                {/* Store / Organization Settings */}
                 {onOpenSettings && (
                   <button
                     type="button"
@@ -347,10 +307,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </div>
                       <div>
                         <span className="text-xs font-bold text-white block">
-                          দোকান সেটিংস
+                          {biz.features.isNgoSomity ? 'সমিতি / অফিস সেটিংস' : 'প্রতিষ্ঠান ও ব্যবসা সেটিংস'}
                         </span>
                         <span className="text-[10px] text-slate-400 block">
-                          প্রোফাইল, ক্যাশমেমো ও প্রিন্টার
+                          {biz.features.isNgoSomity
+                            ? 'প্রোফাইল, ঋণের সীমা ও প্রিন্টার'
+                            : 'প্রোফাইল, ক্যাশমেমো ও প্রিন্টার'}
                         </span>
                       </div>
                     </div>

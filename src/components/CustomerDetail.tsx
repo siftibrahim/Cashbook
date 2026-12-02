@@ -61,9 +61,17 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
 }) => {
   const biz = getBusinessProfile(store?.businessType);
   const isDue = Number(customer.balance || 0) > 0;
-  const creditLimit = customer.creditLimit || biz.terms.defaultCreditLimit || 10000;
+  const creditLimit =
+    customer.creditLimit !== undefined
+      ? Number(customer.creditLimit)
+      : store?.defaultCreditLimit !== undefined
+      ? Number(store.defaultCreditLimit)
+      : biz.terms.defaultCreditLimit;
+  const hasNumericLimit = creditLimit > 0;
   const balance = Number(customer.balance || 0);
-  const creditUsedPercent = Math.min(100, Math.max(0, Math.round((balance / creditLimit) * 100)));
+  const creditUsedPercent = hasNumericLimit
+    ? Math.min(100, Math.max(0, Math.round((balance / creditLimit) * 100)))
+    : 0;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-slate-50/60 no-print">
@@ -90,7 +98,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
               </h2>
               {customer.category && customer.category !== 'regular' && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
-                  {getCategoryLabel(customer.category)}
+                  {getCategoryLabel(customer.category, store?.businessType)}
                 </span>
               )}
             </div>
@@ -122,7 +130,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           <button
             type="button"
             onClick={onOpenTagada}
-            title="কাস্টমারকে সরাসরি এসএমএস তাগাদা পাঠান"
+            title={`${biz.terms.customerSingular}-কে সরাসরি এসএমএস তাগাদা পাঠান`}
             className="px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-sm transition border border-emerald-500 cursor-pointer"
           >
             <MessageCircle className="w-3.5 h-3.5" />
@@ -132,7 +140,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           <button
             type="button"
             onClick={onOpenEditCustomer}
-            title="কাস্টমার তথ্য সংশোধন"
+            title={`${biz.terms.customerSingular} তথ্য সংশোধন`}
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition active:scale-95 cursor-pointer"
           >
             <Edit2 className="w-4 h-4" />
@@ -141,7 +149,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           <button
             type="button"
             onClick={onDeleteCustomer}
-            title="কাস্টমার মুছুন"
+            title={`${biz.terms.customerSingular} মুছুন`}
             className="p-2 rounded-xl bg-white/10 hover:bg-red-500/80 text-white transition active:scale-95 cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
@@ -156,9 +164,17 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                {isDue ? 'বর্তমান অবশিষ্ট বকেয়া বাকি' : balance < 0 ? 'অগ্রিম জমা আছে' : 'পরিশোধিত জের'}
+                {isDue
+                  ? biz.features.isNgoSomity
+                    ? 'বর্তমান অবশিষ্ট ঋণ পাওনা'
+                    : 'বর্তমান অবশিষ্ট বকেয়া বাকি'
+                  : balance < 0
+                  ? 'অগ্রিম জমা আছে'
+                  : biz.features.isNgoSomity
+                  ? 'ঋণ পরিশোধিত'
+                  : 'পরিশোধিত জের'}
               </span>
-              {balance > creditLimit && (
+              {hasNumericLimit && balance > creditLimit && (
                 <span className="px-2 py-0.5 bg-red-100 text-red-700 text-[10px] font-bold rounded-full flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3" />
                   সীমা অতিক্রান্ত
@@ -173,12 +189,12 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
               ৳ {formatMoney(Math.abs(balance))}
             </h3>
 
-            {/* Credit Limit Progress */}
-            {isDue && (
+            {/* Credit / Loan Limit Progress */}
+            {isDue && hasNumericLimit && (
               <div className="mt-2 w-full max-w-xs">
                 <div className="flex justify-between text-[10px] text-slate-400 font-bold mb-1">
-                  <span>বাকি সীমা ব্যবহার: {creditUsedPercent}%</span>
-                  <span>লিমিট: ৳{formatMoney(creditLimit)}</span>
+                  <span>{biz.terms.creditLimitUsageLabel}: {creditUsedPercent}%</span>
+                  <span>{biz.terms.creditLimitShortLabel}: ৳{formatMoney(creditLimit)}</span>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                   <div
@@ -189,6 +205,11 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                   />
                 </div>
               </div>
+            )}
+            {isDue && !hasNumericLimit && (
+              <p className="mt-1.5 text-[11px] font-bold text-teal-700">
+                {biz.terms.creditLimitShortLabel}: সীমাহীন (কোনো নির্দিষ্ট সীমা নেই)
+              </p>
             )}
 
             {biz.features.isNgoSomity && (
@@ -296,10 +317,10 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                 <thead className="bg-slate-50/90 text-slate-600 font-bold border-b border-slate-200 sticky top-0 z-10">
                   <tr>
                     <th className="p-3">তারিখ ও সময়</th>
-                    <th className="p-3">বিবরণ / মালের নাম</th>
-                    <th className="p-3 text-right text-red-600">৳ দিলাম (বাকি)</th>
-                    <th className="p-3 text-right text-emerald-700">৳ পেলাম (জমা)</th>
-                    <th className="p-3 text-right">বাকি জের</th>
+                    <th className="p-3">{biz.features.isNgoSomity ? 'বিবরণ / ঋণ ও কিস্তি' : 'বিবরণ / মালের নাম'}</th>
+                    <th className="p-3 text-right text-red-600">{biz.features.isNgoSomity ? '৳ ঋণ দিলাম' : '৳ দিলাম (বাকি)'}</th>
+                    <th className="p-3 text-right text-emerald-700">{biz.features.isNgoSomity ? '৳ কিস্তি পেলাম' : '৳ পেলাম (জমা)'}</th>
+                    <th className="p-3 text-right">{biz.features.isNgoSomity ? 'ঋণ স্থিতি' : 'বাকি জের'}</th>
                     <th className="p-3 text-center">রসিদ / মুছুন</th>
                   </tr>
                 </thead>

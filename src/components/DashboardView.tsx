@@ -407,7 +407,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const serviceItems = [
     {
       id: 'top_up',
-      title: 'টপ আপ',
+      title: biz.features.isNgoSomity ? 'এসএমএস ও তাগাদা' : 'টপ আপ',
       icon: TopUpIcon,
       action: onOpenSms ? onOpenSms : () => {},
     },
@@ -419,19 +419,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     },
     {
       id: 'cash_book',
-      title: 'বুক',
+      title: biz.features.isNgoSomity ? 'অফিস ক্যাশ বই' : 'বুক',
       icon: CashBookIcon,
       action: onOpenCashbook,
     },
     {
       id: 'accounts_book',
-      title: 'হিসাব খাতা',
+      title: biz.features.isNgoSomity ? 'কিস্তি ও হিসাব' : 'হিসাব খাতা',
       icon: AccountsBookIcon,
       action: () => setIsDateReportModalOpen(true),
     },
     {
       id: 'bill_pay',
-      title: 'বিল পে',
+      title: biz.features.isNgoSomity ? 'খরচ ও ভাউচার' : 'বিল পে',
       icon: BillPayIcon,
       action: onOpenCashbook,
     },
@@ -616,14 +616,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap leading-tight">
               <h3 className="text-xs sm:text-sm font-black text-slate-900 truncate">
-                {store.name || 'আমার দোকান'}
+                {store.name || (biz.features.isNgoSomity ? 'আমার সমিতি' : 'আমার প্রতিষ্ঠান')}
               </h3>
               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold border leading-none ${biz.badgeClasses}`}>
                 <span>{biz.shortBadgeBn}</span>
               </span>
             </div>
             <p className="text-[10px] text-slate-500 font-medium leading-none mt-1 truncate">
-              {biz.terms.ownerLabel}: <strong className="text-slate-700">{store.owner || 'দোকান মালিক'}</strong> &nbsp;|&nbsp; 📅 {formatSlashDate(today)}
+              {biz.terms.ownerLabel}: <strong className="text-slate-700">{store.owner || biz.terms.ownerLabel}</strong> &nbsp;|&nbsp; 📅 {formatSlashDate(today)}
             </p>
           </div>
         </div>
@@ -843,12 +843,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <CircleDollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">মোট বাকি</p>
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">{biz.terms.dueLabel}</p>
                   <p className="text-xs sm:text-sm md:text-base font-black text-rose-700 tracking-tight mt-0.5 leading-tight">
                     ৳ {formatMoney(totalDue)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-rose-600 font-bold leading-none mt-0.5 truncate">
-                    বকেয়া পাওনা
+                    {biz.terms.dueSubLabel}
                   </p>
                 </div>
               </div>
@@ -859,12 +859,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-emerald-800 leading-tight truncate">মোট আদায়</p>
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-emerald-800 leading-tight truncate">{biz.terms.collectedLabel}</p>
                   <p className="text-xs sm:text-sm md:text-base font-black text-emerald-800 tracking-tight mt-0.5 leading-tight">
                     ৳ {formatMoney(dateRangeMetrics.income)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-emerald-600 font-bold leading-none mt-0.5 truncate">
-                    উক্ত তারিখে আদায়
+                    {biz.features.isNgoSomity ? 'উক্ত সময়ে কিস্তি আদায়' : 'উক্ত তারিখে আদায়'}
                   </p>
                 </div>
               </div>
@@ -896,7 +896,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ৳ {formatMoney(dateRangeMetrics.expense)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-rose-700 font-bold leading-none mt-0.5 truncate">
-                    দোকান খরচ
+                    {biz.features.isNgoSomity ? 'অফিস ও পরিচালনা খরচ' : 'দোকান খরচ'}
                   </p>
                 </div>
               </div>
@@ -929,13 +929,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               </div>
 
-              {/* Card 6: মোট পণ্য বিক্রি */}
+              {/* Card 6: মোট পণ্য বিক্রি / ঋণ বিতরণ */}
               <div className="bg-white rounded-xl p-1.5 sm:p-2 border border-teal-300 shadow-xs flex flex-col justify-between text-center">
                 <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-teal-800 text-white flex items-center justify-center font-black mx-auto mb-1 shadow-xs">
                   <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4]" />
                 </div>
                 <div>
-                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-teal-800 leading-tight truncate">মোট বিক্রি</p>
+                  <p className="text-[9.5px] sm:text-[10.5px] font-bold text-teal-800 leading-tight truncate">
+                    {biz.features.isNgoSomity ? 'মোট ঋণ বিতরণ' : 'মোট বিক্রি'}
+                  </p>
                   <p className="text-xs sm:text-sm md:text-base font-black text-teal-900 tracking-tight mt-0.5 leading-tight">
                     ৳ {formatMoney(dateRangeMetrics.totalSales)}
                   </p>
@@ -1075,7 +1077,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
           </div>
           <div className="p-1">
-            <span className="text-[10px] text-slate-500 font-bold block">মোট বিক্রি ({dateRangeMetrics.txCount}টি)</span>
+            <span className="text-[10px] text-slate-500 font-bold block">
+              {biz.features.isNgoSomity ? 'মোট ঋণ বিতরণ' : 'মোট বিক্রি'} ({dateRangeMetrics.txCount}টি)
+            </span>
             <span className="font-black text-teal-900 text-xs sm:text-sm">৳ {formatMoney(dateRangeMetrics.totalSales)}</span>
           </div>
         </div>

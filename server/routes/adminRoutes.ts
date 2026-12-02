@@ -1581,7 +1581,7 @@ router.post('/sms-purchases/:id/approve', async (req: AuthenticatedRequest, res:
       if (!pSnap.exists) return { notFound: true as const };
 
       const p = docToObject(pSnap)!;
-      if (p.status === 'approved' || p.status === 'confirmed') {
+      if (p.status === 'approved' || p.status === 'confirmed' || p.isCredited) {
         return { alreadyApproved: true as const, p };
       }
 
@@ -1591,7 +1591,7 @@ router.post('/sms-purchases/:id/approve', async (req: AuthenticatedRequest, res:
       const addedSms = Number(p.smsCount || 0);
       const newBal = curBal + addedSms;
 
-      tx.set(pRef, { status: 'confirmed', approvedAt: now }, { merge: true });
+      tx.set(pRef, { status: 'confirmed', isCredited: true, approvedAt: now }, { merge: true });
       tx.set(uRef, { id: p.userId, smsBalance: newBal }, { merge: true });
 
       const notifId = 'notif_sms_' + now;
@@ -1625,6 +1625,12 @@ router.post('/sms-purchases/:id/approve', async (req: AuthenticatedRequest, res:
       addedSms: p.smsCount,
       purchaseId,
       status: 'confirmed',
+    });
+    realtimeEvents.broadcastToUser(p.userId, 'sms_purchase_confirmed', {
+      purchaseId,
+      smsCount: p.smsCount,
+      smsBalance: newBal,
+      amount: p.amount,
     });
 
     await recordAdminAuditLog({

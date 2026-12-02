@@ -34,7 +34,6 @@ import {
   UserPlus,
   ShieldAlert,
   Camera,
-  QrCode,
   Smartphone,
   Mic,
 } from 'lucide-react';
@@ -78,7 +77,6 @@ interface PosSalesViewProps {
   onOpenSalesHistory?: () => void;
   onShowToast: (msg: string) => void;
   onOpenScanner?: () => void;
-  onOpenPaymentQr?: (amount?: number) => void;
   onOpenSms?: (phone?: string, msg?: string, name?: string) => void;
   scannedProductToAdd?: Product | null;
   onClearScannedProduct?: () => void;
@@ -93,12 +91,15 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
   onOpenSalesHistory,
   onShowToast,
   onOpenScanner,
-  onOpenPaymentQr,
   onOpenSms,
   scannedProductToAdd,
   onClearScannedProduct,
 }) => {
   const biz = getBusinessProfile(store.businessType);
+  const supportsWholesaleMode = biz.id === 'hardware' || biz.features.isDealer;
+  const [priceTier, setPriceTier] = useState<'retail' | 'wholesale'>(
+    biz.features.isDealer ? 'wholesale' : 'retail'
+  );
 
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
@@ -216,6 +217,11 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
       }
     }
 
+    const effectivePrice =
+      supportsWholesaleMode && priceTier === 'wholesale' && Number(prod.wholesalePrice || 0) > 0
+        ? Number(prod.wholesalePrice)
+        : Number(prod.salePrice || 0);
+
     const existingIndex = items.findIndex(
       (i) => i.productId === prod.id || i.name === prod.name
     );
@@ -224,7 +230,8 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
       updated[existingIndex].quantity += 1;
       updated[existingIndex].productId = updated[existingIndex].productId || prod.id;
       updated[existingIndex].buyPrice = updated[existingIndex].buyPrice ?? Number(prod.buyPrice || 0);
-      updated[existingIndex].total = updated[existingIndex].quantity * updated[existingIndex].price;
+      updated[existingIndex].price = effectivePrice;
+      updated[existingIndex].total = updated[existingIndex].quantity * effectivePrice;
       setItems(updated);
     } else {
       setItems([
@@ -235,9 +242,9 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
           name: prod.name,
           quantity: 1,
           unit: prod.unit,
-          price: prod.salePrice,
+          price: effectivePrice,
           buyPrice: Number(prod.buyPrice || 0),
-          total: prod.salePrice,
+          total: effectivePrice,
         },
       ]);
     }
@@ -299,7 +306,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
     let finalCustId = selectedCustomerId;
     let custName = selectedCust ? selectedCust.name : walkInName.trim();
     let custPhone = selectedCust ? selectedCust.phone : walkInPhone.trim();
-    const custAddress = selectedCust ? selectedCust.address : 'দোকান কাউন্টার';
+    const custAddress = selectedCust ? selectedCust.address : (store.name || 'কাউন্টার');
 
     const normPhone = normalizePhoneNumber(custPhone);
 
@@ -391,6 +398,29 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {supportsWholesaleMode && (
+            <div className="hidden sm:flex items-center bg-white/10 p-0.5 rounded-xl border border-white/15 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setPriceTier('retail')}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  priceTier === 'retail' ? 'bg-white text-teal-900 font-black' : 'text-teal-100'
+                }`}
+              >
+                খুচরা দর
+              </button>
+              <button
+                type="button"
+                onClick={() => setPriceTier('wholesale')}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  priceTier === 'wholesale' ? 'bg-amber-400 text-slate-950 font-black' : 'text-teal-100'
+                }`}
+              >
+                পাইকারি দর
+              </button>
+            </div>
+          )}
+
           {onOpenScanner && (
             <button
               type="button"
@@ -400,18 +430,6 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
             >
               <Camera className="w-4 h-4 text-teal-700" />
               <span>স্ক্যানার</span>
-            </button>
-          )}
-
-          {onOpenPaymentQr && (
-            <button
-              type="button"
-              onClick={() => onOpenPaymentQr(netAmount)}
-              title="কাউন্টার পেমেন্ট কিউআর কোড প্রদর্শন করুন"
-              className="px-3 py-2 bg-white/10 hover:bg-white/20 active:scale-95 text-teal-100 hover:text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-white/10 cursor-pointer shadow-xs"
-            >
-              <QrCode className="w-4 h-4 text-teal-300" />
-              <span className="hidden sm:inline">পেমেন্ট কিউআর</span>
             </button>
           )}
 
@@ -473,7 +491,9 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                       <span>{prod.name}</span>
                       <span className="text-teal-700 font-black">
                         {currency}
-                        {prod.salePrice}
+                        {supportsWholesaleMode && priceTier === 'wholesale' && Number(prod.wholesalePrice || 0) > 0
+                          ? prod.wholesalePrice
+                          : prod.salePrice}
                       </span>
                       <span
                         className={`text-[9px] px-1 py-0.2 rounded font-bold ${
@@ -808,7 +828,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                       <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div className="text-xs">
                         <p className="font-bold text-amber-900 leading-tight">
-                          এই মোবাইল নম্বরে পূর্বে নিবন্ধিত কাস্টমার পাওয়া গেছে:
+                          এই মোবাইল নম্বরে পূর্বে নিবন্ধিত {biz.terms.customerSingular} পাওয়া গেছে:
                         </p>
                         <p className="font-black text-slate-800 mt-0.5">
                           {detectedExistingCustomer.name} • বর্তমান বাকি:{' '}
@@ -823,12 +843,12 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                       onClick={() => {
                         setSelectedCustomerId(detectedExistingCustomer.id);
                         setDetectedExistingCustomer(null);
-                        onShowToast(`'${detectedExistingCustomer.name}' কাস্টমার হিসেবে যুক্ত করা হয়েছে`);
+                        onShowToast(`'${detectedExistingCustomer.name}' ${biz.terms.customerSingular} হিসেবে যুক্ত করা হয়েছে`);
                       }}
                       className="w-full py-1.5 px-3 bg-[#004D40] hover:bg-[#00382E] active:scale-[0.99] text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
                     >
                       <UserCheck className="w-3.5 h-3.5 text-teal-200" />
-                      <span>এই কাস্টমারের হিসাবে বিক্রি ও বাকি যোগ করুন</span>
+                      <span>এই {biz.terms.customerSingular}-এর হিসাবে বিক্রি ও বাকি যোগ করুন</span>
                     </button>
                   </div>
                 )}
@@ -838,7 +858,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                   <div className="p-2.5 bg-teal-50/80 border border-teal-200 rounded-xl text-[11px] text-teal-900 flex items-center gap-2">
                     <UserPlus className="w-4 h-4 text-[#004D40] shrink-0" />
                     <span>
-                      <strong>নতুন কাস্টমার:</strong> নাম ও ১১ ডিজিটের নম্বর লিখলে এই বিক্রির পর স্বয়ংক্রিয়ভাবে বাকি খাতায় নতুন কাস্টমার যুক্ত হবে।
+                      <strong>নতুন {biz.terms.customerSingular}:</strong> নাম ও ১১ ডিজিটের নম্বর লিখলে এই বিক্রির পর স্বয়ংক্রিয়ভাবে বাকি খাতায় যুক্ত হবে।
                     </span>
                   </div>
                 )}
@@ -955,18 +975,6 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                   </button>
                 ))}
               </div>
-
-              {/* Show QR code button if bkash or nagad is selected */}
-              {(paymentMethod === 'bkash' || paymentMethod === 'nagad') && onOpenPaymentQr && (
-                <button
-                  type="button"
-                  onClick={() => onOpenPaymentQr(paidAmount || netAmount)}
-                  className="mt-2 w-full py-2 px-3 bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>গ্রাহককে {paymentMethod === 'bkash' ? 'বিকাশ' : 'নগদ'} কিউআর কোড দেখান (QR Pay)</span>
-                </button>
-              )}
             </div>
 
             {/* Checkout Action Button */}
@@ -1133,7 +1141,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
                 if (filtered.length === 0) {
                   return (
                     <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                      <p className="text-xs font-bold text-slate-600">কোনো কাস্টমার পাওয়া যায়নি</p>
+                      <p className="text-xs font-bold text-slate-600">কোনো {biz.terms.customerSingular} পাওয়া যায়নি</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">সঠিক নাম বা নম্বর লিখুন</p>
                     </div>
                   );

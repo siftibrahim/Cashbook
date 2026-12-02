@@ -59,7 +59,10 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const [address, setAddress] = useState('');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [category, setCategory] = useState<CustomerCategory>('regular');
-  const [creditLimit, setCreditLimit] = useState(String(biz.terms.defaultCreditLimit || 10000));
+  const defaultLimitVal =
+    store?.defaultCreditLimit !== undefined ? store.defaultCreditLimit : biz.terms.defaultCreditLimit;
+  const [creditLimit, setCreditLimit] = useState(String(defaultLimitVal > 0 ? defaultLimitVal : 10000));
+  const [isUnlimitedLimit, setIsUnlimitedLimit] = useState(defaultLimitVal === 0);
   const [notes, setNotes] = useState('');
   // NGO/Somity fields
   const [memberNo, setMemberNo] = useState('');
@@ -78,13 +81,17 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   }, [initialEditCustomer, isOpen]);
 
   useEffect(() => {
-    const defaultLimitStr = String(biz.terms.defaultCreditLimit || 10000);
+    const storeDef =
+      store?.defaultCreditLimit !== undefined ? store.defaultCreditLimit : biz.terms.defaultCreditLimit;
     if (currentEditCustomer) {
+      const custLimit =
+        currentEditCustomer.creditLimit !== undefined ? Number(currentEditCustomer.creditLimit) : storeDef;
       setName(currentEditCustomer.name || '');
       setPhone(currentEditCustomer.phone || '');
       setAddress(currentEditCustomer.address || '');
       setCategory(currentEditCustomer.category || 'regular');
-      setCreditLimit(currentEditCustomer.creditLimit?.toString() || defaultLimitStr);
+      setIsUnlimitedLimit(custLimit === 0);
+      setCreditLimit(custLimit > 0 ? String(custLimit) : String(storeDef > 0 ? storeDef : 10000));
       setNotes(currentEditCustomer.notes || '');
       setOpeningBalance('0');
       setMemberNo(currentEditCustomer.memberNo || '');
@@ -98,7 +105,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       setPhone('');
       setAddress('');
       setCategory('regular');
-      setCreditLimit(defaultLimitStr);
+      setIsUnlimitedLimit(storeDef === 0);
+      setCreditLimit(storeDef > 0 ? String(storeDef) : String(biz.terms.defaultCreditLimit));
       setNotes('');
       setOpeningBalance('0');
       setMemberNo('');
@@ -110,7 +118,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
     }
     setPhoneError(null);
     setDuplicateCustomer(null);
-  }, [currentEditCustomer, isOpen, biz.terms.defaultCreditLimit]);
+  }, [currentEditCustomer, isOpen, biz.terms.defaultCreditLimit, store?.defaultCreditLimit]);
 
   // Real-time 11-digit & duplicate validation
   useEffect(() => {
@@ -154,13 +162,20 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
     e.preventDefault();
     if (!isFormValid) return;
 
+    const parsedNum = parseFloat(creditLimit);
+    const resolvedLimit = isUnlimitedLimit
+      ? 0
+      : !isNaN(parsedNum) && parsedNum >= 0
+      ? parsedNum
+      : biz.terms.defaultCreditLimit;
+
     onSave({
       name: name.trim(),
       phone: rawPhone,
       address: address.trim(),
       openingBalance: parseFloat(openingBalance) || 0,
       category,
-      creditLimit: parseFloat(creditLimit) || biz.terms.defaultCreditLimit || 10000,
+      creditLimit: resolvedLimit,
       notes: notes.trim(),
       ...(biz.features.isNgoSomity
         ? {
@@ -294,43 +309,66 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">কাস্টমার শ্রেণি / ক্যাটাগরি</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {biz.terms.accountCategoryLabel}
+              </label>
               <select
                 value={category}
                 onFocus={handleInputFocus}
                 onChange={(e) => setCategory(e.target.value as CustomerCategory)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-bold bg-white"
               >
-                <option value="regular">নিয়মিত (Regular)</option>
-                <option value="vip">ভিআইপি (VIP)</option>
-                <option value="retail">খুচরা কাস্টমার</option>
-                <option value="wholesale">পাইকারি কাস্টমার</option>
+                <option value="regular">{biz.terms.accountCategoryOptions.regular}</option>
+                <option value="vip">{biz.terms.accountCategoryOptions.vip}</option>
+                <option value="retail">{biz.terms.accountCategoryOptions.retail}</option>
+                <option value="wholesale">{biz.terms.accountCategoryOptions.wholesale}</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">সর্বোচ্চ বাকি সীমা (Credit Limit)</label>
-              <input
-                type="number"
-                min="0"
-                step="500"
-                value={creditLimit}
-                onFocus={handleInputFocus}
-                onChange={(e) => setCreditLimit(e.target.value)}
-                placeholder="যেমন: 10000"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-bold bg-white"
-              />
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-bold text-slate-700">
+                  {biz.terms.creditLimitLabel}
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00695C] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isUnlimitedLimit}
+                    onChange={(e) => setIsUnlimitedLimit(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded text-[#00695C] focus:ring-teal-500 cursor-pointer"
+                  />
+                  <span>সীমাহীন</span>
+                </label>
+              </div>
+              {isUnlimitedLimit ? (
+                <div className="w-full px-3.5 py-2.5 rounded-xl border border-teal-200 bg-teal-50/70 text-xs sm:text-sm text-[#00695C] font-bold">
+                  সীমাহীন (কোনো নির্দিষ্ট সীমা নেই)
+                </div>
+              ) : (
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={creditLimit}
+                  onFocus={handleInputFocus}
+                  onChange={(e) => setCreditLimit(e.target.value)}
+                  placeholder={biz.features.isNgoSomity ? 'যেমন: 50000 (০ = সীমাহীন)' : 'যেমন: 10000 (০ = সীমাহীন)'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-bold bg-white"
+                />
+              )}
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">ঠিকানা / গ্রাম / এলাকা</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              {biz.features.isNgoSomity ? 'ঠিকানা / গ্রাম / কেন্দ্র / এলাকা' : 'ঠিকানা / গ্রাম / এলাকা'}
+            </label>
             <input
               type="text"
               value={address}
               onFocus={handleInputFocus}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="যেমন: উত্তর পাড়া, মাস্টার বাড়ি"
+              placeholder={biz.features.isNgoSomity ? 'যেমন: উত্তর পাড়া, কেন্দ্র-০২' : 'যেমন: উত্তর পাড়া, মাস্টার বাড়ি'}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-medium bg-white"
             />
           </div>
@@ -444,7 +482,11 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
               value={notes}
               onFocus={handleInputFocus}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="যেমন: মাসের ১০ তারিখে পরিশোধ করবেন"
+              placeholder={
+                biz.features.isNgoSomity
+                  ? 'যেমন: প্রতি রবিবার কিস্তি দেবেন / জামিনদারের নাম'
+                  : 'যেমন: মাসের ১০ তারিখে পরিশোধ করবেন'
+              }
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm text-slate-800 font-medium bg-white"
             />
           </div>

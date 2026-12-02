@@ -207,6 +207,7 @@ router.get('/balance', async (req: AuthenticatedRequest, res: Response) => {
       balance,
       totalSent,
       hasPendingPurchase: Boolean(pendingPurchase),
+      pendingCount: pendingList.length,
       pendingPurchase,
       latestConfirmed,
     });
@@ -406,17 +407,6 @@ router.post('/checkout', authenticateUser, async (req: AuthenticatedRequest, res
     const { packageId, gatewayId } = req.body;
     if (!packageId) return res.status(400).json({ error: 'এসএমএস প্যাকেজ আইডি আবশ্যক' });
 
-    const purchasesSnap = await col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', userId).get();
-    const pendingDoc = purchasesSnap.docs.find((d) => d.data()?.status === 'pending');
-    if (pendingDoc) {
-      return res.status(400).json({
-        error:
-          'আপনার ইতিমধ্যে একটি এসএমএস প্যাকেজ ক্রয়ের অনুরোধ পেন্ডিং আছে (TrxID: ' +
-          (pendingDoc.data()?.trxId || '') +
-          ')। অ্যাডমিন অনুমোদন অথবা পূর্বের রিকোয়েস্ট সমাপ্তির পর পুনরায় চেষ্টা করুন।',
-      });
-    }
-
     const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
     const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
     const appBaseUrl = `${protocol}://${host}`;
@@ -459,14 +449,15 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(400).json({ error: 'পেমেন্ট মাধ্যম এবং TrxID প্রদান করুন' });
     }
 
+    const normalizedTrx = String(trxId).trim().toLowerCase();
     const purchasesSnap = await col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', userId).get();
-    const pendingDoc = purchasesSnap.docs.find((d) => d.data()?.status === 'pending');
-    if (pendingDoc) {
+    const duplicateTrx = purchasesSnap.docs.find((d) => {
+      const data = d.data() || {};
+      return String(data.trxId || '').trim().toLowerCase() === normalizedTrx && data.status !== 'rejected' && data.status !== 'cancelled';
+    });
+    if (duplicateTrx) {
       return res.status(400).json({
-        error:
-          'আপনার ইতিমধ্যে একটি এসএমএস প্যাকেজ ক্রয়ের অনুরোধ পেন্ডিং আছে (TrxID: ' +
-          (pendingDoc.data()?.trxId || '') +
-          ')। সুপার অ্যাডমিন অনুমোদন করার পর অথবা বাতিল হওয়ার পর পুনরায় চেষ্টা করুন।',
+        error: `এই TrxID (${String(trxId).trim()}) দিয়ে ইতিমধ্যে একটি অনুরোধ জমা দেওয়া হয়েছে!`,
       });
     }
 

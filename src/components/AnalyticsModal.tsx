@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Customer, Transaction, StoreProfile, Product } from '../types';
 import { formatMoney } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import {
   X,
   TrendingUp,
@@ -210,6 +211,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const biz = getBusinessProfile(store.businessType);
   const currency = store.currencySymbol || '৳';
 
   return (
@@ -223,12 +225,20 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <span>দোকানের স্মার্ট অ্যানালিটিক্স ও রিপোর্ট</span>
+                <span>
+                  {biz.features.isNgoSomity
+                    ? 'সমিতি ও এনজিও স্মার্ট অ্যানালিটিক্স'
+                    : 'স্মার্ট ব্যবসা অ্যানালিটিক্স ও রিপোর্ট'}
+                </span>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-teal-800/80 border border-teal-600 text-teal-200">
-                  Version 2.0
+                  {biz.shortBadgeBn}
                 </span>
               </h2>
-              <p className="text-xs text-teal-100 font-medium">আদায়, বাকি ও বিক্রির আধুনিক চিত্র</p>
+              <p className="text-xs text-teal-100 font-medium">
+                {biz.features.isNgoSomity
+                  ? 'সদস্য, ঋণ বিতরণ ও কিস্তি আদায়ের পূর্ণাঙ্গ চিত্র'
+                  : 'আদায়, বাকি ও বিক্রির আধুনিক চিত্র'}
+              </p>
             </div>
           </div>
 
@@ -257,7 +267,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-500">মোট বাকি পাওনা</span>
+                <span className="text-xs font-bold text-slate-500">{biz.terms.dueLabel}</span>
                 <div className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
                   <TrendingDown className="w-4 h-4" />
                 </div>
@@ -266,13 +276,13 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                 {currency} {formatMoney(stats.totalDue)}
               </p>
               <p className="text-[11px] text-slate-400 font-medium mt-1">
-                {stats.dueCustomersCount} জন কাস্টমার
+                {stats.dueCustomersCount} জন {biz.terms.customerSingular}
               </p>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-500">মোট জমা / আদায়</span>
+                <span className="text-xs font-bold text-slate-500">{biz.terms.collectedLabel}</span>
                 <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
                   <TrendingUp className="w-4 h-4" />
                 </div>
@@ -287,7 +297,9 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-500">মোট বিক্রয় / বাকি দেওয়া</span>
+                <span className="text-xs font-bold text-slate-500">
+                  {biz.features.isNgoSomity ? 'মোট ঋণ বিতরণ' : 'মোট বিক্রয় / বাকি দেওয়া'}
+                </span>
                 <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
                   <DollarSign className="w-4 h-4" />
                 </div>
@@ -302,7 +314,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-500">মোট কাস্টমার</span>
+                <span className="text-xs font-bold text-slate-500">{biz.terms.totalAccountsLabel}</span>
                 <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
                   <Users className="w-4 h-4" />
                 </div>
@@ -311,34 +323,40 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                 {stats.totalCustomers} জন
               </p>
               <p className="text-[11px] text-slate-400 font-medium mt-1">
-                পরিশোধিত: {stats.paidCustomersCount} জন
+                {biz.features.isNgoSomity ? 'ঋণ পরিশোধিত' : 'পরিশোধিত'}: {stats.paidCustomersCount} জন
               </p>
             </div>
           </div>
 
-          {(stats.trackedCostSalesCount > 0 || stats.totalExpenses > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-              <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-xs flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold text-emerald-800 block">পণ্যের আনুমানিক গ্রস লাভ (ক্রয় বনাম বিক্রয়)</span>
-                  <p className="text-lg sm:text-xl font-black text-emerald-900 mt-0.5">
-                    {currency} {formatMoney(stats.estimatedGrossProfit)}
-                  </p>
-                  <span className="text-[11px] text-emerald-700 font-medium">
-                    {stats.trackedCostSalesCount}টি ক্রয়মূল্য-সংযুক্ত মেমো থেকে হিসাবকৃত
-                  </span>
+          {((!biz.features.isNgoSomity && stats.trackedCostSalesCount > 0) || stats.totalExpenses > 0) && (
+            <div className={`grid grid-cols-1 ${!biz.features.isNgoSomity ? 'sm:grid-cols-2' : ''} gap-3 sm:gap-4`}>
+              {!biz.features.isNgoSomity && (
+                <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-emerald-800 block">পণ্যের আনুমানিক গ্রস লাভ (ক্রয় বনাম বিক্রয়)</span>
+                    <p className="text-lg sm:text-xl font-black text-emerald-900 mt-0.5">
+                      {currency} {formatMoney(stats.estimatedGrossProfit)}
+                    </p>
+                    <span className="text-[11px] text-emerald-700 font-medium">
+                      {stats.trackedCostSalesCount}টি ক্রয়মূল্য-সংযুক্ত মেমো থেকে হিসাবকৃত
+                    </span>
+                  </div>
+                  <ArrowUpRight className="w-6 h-6 text-emerald-600 shrink-0" />
                 </div>
-                <ArrowUpRight className="w-6 h-6 text-emerald-600 shrink-0" />
-              </div>
+              )}
 
               <div className="bg-rose-50/60 p-4 rounded-2xl border border-rose-200 shadow-xs flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-bold text-rose-800 block">দোকানের মোট খরচ (ক্যাশ খাতা)</span>
+                  <span className="text-xs font-bold text-rose-800 block">
+                    {biz.features.isNgoSomity ? 'সমিতি ও অফিস খরচ (ক্যাশ খাতা)' : 'দোকান / প্রতিষ্ঠানের মোট খরচ (ক্যাশ খাতা)'}
+                  </span>
                   <p className="text-lg sm:text-xl font-black text-rose-900 mt-0.5">
                     {currency} {formatMoney(stats.totalExpenses)}
                   </p>
                   <span className="text-[11px] text-rose-700 font-medium">
-                    নিট ব্যবধান: {currency} {formatMoney(stats.estimatedGrossProfit - stats.totalExpenses)}
+                    {biz.features.isNgoSomity
+                      ? `মোট আদায় বনাম খরচ: ${currency} ${formatMoney(stats.totalPayments - stats.totalExpenses)}`
+                      : `নিট ব্যবধান: ${currency} ${formatMoney(stats.estimatedGrossProfit - stats.totalExpenses)}`}
                   </span>
                 </div>
                 <ArrowDownRight className="w-6 h-6 text-rose-600 shrink-0" />
@@ -352,7 +370,11 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-teal-700" />
-                  <span>দৈনিক বিক্রয় ও আদায় ট্রেন্ড (Sales vs Collection)</span>
+                  <span>
+                    {biz.features.isNgoSomity
+                      ? 'দৈনিক ঋণ বিতরণ ও কিস্তি আদায় ট্রেন্ড'
+                      : 'দৈনিক বিক্রয় ও আদায় ট্রেন্ড (Sales vs Collection)'}
+                  </span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium">প্রতিদিনের টাকার প্রবাহ ও তুলনামূলক চিত্র</p>
               </div>
@@ -394,7 +416,15 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                   <Legend
                     verticalAlign="top"
                     height={36}
-                    formatter={(value) => (value === 'sale' ? 'বিক্রয় / বাকি দেওয়া' : 'টাকা জমা / আদায়')}
+                    formatter={(value) =>
+                      value === 'sale'
+                        ? biz.features.isNgoSomity
+                          ? 'ঋণ বিতরণ'
+                          : 'বিক্রয় / বাকি দেওয়া'
+                        : biz.features.isNgoSomity
+                        ? 'কিস্তি ও সঞ্চয় আদায়'
+                        : 'টাকা জমা / আদায়'
+                    }
                   />
                   <Bar dataKey="sale" fill="#E11D48" radius={[6, 6, 0, 0]} name="sale" />
                   <Bar dataKey="payment" fill="#059669" radius={[6, 6, 0, 0]} name="payment" />
@@ -410,7 +440,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2 mb-1">
                   <Award className="w-4 h-4 text-amber-600" />
-                  <span>শীর্ষ ৫ জন বাকিদার (Top Debtors)</span>
+                  <span>{biz.features.isNgoSomity ? 'শীর্ষ ৫ জন ঋণগ্রহীতা সদস্য' : 'শীর্ষ ৫ জন বাকিদার (Top Debtors)'}</span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium mb-3">যাদের কাছে সবচেয়ে বেশি টাকা পাওনা রয়েছে</p>
 
@@ -454,7 +484,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                   <PieChartIcon className="w-4 h-4 text-indigo-600" />
                   <span>পেমেন্ট মাধ্যম অনুপাত (Payment Channels)</span>
                 </h3>
-                <p className="text-xs text-slate-500 font-medium mb-3">কাস্টমাররা যে মাধ্যমে টাকা পরিশোধ করছেন</p>
+                <p className="text-xs text-slate-500 font-medium mb-3">{biz.terms.customerPlural} যে মাধ্যমে টাকা পরিশোধ করছেন</p>
 
                 <div className="space-y-3">
                   {paymentMethodsBreakdown.map((pm) => (

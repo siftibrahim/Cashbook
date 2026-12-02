@@ -134,8 +134,9 @@ export class PaymentlyService {
       smsCount,
       amount,
       paymentMethod: params.gatewayId || 'paymently',
+      paymentMode: 'automated_gateway',
       trxId: `PL_INIT_${now}`,
-      status: 'pending',
+      status: 'initiated',
       createdAt: now,
     });
 
@@ -276,30 +277,36 @@ export class PaymentlyService {
         throw new Error('অ্যাক্সেস অস্বীকৃত');
       }
 
-      if (p.status === 'confirmed' || p.status === 'approved') {
+      if (p.status === 'confirmed' || p.status === 'approved' || p.isCredited) {
         return {
           alreadyConfirmed: true,
           userId: p.userId,
           smsCount: Number(p.smsCount || 0),
           amount: Number(p.amount || 0),
           packageName: p.packageName || `${p.smsCount}টি SMS`,
+          nextBal: undefined as number | undefined,
         };
       }
 
       const userRef = col(COLLECTIONS.USERS).doc(p.userId);
       const uSnap = await tx.get(userRef);
-      const curBal = uSnap.exists ? Number(uSnap.data()?.smsBalance ?? 0) : 0;
+      const curBal = uSnap.exists
+        ? Number(uSnap.data()?.smsBalance ?? uSnap.data()?.sms_balance ?? 0)
+        : 0;
       const addedSms = Number(p.smsCount || 0);
       const nextBal = curBal + addedSms;
 
       tx.update(purchaseRef, {
         status: 'confirmed',
+        isCredited: true,
         trxId,
         approvedAt: now,
       });
 
       if (uSnap.exists) {
         tx.update(userRef, { smsBalance: nextBal, lastActiveAt: now });
+      } else {
+        tx.set(userRef, { id: p.userId, smsBalance: nextBal, lastActiveAt: now }, { merge: true });
       }
 
       const notifId = `notif_sms_${now}`;
@@ -322,6 +329,7 @@ export class PaymentlyService {
         smsCount: addedSms,
         amount: Number(p.amount || 0),
         packageName: p.packageName || `${addedSms}টি SMS`,
+        nextBal,
       };
     });
 
@@ -337,7 +345,14 @@ export class PaymentlyService {
       realtimeEvents.broadcastToUser(txResult.userId, 'sms_purchase_confirmed', {
         purchaseId,
         smsCount: txResult.smsCount,
+        smsBalance: txResult.nextBal,
         amount: txResult.amount,
+      });
+      realtimeEvents.broadcastToUser(txResult.userId, 'sms_balance_updated', {
+        smsBalance: txResult.nextBal,
+        addedSms: txResult.smsCount,
+        purchaseId,
+        status: 'confirmed',
       });
     }
 

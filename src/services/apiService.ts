@@ -1693,6 +1693,7 @@ export const userSmsApi = {
     balance: number;
     totalSent: number;
     hasPendingPurchase?: boolean;
+    pendingCount?: number;
     pendingPurchase?: any;
     latestConfirmed?: any;
   }> {
@@ -1701,11 +1702,12 @@ export const userSmsApi = {
         balance: number;
         totalSent: number;
         hasPendingPurchase?: boolean;
+        pendingCount?: number;
         pendingPurchase?: any;
         latestConfirmed?: any;
       }>('/sms/balance');
     } catch {
-      return { balance: 0, totalSent: 0, hasPendingPurchase: false };
+      return { balance: 0, totalSent: 0, hasPendingPurchase: false, pendingCount: 0 };
     }
   },
 

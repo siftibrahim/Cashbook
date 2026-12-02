@@ -48,6 +48,17 @@ export interface BusinessCategoryConfig {
     defaultCreditLimit: number;
     sampleItemPlaceholder: string;
     sampleTxSalePlaceholder: string;
+    accountCategoryLabel: string;
+    accountCategoryAllLabel: string;
+    accountCategoryOptions: {
+      regular: string;
+      vip: string;
+      retail: string;
+      wholesale: string;
+    };
+    creditLimitLabel: string;
+    creditLimitUsageLabel: string;
+    creditLimitShortLabel: string;
   };
   features: {
     hasExpiryAndBatch: boolean;
@@ -115,6 +126,17 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       defaultCreditLimit: 10000,
       sampleItemPlaceholder: 'যেমন: মিনিকেট চাল',
       sampleTxSalePlaceholder: 'যেমন: সয়াবিন তেল, চিনি, মসুর ডাল',
+      accountCategoryLabel: 'কাস্টমার শ্রেণি / ক্যাটাগরি',
+      accountCategoryAllLabel: 'সকল শ্রেণি',
+      accountCategoryOptions: {
+        regular: 'নিয়মিত (Regular)',
+        vip: 'ভিআইপি (VIP)',
+        retail: 'খুচরা কাস্টমার',
+        wholesale: 'পাইকারি কাস্টমার',
+      },
+      creditLimitLabel: 'সর্বোচ্চ বাকি সীমা (Credit Limit)',
+      creditLimitUsageLabel: 'বাকি সীমা ব্যবহার',
+      creditLimitShortLabel: 'বাকি লিমিট',
     },
     features: {
       hasExpiryAndBatch: false,
@@ -180,6 +202,17 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       defaultCreditLimit: 5000,
       sampleItemPlaceholder: 'যেমন: Napa 500mg / Seclo 20mg',
       sampleTxSalePlaceholder: 'যেমন: নাপা এক্সটেন্ড, সেকলো, ইনহেলার',
+      accountCategoryLabel: 'রোগী / ক্রেতার ধরন',
+      accountCategoryAllLabel: 'সকল ধরন',
+      accountCategoryOptions: {
+        regular: 'নিয়মিত রোগী / ক্রেতা',
+        vip: 'বিশেষ / স্থায়ী রোগী',
+        retail: 'খুচরা ক্রেতা',
+        wholesale: 'ক্লিনিক / ফার্মেসি পার্টি',
+      },
+      creditLimitLabel: 'সর্বোচ্চ বাকি সীমা (Credit Limit)',
+      creditLimitUsageLabel: 'বাকি সীমা ব্যবহার',
+      creditLimitShortLabel: 'বাকি লিমিট',
     },
     features: {
       hasExpiryAndBatch: true,
@@ -245,6 +278,17 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       defaultCreditLimit: 25000,
       sampleItemPlaceholder: 'যেমন: BRB কেবল ২.৫, স্টার ফ্যান',
       sampleTxSalePlaceholder: 'যেমন: ইলেকট্রিক তার ২ কয়েল, সুইচ বোর্ড',
+      accountCategoryLabel: 'কাস্টমার / মিস্ত্রির ধরন',
+      accountCategoryAllLabel: 'সকল ধরন',
+      accountCategoryOptions: {
+        regular: 'নিয়মিত কাস্টমার',
+        vip: 'নিয়মিত মিস্ত্রি / কন্ট্রাক্টর',
+        retail: 'খুচরা ক্রেতা',
+        wholesale: 'প্রজেক্ট / পাইকারি পার্টি',
+      },
+      creditLimitLabel: 'সর্বোচ্চ বাকি সীমা (Credit Limit)',
+      creditLimitUsageLabel: 'বাকি সীমা ব্যবহার',
+      creditLimitShortLabel: 'বাকি লিমিট',
     },
     features: {
       hasExpiryAndBatch: false,
@@ -301,6 +345,17 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       defaultCreditLimit: 50000,
       sampleItemPlaceholder: 'সদস্যের নাম',
       sampleTxSalePlaceholder: 'যেমন: ক্ষুদ্র ব্যবসা ঋণ বিতরণ (সাপ্তাহিক কিস্তি)',
+      accountCategoryLabel: 'সদস্যের ধরন / গ্রুপ',
+      accountCategoryAllLabel: 'সকল সদস্যের ধরন',
+      accountCategoryOptions: {
+        regular: 'নিয়মিত সাপ্তাহিক সদস্য',
+        vip: 'বিশেষ / স্থায়ী সদস্য',
+        retail: 'দৈনিক ক্ষুদ্র ঋণ সদস্য',
+        wholesale: 'মাসিক ডিপিএস / উদ্যোক্তা সদস্য',
+      },
+      creditLimitLabel: 'সর্বোচ্চ ঋণের সীমা (Loan Limit)',
+      creditLimitUsageLabel: 'ঋণ সীমা ব্যবহার',
+      creditLimitShortLabel: 'ঋণের সীমা',
     },
     features: {
       hasExpiryAndBatch: false,
@@ -365,6 +420,17 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       defaultCreditLimit: 50000,
       sampleItemPlaceholder: 'যেমন: সয়াবিন তেল ৫ লিটার (কার্টুন)',
       sampleTxSalePlaceholder: 'যেমন: তেল ১০ কার্টুন, চিনি ৫ বস্তা (চালান)',
+      accountCategoryLabel: 'পার্টি / রিটেইলারের ধরন',
+      accountCategoryAllLabel: 'সকল পার্টি ধরন',
+      accountCategoryOptions: {
+        regular: 'নিয়মিত রিটেইলার',
+        vip: 'বিশেষ / ভিআইপি পার্টি',
+        retail: 'খুচরা দোকানদার',
+        wholesale: 'সাব-ডিলার / পাইকারি পার্টি',
+      },
+      creditLimitLabel: 'সর্বোচ্চ পার্টি বাকি সীমা (Credit Limit)',
+      creditLimitUsageLabel: 'পার্টি সীমা ব্যবহার',
+      creditLimitShortLabel: 'পার্টি লিমিট',
     },
     features: {
       hasExpiryAndBatch: false,

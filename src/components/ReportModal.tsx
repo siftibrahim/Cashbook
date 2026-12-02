@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Customer, Transaction, StoreProfile } from '../types';
 import { formatMoney, formatBanglaDate, getTodayDateString } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import { executeSafePrint, downloadReceiptPDF, downloadReceiptImage } from '../utils/printHelper';
 import {
   Printer,
@@ -39,6 +40,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
 
   if (!isOpen || !customer) return null;
 
+  const biz = getBusinessProfile(store.businessType);
   const today = getTodayDateString();
 
   // Safe Non-Crashing Print Handler
@@ -71,8 +73,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({
 
   // Send receipt via WhatsApp
   const handleSendWhatsApp = () => {
-    let msg = `*${store.name} — কাস্টমার বাকি মেমো*\n`;
-    msg += `👤 কাস্টমার: *${customer.name}*\n`;
+    const memoTitle = biz.features.isNgoSomity
+      ? 'সদস্য ঋণ ও কিস্তি পাসবই মেমো'
+      : `${biz.terms.customerSingular} বাকি মেমো`;
+    let msg = `*${store.name} — ${memoTitle}*\n`;
+    msg += `👤 ${biz.terms.customerSingular}: *${customer.name}*\n`;
     if (customer.phone) msg += `📞 মোবাইল: ${customer.phone}\n`;
     if (customer.address) msg += `📍 ঠিকানা: ${customer.address}\n`;
     msg += `📅 তারিখ: ${formatBanglaDate(today)}\n`;
@@ -80,14 +85,19 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     msg += `*সর্বশেষ লেনদেনের হিসাব:*\n`;
 
     transactions.slice(0, 8).forEach((t) => {
-      msg += `• ${formatBanglaDate(t.date)}: ${
-        t.type === 'sale' ? '🔴 দিলাম ৳' : '🟢 পেলাম ৳'
-      }${formatMoney(t.amount)} (${t.description || '-'})\n`;
+      const actionText = biz.features.isNgoSomity
+        ? t.type === 'sale'
+          ? '🔴 ঋণ দিলাম ৳'
+          : '🟢 কিস্তি পেলাম ৳'
+        : t.type === 'sale'
+        ? '🔴 দিলাম ৳'
+        : '🟢 পেলাম ৳';
+      msg += `• ${formatBanglaDate(t.date)}: ${actionText}${formatMoney(t.amount)} (${t.description || '-'})\n`;
     });
 
     msg += `━━━━━━━━━━━━━━━━━━━━\n`;
-    msg += `💰 *বর্তমান মোট বকেয়া: ৳ ${formatMoney(customer.balance)}*\n\n`;
-    msg += `দোকান: ${store.name} (প্রো: ${store.owner})\n`;
+    msg += `💰 *${biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি' : 'বর্তমান মোট বকেয়া'}: ৳ ${formatMoney(customer.balance)}*\n\n`;
+    msg += `${biz.terms.orgNameLabel}: ${store.name} (${biz.terms.ownerLabel}: ${store.owner})\n`;
     msg += `📞 যোগাযোগ: ${store.phone}`;
 
     const cleanPhone = customer.phone ? customer.phone.replace(/[^0-9]/g, '') : '';
@@ -110,18 +120,24 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   };
 
   const handleCopyText = () => {
-    let text = `*${store.name} — হিসাব স্টেটমেন্ট*\n`;
-    text += `কাস্টমার: ${customer.name} | মোবাইল: ${customer.phone || '-'}\n`;
+    const stmtTitle = biz.features.isNgoSomity ? 'সদস্য ঋণ ও কিস্তি স্টেটমেন্ট' : 'হিসাব স্টেটমেন্ট';
+    let text = `*${store.name} — ${stmtTitle}*\n`;
+    text += `${biz.terms.customerSingular}: ${customer.name} | মোবাইল: ${customer.phone || '-'}\n`;
     text += `তারিখ: ${formatBanglaDate(today)}\n`;
     text += `-----------------------------------------\n`;
     transactions.slice(0, 10).forEach((t) => {
-      text += `${formatBanglaDate(t.date)}: ${t.type === 'sale' ? 'দিলাম ৳' : 'পেলাম ৳'}${formatMoney(
-        t.amount
-      )} (${t.description || '-'})\n`;
+      const actionText = biz.features.isNgoSomity
+        ? t.type === 'sale'
+          ? 'ঋণ দিলাম ৳'
+          : 'কিস্তি পেলাম ৳'
+        : t.type === 'sale'
+        ? 'দিলাম ৳'
+        : 'পেলাম ৳';
+      text += `${formatBanglaDate(t.date)}: ${actionText}${formatMoney(t.amount)} (${t.description || '-'})\n`;
     });
     text += `-----------------------------------------\n`;
-    text += `*বর্তমান মোট বকেয়া: ৳ ${formatMoney(customer.balance)}*\n`;
-    text += `দোকান: ${store.name} | ফোন: ${store.phone}`;
+    text += `*${biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি' : 'বর্তমান মোট বকেয়া'}: ৳ ${formatMoney(customer.balance)}*\n`;
+    text += `${biz.terms.orgNameLabel}: ${store.name} | ফোন: ${store.phone}`;
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -187,11 +203,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             </div>
             <h2 className="text-2xl font-black tracking-tight text-slate-950">{store.name}</h2>
             <p className="text-xs text-slate-900 font-bold mt-0.5">
-              প্রো: {store.owner} | 📞 {store.phone}
+              {biz.terms.ownerLabel}: {store.owner} | 📞 {store.phone}
             </p>
             <p className="text-[11px] text-slate-700 font-medium">{store.address}</p>
             <span className="inline-block mt-2 px-3.5 py-0.5 rounded-full bg-slate-100 border border-slate-800 text-[11px] font-black text-slate-950 uppercase">
-              কাস্টমার বাকি মেমো
+              {biz.features.isNgoSomity ? 'সদস্য ঋণ ও কিস্তি পাসবই মেমো' : `${biz.terms.customerSingular} বাকি মেমো`}
             </span>
           </div>
 
@@ -199,7 +215,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
           <div className="flex justify-between text-xs bg-slate-100 p-3.5 rounded-2xl border border-slate-400">
             <div>
               <p>
-                <span className="text-slate-700 font-bold">কাস্টমার:</span>{' '}
+                <span className="text-slate-700 font-bold">{biz.terms.customerSingular}:</span>{' '}
                 <strong className="text-slate-950 font-black text-sm">{customer.name}</strong>
               </p>
               <p className="mt-0.5">
@@ -219,7 +235,9 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <span className="font-black text-slate-950">{formatBanglaDate(today)}</span>
               </p>
               <div className="mt-1">
-                <span className="text-slate-700 font-bold text-[11px]">বর্তমান মোট বকেয়া:</span>
+                <span className="text-slate-700 font-bold text-[11px]">
+                  {biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি:' : 'বর্তমান মোট বকেয়া:'}
+                </span>
                 <strong className="text-red-700 font-black text-lg block leading-tight">
                   ৳ {formatMoney(customer.balance)}
                 </strong>
@@ -234,11 +252,15 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <tr>
                   <th className="p-2.5 border-r border-slate-600">তারিখ</th>
                   <th className="p-2.5 border-r border-slate-600">বিবরণ</th>
-                  <th className="p-2.5 text-right border-r border-slate-600 text-red-700">দিলাম (৳)</th>
-                  <th className="p-2.5 text-right border-r border-slate-600 text-emerald-800">
-                    পেলাম (৳)
+                  <th className="p-2.5 text-right border-r border-slate-600 text-red-700">
+                    {biz.features.isNgoSomity ? 'ঋণ দিলাম (৳)' : 'দিলাম (৳)'}
                   </th>
-                  <th className="p-2.5 text-right text-slate-950">জের (৳)</th>
+                  <th className="p-2.5 text-right border-r border-slate-600 text-emerald-800">
+                    {biz.features.isNgoSomity ? 'কিস্তি পেলাম (৳)' : 'পেলাম (৳)'}
+                  </th>
+                  <th className="p-2.5 text-right text-slate-950">
+                    {biz.features.isNgoSomity ? 'স্থিতি (৳)' : 'জের (৳)'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-400">
@@ -256,7 +278,14 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                         <div className="text-[10px] text-slate-700 font-medium">{t.time}</div>
                       </td>
                       <td className="p-2.5 border-r border-slate-400 font-bold text-slate-950">
-                        {t.description || (t.type === 'sale' ? 'পণ্য বাকি' : 'জমা')}
+                        {t.description ||
+                          (t.type === 'sale'
+                            ? biz.features.isNgoSomity
+                              ? 'ঋণ প্রদান'
+                              : 'পণ্য বাকি'
+                            : biz.features.isNgoSomity
+                            ? 'কিস্তি জমা'
+                            : 'জমা')}
                       </td>
                       <td className="p-2.5 text-right border-r border-slate-400 font-black text-red-700 whitespace-nowrap">
                         {t.type === 'sale' ? formatMoney(t.amount) : '-'}
@@ -277,7 +306,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
           {/* Signatures */}
           <div className="pt-6 flex justify-between text-xs text-slate-800 font-bold">
             <div className="text-center">
-              <div className="border-t-2 border-slate-600 pt-1 px-4 font-bold">কাস্টমারের স্বাক্ষর</div>
+              <div className="border-t-2 border-slate-600 pt-1 px-4 font-bold">{biz.terms.customerSingular}-এর স্বাক্ষর</div>
             </div>
             <div className="text-center">
               <div className="border-t-2 border-slate-600 pt-1 px-4 font-bold">{store.name}</div>

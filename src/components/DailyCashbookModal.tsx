@@ -7,6 +7,7 @@ import {
   getExpenseCategoryLabel,
   formatBanglaDate,
 } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import {
   X,
   PlusCircle,
@@ -97,6 +98,7 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
 
   if (!isOpen) return null;
 
+  const biz = getBusinessProfile(store.businessType);
   const currency = store.currencySymbol || '৳';
 
   const handleSave = (e: React.FormEvent) => {
@@ -126,7 +128,13 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
     setDescription('');
     setIsAddOpen(false);
     if (onShowToast) {
-      onShowToast(type === 'expense' ? 'দোকান খরচ যুক্ত হয়েছে!' : 'অন্যান্য আয় যুক্ত হয়েছে!');
+      onShowToast(
+        type === 'expense'
+          ? biz.features.isNgoSomity
+            ? 'অফিস খরচ যুক্ত হয়েছে!'
+            : 'দোকান খরচ যুক্ত হয়েছে!'
+          : 'অন্যান্য আয় যুক্ত হয়েছে!'
+      );
     }
   };
 
@@ -147,7 +155,7 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
-                <span>দৈনিক ক্যাশ খাতা ও দোকান খরচ</span>
+                <span>{biz.features.isNgoSomity ? 'দৈনিক ক্যাশ খাতা ও অফিস খরচ' : 'দৈনিক ক্যাশ খাতা ও প্রতিষ্ঠান খরচ'}</span>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-teal-800/80 border border-teal-600 text-teal-200">
                   Daily Cashbook
                 </span>
@@ -224,7 +232,7 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
                       type === 'expense' ? 'bg-red-600 text-white' : 'text-slate-600'
                     }`}
                   >
-                    দোকান খরচ
+                    {biz.features.isNgoSomity ? 'অফিস খরচ' : 'দোকান খরচ'}
                   </button>
                   <button
                     type="button"
@@ -250,11 +258,13 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
                     >
                       <option value="tea_snacks">আপ্যায়ন / চা-নাস্তা</option>
                       <option value="transport">যাতায়াত / পরিবহন</option>
-                      <option value="shop_rent">দোকান ভাড়া</option>
+                      <option value="shop_rent">{biz.features.isNgoSomity ? 'অফিস ভাড়া' : 'দোকান ভাড়া'}</option>
                       <option value="electricity">বিদ্যুৎ বিল</option>
-                      <option value="staff_salary">স্টাফ বেতন</option>
-                      <option value="inventory_purchase">মালামাল ক্রয়</option>
-                      <option value="maintenance">মেরামত / ডেকোরেশন</option>
+                      <option value="staff_salary">স্টাফ / কর্মী বেতন</option>
+                      <option value="inventory_purchase">
+                        {biz.features.isNgoSomity ? 'কাগজপত্র / পাসবই ক্রয়' : 'মালামাল ক্রয়'}
+                      </option>
+                      <option value="maintenance">মেরামত / রক্ষণাবেক্ষণ</option>
                       <option value="other">অন্যান্য খরচ</option>
                     </select>
                   </div>
@@ -268,7 +278,9 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-teal-500"
                     >
                       <option value="other">অন্যান্য নগদ আয়</option>
-                      <option value="inventory_purchase">পুরাতন মালামাল বিক্রয়</option>
+                      <option value="inventory_purchase">
+                        {biz.features.isNgoSomity ? 'ভর্তি ফরম / পাসবই ফি' : 'পুরাতন মালামাল বিক্রয়'}
+                      </option>
                     </select>
                   </div>
                 )}
@@ -330,13 +342,15 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
                 {currency} {formatMoney(summary.totalCashIn)}
               </p>
               <div className="text-[11px] text-slate-400 font-medium mt-1">
-                কাস্টমার জমা: {currency} {formatMoney(summary.dailyCustomerCollection)}
+                {biz.terms.customerSingular} জমা: {currency} {formatMoney(summary.dailyCustomerCollection)}
               </div>
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-500">মোট দোকান খরচ (ক্যাশ আউট)</span>
+                <span className="text-xs font-bold text-slate-500">
+                  {biz.features.isNgoSomity ? 'মোট অফিস খরচ (ক্যাশ আউট)' : 'মোট প্রতিষ্ঠান খরচ (ক্যাশ আউট)'}
+                </span>
                 <TrendingDown className="w-4 h-4 text-red-600" />
               </div>
               <p className="text-lg sm:text-xl font-black text-red-600">

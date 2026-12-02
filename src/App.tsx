@@ -186,7 +186,6 @@ export const App: React.FC = () => {
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [qrProduct, setQrProduct] = useState<Product | null>(null);
   const [qrCustomer, setQrCustomer] = useState<Customer | null>(null);
-  const [qrPaymentAmount, setQrPaymentAmount] = useState<number | undefined>(undefined);
 
   // Scanner state
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
@@ -290,21 +289,12 @@ export const App: React.FC = () => {
   const handleOpenProductQr = (prod: Product) => {
     setQrProduct(prod);
     setQrCustomer(null);
-    setQrPaymentAmount(undefined);
     setIsQrModalOpen(true);
   };
 
   const handleOpenCustomerQr = (cust: Customer) => {
     setQrCustomer(cust);
     setQrProduct(null);
-    setQrPaymentAmount(undefined);
-    setIsQrModalOpen(true);
-  };
-
-  const handleOpenPaymentQr = (amount?: number) => {
-    setQrProduct(null);
-    setQrCustomer(null);
-    setQrPaymentAmount(amount);
     setIsQrModalOpen(true);
   };
 
@@ -950,6 +940,13 @@ export const App: React.FC = () => {
     };
 
     if (editingCustomer) {
+      const resolvedCreditLimit =
+        data.creditLimit !== undefined && data.creditLimit !== null
+          ? data.creditLimit
+          : store.defaultCreditLimit !== undefined
+          ? store.defaultCreditLimit
+          : biz.terms.defaultCreditLimit;
+
       const updatedCust: Customer = {
         ...editingCustomer,
         ...extraMeta,
@@ -957,7 +954,7 @@ export const App: React.FC = () => {
         phone: rawPhone,
         address: data.address.trim(),
         category: data.category || 'regular',
-        creditLimit: data.creditLimit || store.defaultCreditLimit || 10000,
+        creditLimit: resolvedCreditLimit,
         notes: data.notes?.trim() || '',
         updatedAt: Date.now(),
       };
@@ -967,6 +964,13 @@ export const App: React.FC = () => {
     } else {
       const uniqueSuffix = Math.random().toString(36).substring(2, 8);
       const newId = `cust_${Date.now()}_${uniqueSuffix}`;
+      const resolvedCreditLimit =
+        data.creditLimit !== undefined && data.creditLimit !== null
+          ? data.creditLimit
+          : store.defaultCreditLimit !== undefined
+          ? store.defaultCreditLimit
+          : biz.terms.defaultCreditLimit;
+
       const newCust: Customer = {
         id: newId,
         ...extraMeta,
@@ -975,7 +979,7 @@ export const App: React.FC = () => {
         address: data.address.trim(),
         balance: data.openingBalance || 0,
         category: data.category || 'regular',
-        creditLimit: data.creditLimit || store.defaultCreditLimit || 10000,
+        creditLimit: resolvedCreditLimit,
         notes: data.notes?.trim() || '',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -1739,7 +1743,6 @@ export const App: React.FC = () => {
               onOpenNotifications={() => setIsNotificationModalOpen(true)}
               onOpenPermissions={() => setIsPermissionsModalOpen(true)}
               onOpenSms={() => handleOpenSms()}
-              onOpenQrCode={() => setIsQrModalOpen(true)}
               unreadNotificationsCount={unreadNotificationsCount}
               smsBalance={userSmsBalance}
             />
@@ -1785,14 +1788,18 @@ export const App: React.FC = () => {
                     }}
                     onOpenReport={() => setIsReportModalOpen(true)}
                     onOpenInvoice={handleOpenInvoice}
-                    onOpenSms={(c) =>
+                    onOpenSms={(c) => {
+                      const bizProfile = getBusinessProfile(store.businessType);
+                      const msgText = bizProfile.features.isNgoSomity
+                        ? `আসসালামু আলাইকুম ${c.name}, ${store.name}-এ আপনার চলমান ঋণ স্থিতি ৳${c.balance || 0}। নির্ধারিত কিস্তি পরিশোধ করার অনুরোধ রইল। ধন্যবাদ!`
+                        : `শ্রদ্ধেয় ${c.name}, ${store.name}-এ আপনার বর্তমান বকেয়ার পরিমাণ ৳${c.balance || 0} টাকা। দ্রুত পরিশোধ করার বিনীত অনুরোধ রইল। ধন্যবাদ!`;
                       handleOpenSms({
                         phone: c.phone,
                         customerName: c.name,
                         dueAmount: Number(c.balance || 0),
-                        message: `শ্রদ্ধেয় ${c.name}, ${store.name}-এ আপনার বর্তমান বকেয়ার পরিমাণ ৳${c.balance || 0} টাকা। দ্রুত পরিশোধ করার বিনীত অনুরোধ রইল। ধন্যবাদ!`,
-                      })
-                    }
+                        message: msgText,
+                      });
+                    }}
                     onOpenQrCode={(c) => handleOpenCustomerQr(c)}
                   />
                 </motion.div>
@@ -1904,7 +1911,6 @@ export const App: React.FC = () => {
                             onCompleteSale={handleCompletePosSale}
                             onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
                             onOpenScanner={() => handleOpenScanner('pos')}
-                            onOpenPaymentQr={(amt) => handleOpenPaymentQr(amt)}
                             onOpenSms={(phone, msg, name) =>
                               handleOpenSms({ phone, message: msg, customerName: name })
                             }
@@ -2253,7 +2259,9 @@ export const App: React.FC = () => {
         dueAmount={smsDueAmount}
         storeName={store.name}
         currencySymbol={store.currencySymbol || '৳'}
+        businessType={store.businessType}
         initialTab={smsActiveTab}
+        onBalanceChanged={handleRefreshSmsStatus}
         onClose={() => {
           setIsUserSmsModalOpen(false);
           setSmsPrefillPhone('');
@@ -2274,7 +2282,6 @@ export const App: React.FC = () => {
               setIsQrModalOpen(false);
               setQrProduct(null);
               setQrCustomer(null);
-              setQrPaymentAmount(undefined);
             }}
             store={store}
             products={products}

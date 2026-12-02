@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { userSmsApi, subscriptionApi } from '../../services/apiService';
 import { SmsPackageItem, UserSmsLog, SystemPaymentSettings } from '../../types/adminTypes';
 import { formatMoney } from '../../utils/storage';
+import { getBusinessProfile } from '../../utils/businessProfile';
 import {
   Smartphone,
   Send,
@@ -36,6 +37,7 @@ interface UserSmsModalProps {
   storeName?: string;
   dueAmount?: number;
   currencySymbol?: string;
+  businessType?: string;
   onBalanceChanged?: () => void;
 }
 
@@ -50,13 +52,17 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   storeName = '',
   dueAmount,
   currencySymbol = '৳',
+  businessType,
   onBalanceChanged,
 }) => {
+  const biz = getBusinessProfile(businessType);
   const [activeTab, setActiveTab] = useState<'send' | 'packages' | 'history'>(initialTab);
   const [balance, setBalance] = useState<number>(0);
   const [pendingPurchase, setPendingPurchase] = useState<any>(null);
+  const [pendingCount, setPendingCount] = useState<number>(0);
   const [hasPendingPurchase, setHasPendingPurchase] = useState<boolean>(false);
   const [latestConfirmed, setLatestConfirmed] = useState<any>(null);
+  const [purchases, setPurchases] = useState<any[]>([]);
   const [paymentSettings, setPaymentSettings] = useState<SystemPaymentSettings | null>(null);
   const [packages, setPackages] = useState<SmsPackageItem[]>([]);
   const [logs, setLogs] = useState<UserSmsLog[]>([]);
@@ -85,30 +91,36 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
       if (initialMessage) {
         setMessage(initialMessage);
       } else if (customerName && dueAmount !== undefined && dueAmount > 0) {
+        const orgFallback = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
         setMessage(
-          `আসসালামু আলাইকুম ${customerName} ভাই, ${storeName || 'দোকান'}-এ আপনার বর্তমান বকেয়া বাকি ${currencySymbol} ${formatMoney(dueAmount)}। সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${storeName || 'দোকান'}`
+          biz.features.isNgoSomity
+            ? `আসসালামু আলাইকুম ${customerName}, ${orgFallback}-এ আপনার চলমান ঋণ স্থিতি ${currencySymbol} ${formatMoney(dueAmount)}। নির্ধারিত কিস্তি পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
+            : `আসসালামু আলাইকুম ${customerName} ভাই, ${orgFallback}-এ আপনার বর্তমান বকেয়া বাকি ${currencySymbol} ${formatMoney(dueAmount)}। সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
         );
       }
     }
-  }, [isOpen, initialPhone, initialMessage, initialTab, customerName, dueAmount, storeName, currencySymbol]);
+  }, [isOpen, initialPhone, initialMessage, initialTab, customerName, dueAmount, storeName, currencySymbol, biz.features.isNgoSomity]);
 
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [balRes, pkgRes, logsRes, paySettingsRes] = await Promise.all([
-        userSmsApi.getBalance().catch(() => ({ balance: 0, hasPendingPurchase: false })),
+      const [balRes, pkgRes, logsRes, paySettingsRes, myPurchasesRes] = await Promise.all([
+        userSmsApi.getBalance().catch(() => ({ balance: 0, hasPendingPurchase: false, pendingCount: 0 })),
         userSmsApi.getPackages().catch(() => []),
         userSmsApi.getLogs().catch(() => []),
         subscriptionApi.getPaymentSettings().catch(() => null),
+        userSmsApi.getMyPurchases().catch(() => []),
       ]);
       const balData = balRes as any;
       setBalance(balData?.balance || 0);
       setHasPendingPurchase(!!balData?.hasPendingPurchase);
       setPendingPurchase(balData?.pendingPurchase || null);
+      setPendingCount(Number(balData?.pendingCount || (balData?.hasPendingPurchase ? 1 : 0)));
       setLatestConfirmed(balData?.latestConfirmed || null);
       if (paySettingsRes) setPaymentSettings(paySettingsRes);
       setPackages(Array.isArray(pkgRes) ? pkgRes : (pkgRes as any)?.packages || []);
       setLogs(Array.isArray(logsRes) ? logsRes : (logsRes as any)?.logs || []);
+      setPurchases(Array.isArray(myPurchasesRes) ? myPurchasesRes : []);
     } catch (err) {
       console.warn('Failed to load SMS data:', err);
     } finally {
@@ -165,14 +177,6 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   const handlePurchasePackage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPkg) return;
-    if (balance > 0) {
-      onShowToast(`⚠️ আপনার বর্তমান প্যাকেজে এখনও ${balance}টি SMS অবশিষ্ট আছে! বর্তমান প্যাকেজ শেষ হওয়ার পরই নতুন প্যাকেজ নেওয়া যাবে।`);
-      return;
-    }
-    if (hasPendingPurchase) {
-      onShowToast(`⚠️ আপনার একটি পূর্ববর্তী রিকোয়েস্ট (TrxID: ${pendingPurchase?.trxId || ''}) ইতিমধ্যে পেন্ডিং রয়েছে! অ্যাডমিনের অনুমোদনের অপেক্ষা করুন।`);
-      return;
-    }
     if (!trxId.trim() || !senderNumber.trim()) {
       onShowToast('অনুগ্রহ করে ট্রানজেকশন আইডি (TrxID) ও প্রেরক নম্বর দিন');
       return;
@@ -188,13 +192,12 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
       });
 
       if (res?.purchaseId || res?.message) {
-        onShowToast('✅ এসএমএস প্যাকেজ কেনার অনুরোধ সফলভাবে জমা হয়েছে! সুপার অ্যাডমিন অনুমোদন করলেই ব্যালেন্সে SMS যোগ হবে।');
+        onShowToast('✅ এসএমএস প্যাকেজ কেনার অনুরোধ সফলভাবে জমা হয়েছে! অনুমোদনের পর বর্তমান ব্যালেন্সের সাথে SMS যোগ হবে।');
         setSelectedPkg(null);
         setTrxId('');
         setSenderNumber('');
         onBalanceChanged?.();
         loadData();
-        setActiveTab('history');
       } else {
         onShowToast(`❌ রিকোয়েস্ট ব্যর্থ: ${res?.message || 'ত্রুটি'}`);
       }
@@ -207,14 +210,6 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
   const handleOnlineCheckout = async () => {
     if (!selectedPkg) return;
-    if (balance > 0) {
-      onShowToast(`⚠️ আপনার বর্তমান প্যাকেজে এখনও ${balance}টি SMS অবশিষ্ট আছে! বর্তমান প্যাকেজ শেষ হওয়ার পরই নতুন প্যাকেজ নেওয়া যাবে।`);
-      return;
-    }
-    if (hasPendingPurchase) {
-      onShowToast(`⚠️ আপনার পূর্ববর্তী অনুরোধ (TrxID: ${pendingPurchase?.trxId || ''}) ইতিমধ্যে পেন্ডিং রয়েছে! অ্যাডমিনের অনুমোদনের অপেক্ষা করুন।`);
-      return;
-    }
 
     setIsGatewayLoading(true);
     try {
@@ -262,7 +257,9 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                 )}
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                কাস্টমারদের বাকি তাগাদা, জমার রশিদ ও কাস্টম এসএমএস সরাসরি পাঠান
+                {biz.features.isNgoSomity
+                  ? 'সদস্যদের কিস্তি রিমাইন্ডার, সঞ্চয় রশিদ ও কাস্টম এসএমএস সরাসরি পাঠান'
+                  : `${biz.terms.customerPlural}দের বাকি তাগাদা, জমার রশিদ ও কাস্টম এসএমএস সরাসরি পাঠান`}
               </p>
             </div>
           </div>
@@ -354,7 +351,12 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                     type="button"
                     onClick={() => {
                       setSmsType('tagada');
-                      setMessage(`সম্মানিত গ্রাহক, আপনার দোকানে বকেয়া আছে। অনুগ্রহ করে দ্রুত পরিশোধ করুন। ধন্যবাদ - আপনার দোকান`);
+                      const org = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
+                      setMessage(
+                        biz.features.isNgoSomity
+                          ? `সম্মানিত সদস্য, ${org}-এ আপনার নির্ধারিত কিস্তি পরিশোধের অনুরোধ রইল। ধন্যবাদ - ${org}`
+                          : `সম্মানিত গ্রাহক, ${org}-এ আপনার বকেয়া পরিশোধের অনুরোধ রইল। ধন্যবাদ - ${org}`
+                      );
                     }}
                     className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
                       smsType === 'tagada'
@@ -362,14 +364,19 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                         : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800'
                     }`}
                   >
-                    বাকি তাগাদা
+                    {biz.features.isNgoSomity ? 'কিস্তি রিমাইন্ডার' : 'বাকি তাগাদা'}
                   </button>
 
                   <button
                     type="button"
                     onClick={() => {
                       setSmsType('deposit');
-                      setMessage(`সম্মানিত গ্রাহক, আপনার দোকানে জমা গ্রহণ করা হয়েছে। ধন্যবাদ - আপনার দোকান`);
+                      const org = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
+                      setMessage(
+                        biz.features.isNgoSomity
+                          ? `সম্মানিত সদস্য, ${org}-এ আপনার কিস্তি ও সঞ্চয় জমা গ্রহণ করা হয়েছে। ধন্যবাদ - ${org}`
+                          : `সম্মানিত গ্রাহক, ${org}-এ আপনার জমা গ্রহণ করা হয়েছে। ধন্যবাদ - ${org}`
+                      );
                     }}
                     className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
                       smsType === 'deposit'
@@ -450,64 +457,57 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
           {/* TAB 2: SMS PACKAGES */}
           {activeTab === 'packages' && (
             <div className="space-y-4">
-              {/* Case 1: Pending SMS Purchase Banner */}
+              {/* Non-blocking status info for pending purchases */}
               {hasPendingPurchase && pendingPurchase && (
-                <div className="p-4 rounded-2xl bg-amber-500/15 border-2 border-amber-500/40 space-y-2">
-                  <div className="flex items-center justify-between">
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Clock className="w-4 h-4 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
                       <span className="text-xs font-black text-amber-300">
-                        এসএমএস প্যাকেজ রিকোয়েস্ট পেন্ডিং রয়েছে
+                        {pendingCount > 1
+                          ? `${pendingCount}টি প্যাকেজ অনুরোধ অনুমোদনের অপেক্ষায় রয়েছে`
+                          : '১টি প্যাকেজ অনুরোধ অনুমোদনের অপেক্ষায় রয়েছে'}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/30">
-                      TrxID: {pendingPurchase.trxId}
-                    </span>
-                  </div>
-                  <p className="text-xs text-amber-100/90 leading-relaxed">
-                    আপনি <strong>{pendingPurchase.smsCount}টি SMS</strong> (৳{formatMoney(pendingPurchase.amount)}) ক্রয়ের অনুরোধ পাঠিয়েছেন। সুপার অ্যাডমিন পেমেন্ট ভেরিফাই করে এক্সেপ্ট করলেই স্বয়ংক্রিয়ভাবে আপনার ব্যালেন্সে যুক্ত হয়ে যাবে।
-                  </p>
-                  <div className="pt-1 flex items-center justify-between text-[11px] text-amber-300">
-                    <span>স্ট্যাটাস: পেন্ডিং (অ্যাডমিন অনুমোদনের অপেক্ষায়)</span>
                     <button
                       type="button"
                       onClick={() => loadData()}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold flex items-center gap-1 cursor-pointer transition"
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      <span>স্ট্যাটাস রিফ্রেশ</span>
+                      <span>রিফ্রেশ</span>
                     </button>
                   </div>
+                  <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                    সর্বশেষ অনুরোধ: <strong>{pendingPurchase.smsCount}টি SMS</strong> (TrxID: {pendingPurchase.trxId})। চাইলে নিচে থেকে আরও নতুন প্যাকেজ কিনতে পারবেন।
+                  </p>
                 </div>
               )}
 
-              {/* Case 2: Exclusivity - Balance still remaining */}
-              {!hasPendingPurchase && balance > 0 && (
-                <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-start gap-3">
-                  <ShieldCheck className="w-5 h-5 text-teal-400 shrink-0 mt-0.5" />
-                  <div className="text-xs space-y-1">
-                    <p className="font-black text-teal-300">
-                      আপনার বর্তমান প্যাকেজে এখনও {balance}টি SMS অবশিষ্ট রয়েছে!
-                    </p>
-                    <p className="text-slate-400 leading-relaxed">
-                      নিয়মানুযায়ী একটি SMS প্যাকেজ চলাকালীন অন্য প্যাকেজ নেওয়া যায় না। বর্তমান প্যাকেজের সকল SMS শেষ (০ টি) হওয়ার পরই কেবল পরবর্তী নতুন প্যাকেজ কিনতে পারবেন।
-                    </p>
-                  </div>
+              {/* Additive balance info — unlimited repeat purchases allowed */}
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <p className="font-black text-emerald-300">
+                    {balance > 0
+                      ? `বর্তমান ব্যালেন্স ${balance}টি SMS — যত খুশি তত নতুন প্যাকেজ কিনতে পারবেন!`
+                      : 'যেকোনো সময় পছন্দমতো SMS প্যাকেজ কিনুন'}
+                  </p>
+                  <p className="text-slate-300 leading-relaxed text-[11px]">
+                    {balance > 0
+                      ? `নতুন প্যাকেজ কিনলে কেনা SMS গুলো স্বয়ংক্রিয়ভাবে আপনার বর্তমান ${balance}টি SMS-এর সাথে যোগ হবে (${balance} + নতুন SMS)।`
+                      : 'অনলাইনে পেমেন্ট করলে সাথে সাথে ব্যালেন্সে যোগ হবে, অথবা ম্যানুয়াল TrxID দিয়েও কিনতে পারবেন।'}
+                  </p>
                 </div>
-              )}
+              </div>
 
               {!selectedPkg ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {packages.map((pkg) => {
-                    const isBlocked = balance > 0 || hasPendingPurchase;
-                    return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {packages.map((pkg) => (
                       <div
                         key={pkg.id}
-                        className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 relative group ${
-                          isBlocked
-                            ? 'bg-slate-950/40 border-slate-800/80 opacity-75'
-                            : 'bg-slate-950/70 border-slate-800 hover:border-amber-500/50'
-                        }`}
+                        className="p-4 rounded-2xl border bg-slate-950/70 border-slate-800 hover:border-amber-500/50 transition-all flex flex-col justify-between gap-3 relative group"
                       >
                         {pkg.isPopular && (
                           <span className="absolute -top-2.5 right-3 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black uppercase tracking-wide">
@@ -526,40 +526,62 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                               ({pkg.smsCount} টি SMS - প্রতি SMS {pkg.ratePerSms})
                             </span>
                           </div>
+                          {balance > 0 && (
+                            <p className="text-[11px] text-emerald-400 font-bold mt-1.5">
+                              কিনলে মোট ব্যালেন্স হবে: {balance + Number(pkg.smsCount || 0)}টি SMS
+                            </p>
+                          )}
                         </div>
 
                         <button
                           type="button"
-                          disabled={isBlocked}
-                          onClick={() => {
-                            if (isBlocked) {
-                              if (hasPendingPurchase) {
-                                onShowToast('⚠️ পূর্বের অনুরোধ ইতিমধ্যে পেন্ডিং রয়েছে!');
-                              } else {
-                                onShowToast(`⚠️ ব্যালেন্স অবশিষ্ট (${balance}টি)! শূন্য (০) হওয়ার পর নতুন প্যাক নেওয়া যাবে।`);
-                              }
-                              return;
-                            }
-                            setSelectedPkg(pkg);
-                          }}
-                          className={`w-full py-2.5 rounded-xl font-black text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-md ${
-                            isBlocked
-                              ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                              : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                          }`}
+                          onClick={() => setSelectedPkg(pkg)}
+                          className="w-full py-2.5 rounded-xl font-black text-xs transition flex items-center justify-center gap-1.5 cursor-pointer shadow-md bg-amber-500 hover:bg-amber-400 text-slate-950"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>
-                            {hasPendingPurchase
-                              ? 'অনুরোধ পেন্ডিং আছে'
-                              : balance > 0
-                              ? `ব্যালেন্স অবশিষ্ট (${balance}টি)`
-                              : 'এই প্যাকেজটি কিনুন'}
-                          </span>
+                          <span>এই প্যাকেজটি কিনুন</span>
                         </button>
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
+
+                  {purchases.length > 0 && (
+                    <div className="pt-2 border-t border-slate-800 space-y-2">
+                      <h4 className="text-xs font-black text-slate-300">সাম্প্রতিক প্যাকেজ ক্রয়ের তালিকা</h4>
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {purchases.slice(0, 8).map((p: any) => (
+                          <div
+                            key={p.id}
+                            className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold text-white truncate">
+                                {p.packageName || 'SMS প্যাকেজ'} ({p.smsCount}টি SMS)
+                              </p>
+                              <p className="text-[10px] text-slate-400 font-mono truncate">
+                                ৳{formatMoney(p.amount)} • {p.paymentMethod || 'online'} • TrxID: {p.trxId || 'N/A'}
+                              </p>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                                p.status === 'confirmed' || p.status === 'approved'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                  : p.status === 'rejected' || p.status === 'cancelled'
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              }`}
+                            >
+                              {p.status === 'confirmed' || p.status === 'approved'
+                                ? 'ব্যালেন্সে যোগ হয়েছে'
+                                : p.status === 'rejected' || p.status === 'cancelled'
+                                ? 'বাতিল'
+                                : 'অপেক্ষমান'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 /* Checkout for Selected Package with dynamic Shared Payment Gateway */
@@ -870,7 +892,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-white">
-                          {log.customerName || 'কাস্টমার'}: {log.customerPhone}
+                          {log.customerName || biz.terms.customerSingular}: {log.customerPhone}
                         </span>
                         <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
                           {log.smsType}

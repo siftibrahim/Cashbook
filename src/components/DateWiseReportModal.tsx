@@ -7,6 +7,7 @@ import {
   getPaymentMethodLabel,
   getExpenseCategoryLabel,
 } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import { executeSafePrint, downloadReceiptPDF } from '../utils/printHelper';
 import {
   X,
@@ -55,6 +56,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
   onClose,
   onShowToast,
 }) => {
+  const biz = getBusinessProfile(store.businessType);
   const [activeFilter, setActiveFilter] = useState<TabFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isPrinting, setIsPrinting] = useState(false);
@@ -168,7 +170,11 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
       const cust = customerMap.get(customerId);
       const custName =
         cust?.name ||
-        (customerId === 'cust_counter_cash' ? 'কাউন্টার নগদ ক্রেতা' : 'সাধারণ কাস্টমার');
+        (customerId === 'cust_counter_cash'
+          ? biz.features.isNgoSomity
+            ? 'সরাসরি কাউন্টার জমা'
+            : 'কাউন্টার নগদ ক্রেতা'
+          : `সাধারণ ${biz.terms.customerSingular}`);
       const custPhone = cust?.phone || '';
 
       txList.forEach((tx) => {
@@ -185,8 +191,13 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
               time: tx.time || '',
               timestamp: tx.createdAt || 0,
               title: custName,
-              subtitle: custPhone ? `ফোন: ${custPhone}` : 'বাকি আদায়',
-              description: tx.description || 'বাকি আদায় / পেমেন্ট',
+              subtitle: custPhone
+                ? `ফোন: ${custPhone}`
+                : biz.features.isNgoSomity
+                ? 'কিস্তি ও সঞ্চয় আদায়'
+                : 'বাকি আদায়',
+              description:
+                tx.description || (biz.features.isNgoSomity ? 'কিস্তি আদায় / জমা' : 'বাকি আদায় / পেমেন্ট'),
               amount: amt,
               cashPortion: amt,
               duePortion: 0,
@@ -209,12 +220,16 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
               title: custName,
               subtitle:
                 due > 0
-                  ? `নগদ: ৳${formatMoney(paid)} | বাকি: ৳${formatMoney(due)}`
+                  ? `${biz.features.isNgoSomity ? 'জমা' : 'নগদ'}: ৳${formatMoney(paid)} | বাকি: ৳${formatMoney(due)}`
+                  : biz.features.isNgoSomity
+                  ? 'ঋণ / লেনদেন সম্পন্ন'
                   : 'সম্পূর্ণ নগদ বিক্রয়',
               description:
                 tx.description ||
                 (tx.items && tx.items.length > 0
                   ? tx.items.map((i) => `${i.name} (${i.quantity})`).join(', ')
+                  : biz.features.isNgoSomity
+                  ? 'ঋণ বিতরণ'
                   : 'পণ্য বিক্রয়'),
               amount: amt,
               cashPortion: paid,
@@ -240,7 +255,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
             time: e.time || '',
             timestamp: e.createdAt || 0,
             title: getExpenseCategoryLabel(e.category),
-            subtitle: 'দোকান খরচ',
+            subtitle: biz.features.isNgoSomity ? 'অফিস খরচ' : 'দোকান খরচ',
             description: e.description || 'সাধারণ খরচ',
             amount: amt,
             cashPortion: amt,
@@ -284,7 +299,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
       dueSales: dSales,
       netBalance: inc - exp,
     };
-  }, [customers, transactions, expenses, startDate, endDate, customerMap]);
+  }, [customers, transactions, expenses, startDate, endDate, customerMap, biz.features.isNgoSomity, biz.terms.customerSingular]);
 
   // Filtered by tab and search
   const filteredItems = useMemo(() => {
@@ -483,7 +498,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
               <p className="text-base sm:text-lg font-black text-emerald-800 tracking-tight">
                 ৳ {formatMoney(totalIncome)}
               </p>
-              <p className="text-[9.5px] text-slate-500 mt-0.5">কাস্টমার আদায় ও অন্যান্য ক্যাশ</p>
+              <p className="text-[9.5px] text-slate-500 mt-0.5">{biz.terms.customerSingular} আদায় ও অন্যান্য ক্যাশ</p>
             </div>
 
             {/* Card 2: মোট খরচ */}
@@ -497,7 +512,9 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
               <p className="text-base sm:text-lg font-black text-rose-800 tracking-tight">
                 ৳ {formatMoney(totalExpense)}
               </p>
-              <p className="text-[9.5px] text-slate-500 mt-0.5">দোকান পরিচালনা ও কেনাকাটা</p>
+              <p className="text-[9.5px] text-slate-500 mt-0.5">
+                {biz.features.isNgoSomity ? 'অফিস পরিচালনা ও ব্যয়' : 'প্রতিষ্ঠান পরিচালনা ও কেনাকাটা'}
+              </p>
             </div>
 
             {/* Card 3: নিট উদ্বৃত্ত / লাভ */}
@@ -533,7 +550,9 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
             {/* Card 4: মোট পণ্য বিক্রি */}
             <div className="bg-white rounded-xl p-3 border border-teal-200/90 shadow-2xs">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[11px] font-bold text-slate-600">মোট পণ্য বিক্রয়</span>
+                <span className="text-[11px] font-bold text-slate-600">
+                  {biz.features.isNgoSomity ? 'মোট ঋণ বিতরণ' : 'মোট পণ্য বিক্রয়'}
+                </span>
                 <div className="w-6 h-6 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center">
                   <ShoppingBag className="w-3.5 h-3.5" />
                 </div>
@@ -542,7 +561,9 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                 ৳ {formatMoney(totalSales)}
               </p>
               <p className="text-[9.5px] text-slate-500 mt-0.5 truncate">
-                নগদ: ৳{formatMoney(cashSales)} • বাকি: ৳{formatMoney(dueSales)}
+                {biz.features.isNgoSomity
+                  ? `ডাউন/জমা: ৳${formatMoney(cashSales)} • বকেয়া ঋণ: ৳${formatMoney(dueSales)}`
+                  : `নগদ: ৳${formatMoney(cashSales)} • বাকি: ৳${formatMoney(dueSales)}`}
               </p>
             </div>
           </div>
@@ -582,7 +603,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              দোকান খরচ
+              {biz.features.isNgoSomity ? 'অফিস খরচ' : 'দোকান খরচ'}
             </button>
             <button
               type="button"
@@ -593,7 +614,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              পণ্য বিক্রয়
+              {biz.features.isNgoSomity ? 'ঋণ বিতরণ' : 'পণ্য বিক্রয়'}
             </button>
           </div>
 
@@ -601,7 +622,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="কাস্টমার বা বিবরণ খুঁজুন..."
+              placeholder={`${biz.terms.customerSingular} বা বিবরণ খুঁজুন...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-3 py-1 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-teal-600 bg-slate-50 focus:bg-white transition"
@@ -633,7 +654,9 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                   <div className="p-2 border rounded">মোট আদায়/আয়: ৳{formatMoney(totalIncome)}</div>
                   <div className="p-2 border rounded">মোট খরচ: ৳{formatMoney(totalExpense)}</div>
                   <div className="p-2 border rounded">নিট উদ্বৃত্ত: ৳{formatMoney(netBalance)}</div>
-                  <div className="p-2 border rounded">মোট বিক্রি: ৳{formatMoney(totalSales)}</div>
+                  <div className="p-2 border rounded">
+                    {biz.features.isNgoSomity ? 'মোট ঋণ বিতরণ' : 'মোট বিক্রি'}: ৳{formatMoney(totalSales)}
+                  </div>
                 </div>
               </div>
 
@@ -642,7 +665,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] sm:text-xs font-black text-slate-600 uppercase tracking-wider">
                     <th className="py-2.5 px-3">তারিখ ও সময়</th>
-                    <th className="py-2.5 px-3">খাত / কাস্টমার</th>
+                    <th className="py-2.5 px-3">খাত / {biz.terms.customerSingular}</th>
                     <th className="py-2.5 px-3 hidden sm:table-cell">বিবরণ</th>
                     <th className="py-2.5 px-3 text-center">ধরন</th>
                     <th className="py-2.5 px-3 text-right">পরিমাণ (৳)</th>
@@ -665,7 +688,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                       <td className="py-2 px-3 text-center whitespace-nowrap">
                         {item.category === 'payment' && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            আদায় (জমা)
+                            {biz.features.isNgoSomity ? 'কিস্তি আদায়' : 'আদায় (জমা)'}
                           </span>
                         )}
                         {item.category === 'expense' && (
@@ -675,7 +698,7 @@ export const DateWiseReportModal: React.FC<DateWiseReportModalProps> = ({
                         )}
                         {item.category === 'sale' && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                            পণ্য বিক্রি
+                            {biz.features.isNgoSomity ? 'ঋণ বিতরণ' : 'পণ্য বিক্রি'}
                           </span>
                         )}
                         {item.category === 'other_income' && (

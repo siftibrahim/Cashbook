@@ -269,11 +269,11 @@ export const CustomerList: React.FC<CustomerListProps> = ({
               onChange={(e) => setSelectedCategory(e.target.value)}
               className="w-full text-xs sm:text-sm font-bold pl-7 pr-3 py-2 sm:py-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-1.5 focus:ring-teal-500 shadow-2xs cursor-pointer truncate"
             >
-              <option value="all">সকল শ্রেণি</option>
-              <option value="regular">নিয়মিত</option>
-              <option value="vip">ভিআইপি (VIP)</option>
-              <option value="wholesale">পাইকারি</option>
-              <option value="retail">খুচরা</option>
+              <option value="all">{biz.terms.accountCategoryAllLabel}</option>
+              <option value="regular">{biz.terms.accountCategoryOptions.regular}</option>
+              <option value="vip">{biz.terms.accountCategoryOptions.vip}</option>
+              <option value="wholesale">{biz.terms.accountCategoryOptions.wholesale}</option>
+              <option value="retail">{biz.terms.accountCategoryOptions.retail}</option>
             </select>
           </div>
 
@@ -286,8 +286,8 @@ export const CustomerList: React.FC<CustomerListProps> = ({
               onChange={(e) => setSortBy(e.target.value as SortOption)}
               className="w-full text-xs sm:text-sm font-bold pl-7 pr-3 py-2 sm:py-2.5 bg-white border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-1.5 focus:ring-teal-500 shadow-2xs cursor-pointer truncate"
             >
-              <option value="due_desc">বাকি বেশি থেকে কম</option>
-              <option value="due_asc">বাকি কম থেকে বেশি</option>
+              <option value="due_desc">{biz.features.isNgoSomity ? 'ঋণ বেশি থেকে কম' : 'বাকি বেশি থেকে কম'}</option>
+              <option value="due_asc">{biz.features.isNgoSomity ? 'ঋণ কম থেকে বেশি' : 'বাকি কম থেকে বেশি'}</option>
               <option value="name_asc">নাম অনুযায়ী (অ-ঔ)</option>
               <option value="recent">সম্প্রতি লেনদেন</option>
             </select>
@@ -366,7 +366,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                         )}
                         {customer.category && customer.category !== 'regular' && (
                           <span className="text-[11px] px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full font-bold border border-slate-200 shadow-2xs">
-                            {getCategoryLabel(customer.category)}
+                            {getCategoryLabel(customer.category, store?.businessType)}
                           </span>
                         )}
                         {biz.features.isDealer && customer.partyShopName && (

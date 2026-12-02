@@ -81,8 +81,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const currentBalance = Number(customer.balance || 0);
   const enteredAmount = parseFloat(amount) || 0;
   const newBalance = isSale ? currentBalance + enteredAmount : currentBalance - enteredAmount;
-  const creditLimit = customer.creditLimit || 10000;
-  const isLimitBreached = isSale && newBalance > creditLimit;
+  const creditLimit =
+    customer.creditLimit !== undefined
+      ? Number(customer.creditLimit)
+      : store?.defaultCreditLimit !== undefined
+      ? Number(store.defaultCreditLimit)
+      : biz.terms.defaultCreditLimit;
+  const isLimitBreached = isSale && creditLimit > 0 && newBalance > creditLimit;
 
   // Handle adding an item to itemized list
   const handleAddItem = (e: React.MouseEvent) => {
@@ -190,7 +195,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2 shrink-0">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              সতর্কতা: এই কাস্টমারের বাকির সীমা ৳{formatMoney(creditLimit)} অতিক্রম করবে! (মোট বাকি হবে ৳{formatMoney(newBalance)})
+              সতর্কতা: এই {biz.terms.customerSingular}-এর {biz.terms.creditLimitShortLabel} ৳{formatMoney(creditLimit)} অতিক্রম করবে! ({biz.features.isNgoSomity ? 'মোট ঋণ পাওনা হবে' : 'মোট বাকি হবে'} ৳{formatMoney(newBalance)})
             </span>
           </div>
         )}
@@ -228,8 +233,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           )}
 
-          {/* Toggle Itemized Bill for Sales */}
-          {isSale && (
+          {/* Toggle Itemized Bill for Sales (Hide for NGO/Somity) */}
+          {isSale && !biz.features.isNgoSomity && (
             <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                 <FileSpreadsheet className="w-4 h-4 text-teal-700" />
@@ -430,7 +435,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
           {/* Balance Preview */}
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs flex justify-between items-center">
-            <span className="text-slate-600 font-medium">এই লেনদেনের পর মোট বাকি হবে:</span>
+            <span className="text-slate-600 font-medium">
+              {biz.features.isNgoSomity ? 'এই লেনদেনের পর মোট ঋণ পাওনা হবে:' : 'এই লেনদেনের পর মোট বাকি হবে:'}
+            </span>
             <span
               className={`font-black text-sm ${
                 newBalance > 0 ? 'text-red-600' : 'text-emerald-600'

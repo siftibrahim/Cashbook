@@ -83,11 +83,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     store.footerNote || 'আমাদের সাথে থাকার জন্য ধন্যবাদ! আবার আসবেন।'
   );
   const [currencySymbol, setCurrencySymbol] = useState(store.currencySymbol || '৳');
-  const [highDueLimit, setHighDueLimit] = useState(store.highDueLimit || 5000);
-  const [defaultCreditLimit, setDefaultCreditLimit] = useState(store.defaultCreditLimit || 10000);
+  const [highDueLimit, setHighDueLimit] = useState(store.highDueLimit ?? 5000);
+  const initCreditLimit =
+    store.defaultCreditLimit !== undefined
+      ? store.defaultCreditLimit
+      : getBusinessProfile(store.businessType).terms.defaultCreditLimit;
+  const [defaultCreditLimit, setDefaultCreditLimit] = useState(initCreditLimit > 0 ? initCreditLimit : 10000);
+  const [isDefaultUnlimited, setIsDefaultUnlimited] = useState(initCreditLimit === 0);
   const [tagadaTemplate, setTagadaTemplate] = useState(
     store.tagadaTemplate ||
-      'আসসালামু আলাইকুম {customer} ভাই, {store}-এ আপনার বর্তমান বকেয়া বাকি {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
+      'আসসালামু আলাইকুম {customer}, {store}-এ আপনার বর্তমান বকেয়া {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
   );
   const [bkashNumber, setBkashNumber] = useState(store.bkashNumber || '');
   const [nagadNumber, setNagadNumber] = useState(store.nagadNumber || '');
@@ -113,18 +118,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setBusinessType(normalizeBusinessCategory(store.businessType));
+      const bizCat = normalizeBusinessCategory(store.businessType);
+      const bizDefLimit = getBusinessProfile(bizCat).terms.defaultCreditLimit;
+      const storedLimit = store.defaultCreditLimit !== undefined ? Number(store.defaultCreditLimit) : bizDefLimit;
+      setBusinessType(bizCat);
       setName(store.name || '');
       setOwner(store.owner || '');
       setPhone(store.phone || '');
       setAddress(store.address || '');
       setFooterNote(store.footerNote || 'আমাদের সাথে থাকার জন্য ধন্যবাদ! আবার আসবেন।');
       setCurrencySymbol(store.currencySymbol || '৳');
-      setHighDueLimit(store.highDueLimit || 5000);
-      setDefaultCreditLimit(store.defaultCreditLimit || 10000);
+      setHighDueLimit(store.highDueLimit ?? 5000);
+      setIsDefaultUnlimited(storedLimit === 0);
+      setDefaultCreditLimit(storedLimit > 0 ? storedLimit : bizDefLimit);
       setTagadaTemplate(
         store.tagadaTemplate ||
-          'আসসালামু আলাইকুম {customer} ভাই, {store}-এ আপনার বর্তমান বকেয়া বাকি {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
+          'আসসালামু আলাইকুম {customer}, {store}-এ আপনার বর্তমান বকেয়া {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
       );
       setBkashNumber(store.bkashNumber || '');
       setNagadNumber(store.nagadNumber || '');
@@ -160,12 +169,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSaveAll = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      onShowToast('দোকান বা প্রতিষ্ঠানের নাম খালি রাখা যাবে না!');
+      onShowToast(`${activeBizProfile.terms.orgNameLabel} খালি রাখা যাবে না!`);
       return;
     }
 
     setSaving(true);
     try {
+      const resolvedDefaultLimit = isDefaultUnlimited
+        ? 0
+        : Math.max(0, Number(defaultCreditLimit) || 0);
       const updated: StoreProfile = {
         name: name.trim(),
         owner: owner.trim(),
@@ -174,8 +186,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         businessType,
         footerNote: footerNote.trim(),
         currencySymbol: currencySymbol.trim() || '৳',
-        highDueLimit: Number(highDueLimit) || 5000,
-        defaultCreditLimit: Number(defaultCreditLimit) || 10000,
+        highDueLimit: Math.max(0, Number(highDueLimit) || 0),
+        defaultCreditLimit: resolvedDefaultLimit,
         tagadaTemplate: tagadaTemplate.trim(),
         bkashNumber: bkashNumber.trim(),
         nagadNumber: nagadNumber.trim(),
@@ -355,7 +367,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
               </h2>
               <p className="text-xs text-teal-100 font-medium">
-                দোকান প্রোফাইল, MFS পেমেন্ট, তাগাদা টেমপ্লেট ও প্রিন্ট লেআউট
+                {activeBizProfile.features.isNgoSomity
+                  ? 'সমিতি প্রোফাইল, MFS পেমেন্ট, কিস্তি রিমাইন্ডার ও প্রিন্ট লেআউট'
+                  : 'প্রতিষ্ঠান প্রোফাইল, MFS পেমেন্ট, তাগাদা টেমপ্লেট ও প্রিন্ট লেআউট'}
               </p>
             </div>
           </div>
@@ -380,7 +394,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Store className="w-4 h-4" />
-            <span>দোকান প্রোফাইল</span>
+            <span>{activeBizProfile.features.isNgoSomity ? 'সমিতি প্রোফাইল' : 'প্রতিষ্ঠান প্রোফাইল'}</span>
           </button>
 
           <button
@@ -475,7 +489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Vendor & Store Profile Picture Uploader */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  দোকান লোগো ও প্রোফাইল ছবি
+                  {activeBizProfile.features.isNgoSomity ? 'সমিতি / অফিস লোগো ও প্রোফাইল ছবি' : 'লোগো ও প্রোফাইল ছবি'}
                 </label>
                 <ProfilePictureUploader
                   currentPhotoUrl={logoUrl}
@@ -567,7 +581,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    দোকানের মোবাইল নম্বর
+                    অফিশিয়াল মোবাইল নম্বর
                   </label>
                   <input
                     type="text"
@@ -581,13 +595,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  দোকানের ঠিকানা / লোকেশন
+                  ঠিকানা / লোকেশন
                 </label>
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="যেমন: বাজার রোড, দোকান নং ১২"
+                  placeholder={activeBizProfile.features.isNgoSomity ? 'যেমন: থানা রোড, ২য় তলা অফিস' : 'যেমন: বাজার রোড, দোকান নং ১২'}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-medium text-slate-800"
                 />
               </div>
@@ -600,7 +614,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="text"
                   value={footerNote}
                   onChange={(e) => setFooterNote(e.target.value)}
-                  placeholder="যেমন: আমাদের সাথে কেনাকাটা করার জন্য ধন্যবাদ! আবার আসবেন।"
+                  placeholder={activeBizProfile.features.isNgoSomity ? 'যেমন: নিয়মিত কিস্তি ও সঞ্চয় জমা দেওয়ার জন্য ধন্যবাদ।' : 'যেমন: আমাদের সাথে কেনাকাটা করার জন্য ধন্যবাদ! আবার আসবেন।'}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-medium text-slate-800"
                 />
               </div>
@@ -613,7 +627,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="p-3 bg-indigo-50/70 rounded-2xl border border-indigo-100 text-xs text-indigo-800 flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-indigo-700 shrink-0" />
                 <span>
-                  এখানে আপনার বিকাশ ও নগদ নম্বর সেট করলে কাস্টমার মেমো ও রসিদে স্বয়ংক্রিয় কিউআর (QR Code) যুক্ত হবে।
+                  এখানে আপনার বিকাশ ও নগদ নম্বর সেট করলে {activeBizProfile.terms.customerSingular} রসিদ ও মেমোতে স্বয়ংক্রিয় কিউআর (QR Code) যুক্ত হবে।
                 </span>
               </div>
 
@@ -684,11 +698,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { label: '+ কাস্টমার নাম', tag: '{customer}' },
-                    { label: '+ বাকি টাকা', tag: '{amount}' },
+                    { label: `+ ${activeBizProfile.terms.customerSingular} নাম`, tag: '{customer}' },
+                    { label: activeBizProfile.features.isNgoSomity ? '+ ঋণ/কিস্তি টাকা' : '+ বাকি টাকা', tag: '{amount}' },
                     { label: '+ কারেন্সি চিহ্ন', tag: '{currency}' },
-                    { label: '+ দোকানের নাম', tag: '{store}' },
-                    { label: '+ দোকানের মোবাইল', tag: '{phone}' },
+                    { label: `+ ${activeBizProfile.terms.orgNameLabel}`, tag: '{store}' },
+                    { label: '+ অফিসিয়াল মোবাইল', tag: '{phone}' },
                   ].map((btn) => (
                     <button
                       key={btn.tag}
@@ -717,7 +731,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Preview */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  লাইভ প্রিভিউ (উদাহরণ কাস্টমার: রহিম)
+                  লাইভ প্রিভিউ (উদাহরণ {activeBizProfile.terms.customerSingular}: রহিম)
                 </span>
                 <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
                   {tagadaTemplate
@@ -736,7 +750,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="space-y-4 animate-in fade-in">
               <div className="p-3 bg-teal-50 rounded-2xl border border-teal-100 text-xs text-teal-800 flex items-center gap-2">
                 <Printer className="w-4 h-4 text-teal-700 shrink-0" />
-                <span>আপনার দোকানের প্রিন্টার অনুযায়ী ডিফল্ট পেপার সাইজ ও লেআউট নির্ধারণ করুন।</span>
+                <span>আপনার প্রতিষ্ঠানের প্রিন্টার অনুযায়ী ডিফল্ট পেপার সাইজ ও লেআউট নির্ধারণ করুন।</span>
               </div>
 
               <div>
@@ -809,31 +823,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    উচ্চ বকেয়া সতর্কতা সীমা (High Due Limit)
+                    {activeBizProfile.features.isNgoSomity
+                      ? 'উচ্চ ঋণ পাওনা সতর্কতা সীমা (High Due Limit)'
+                      : 'উচ্চ বকেয়া সতর্কতা সীমা (High Due Limit)'}
                   </label>
                   <input
                     type="number"
-                    min="1000"
+                    min="0"
                     step="500"
                     value={highDueLimit}
-                    onChange={(e) => setHighDueLimit(Number(e.target.value))}
+                    onChange={(e) => setHighDueLimit(Math.max(0, Number(e.target.value)))}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-bold text-slate-800"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  কাস্টমারদের ডিফল্ট বাকি লিমিট (Credit Limit ৳)
-                </label>
-                <input
-                  type="number"
-                  min="1000"
-                  step="1000"
-                  value={defaultCreditLimit}
-                  onChange={(e) => setDefaultCreditLimit(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-bold text-slate-800"
-                />
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    {activeBizProfile.terms.customerPlural}-দের ডিফল্ট {activeBizProfile.terms.creditLimitShortLabel} ({currencySymbol})
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00695C] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isDefaultUnlimited}
+                      onChange={(e) => setIsDefaultUnlimited(e.target.checked)}
+                      className="w-4 h-4 rounded text-[#00695C] focus:ring-teal-500 cursor-pointer"
+                    />
+                    <span>সীমাহীন (কোনো সীমা নেই)</span>
+                  </label>
+                </div>
+                {isDefaultUnlimited ? (
+                  <div className="w-full px-3.5 py-2.5 rounded-xl border border-teal-200 bg-teal-50/70 text-xs sm:text-sm text-[#00695C] font-bold">
+                    সীমাহীন — নতুন {activeBizProfile.terms.customerSingular} যোগ করার সময় কোনো নির্দিষ্ট সীমা থাকবে না
+                  </div>
+                ) : (
+                  <input
+                    type="number"
+                    min="0"
+                    step="500"
+                    value={defaultCreditLimit}
+                    onChange={(e) => setDefaultCreditLimit(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-bold text-slate-800"
+                  />
+                )}
               </div>
 
               {/* Sound Effect Switch */}
@@ -876,7 +909,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     অফলাইন ও ক্লাউড ব্যাকআপ ব্যবস্থাপনা
                   </h4>
                   <p className="text-xs text-teal-700 mt-0.5">
-                    আপনার দোকানের সমস্ত কাস্টমার ({customers.length} জন) এবং সকল লেনদেন ও ক্যাশ খাতা অফলাইনে সংরক্ষণ করুন।
+                    আপনার প্রতিষ্ঠানের সমস্ত {activeBizProfile.terms.customerSingular} ({customers.length} জন) এবং সকল লেনদেন ও ক্যাশ খাতা অফলাইনে সংরক্ষণ করুন।
                   </p>
                 </div>
               </div>
@@ -941,21 +974,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-2 mb-2">
                     <ShieldCheck className="w-5 h-5 text-emerald-600" />
                     <h4 className="text-sm font-bold text-slate-800">
-                      {isSuperAdmin ? 'সুপার অ্যাডমিন প্রোফাইল ও সিকিউরিটি' : 'দোকানদার প্রোফাইল ও সিকিউরিটি'}
+                      {isSuperAdmin
+                        ? 'সুপার অ্যাডমিন প্রোফাইল ও সিকিউরিটি'
+                        : `${activeBizProfile.terms.ownerLabel} প্রোফাইল ও সিকিউরিটি`}
                     </h4>
                   </div>
                   <p className="text-xs text-slate-600">
-                    লগইনকৃত মোবাইল/ইমেইল: <span className="font-bold text-slate-900">{currentUser?.phone || currentUser?.email || store.phone || 'দোকান একাউন্ট'}</span>
+                    লগইনকৃত মোবাইল/ইমেইল: <span className="font-bold text-slate-900">{currentUser?.phone || currentUser?.email || store.phone || 'একটিভ একাউন্ট'}</span>
                   </p>
                   <p className="text-xs text-slate-600 mt-1">
                     রোল:{' '}
                     <span className="font-bold text-[#00695C]">
-                      {isSuperAdmin ? 'প্রধান সুপার অ্যাডমিন' : 'দোকান মালিক (দোকানদার)'}
+                      {isSuperAdmin ? 'প্রধান সুপার অ্যাডমিন' : activeBizProfile.terms.ownerLabel}
                     </span>
                   </p>
                   {(currentUser?.shopName || store.name) && (
                     <p className="text-xs text-slate-600 mt-1">
-                      দোকান: <span className="font-bold text-slate-800">{currentUser?.shopName || store.name}</span>
+                      {activeBizProfile.terms.orgNameLabel}: <span className="font-bold text-slate-800">{currentUser?.shopName || store.name}</span>
                     </p>
                   )}
                 </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Customer, StoreProfile, TagadaTemplate } from '../types';
 import { formatMoney } from '../utils/storage';
+import { getBusinessProfile } from '../utils/businessProfile';
 import { userSmsApi } from '../services/apiService';
 import {
   MessageCircle,
@@ -47,6 +48,37 @@ const FALLBACK_TEMPLATES: TagadaTemplate[] = [
   },
 ];
 
+const NGO_FALLBACK_TEMPLATES: TagadaTemplate[] = [
+  {
+    id: 'tpl_ngo_polite',
+    title: 'কিস্তি রিমাইন্ডার (বিনম্র ও সাধারণ)',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার চলমান ঋণ স্থিতি {currency} {amount} টাকা। নির্ধারিত সময়ে কিস্তি জমা দেওয়ার জন্য অনুরোধ রইল। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    isDefault: true,
+    category: 'regular',
+  },
+  {
+    id: 'tpl_ngo_urgent',
+    title: 'জরুরি কিস্তি পরিশোধের অনুরোধ',
+    message: 'শ্রদ্ধেয় {customer}, {store}-এ আপনার বকেয়া ঋণ/কিস্তি {currency} {amount} টাকা। অনুগ্রহ করে দ্রুত অফিস বা মাঠকর্মীর নিকট কিস্তি পরিশোধ করে সহযোগিতা করুন। যোগাযোগ: {phone}',
+    isDefault: false,
+    category: 'urgent',
+  },
+  {
+    id: 'tpl_ngo_short',
+    title: 'সংক্ষিপ্ত কিস্তি ও সঞ্চয় বার্তা',
+    message: 'প্রিয় {customer}, {store}-এ আপনার বর্তমান ঋণ জের {currency} {amount} টাকা। নিয়মিত কিস্তি ও সঞ্চয় জমা রাখার জন্য ধন্যবাদ, {store}',
+    isDefault: false,
+    category: 'short',
+  },
+  {
+    id: 'tpl_ngo_reminder',
+    title: 'নিয়মিত কিস্তি আদায় রিমাইন্ডার',
+    message: 'আসসালামু আলাইকুম {customer}, {store} থেকে আপনার নির্ধারিত কিস্তি পরিশোধের অনুরোধ করা হচ্ছে (বর্তমান ঋণ জের: {currency} {amount})। {store} ({phone})',
+    isDefault: false,
+    category: 'reminder',
+  },
+];
+
 interface TagadaModalProps {
   isOpen: boolean;
   customer: Customer | null;
@@ -70,10 +102,13 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
   onOpenBuySms,
   onOpenDirectSms,
 }) => {
+  const biz = getBusinessProfile(store.businessType);
+  const defaultFallbacks = biz.features.isNgoSomity ? NGO_FALLBACK_TEMPLATES : FALLBACK_TEMPLATES;
+
   const [copied, setCopied] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [templates, setTemplates] = useState<TagadaTemplate[]>(FALLBACK_TEMPLATES);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [templates, setTemplates] = useState<TagadaTemplate[]>(defaultFallbacks);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(defaultFallbacks[0].id);
 
   // Fetch dynamic templates configured by Super Admin
   useEffect(() => {
@@ -81,22 +116,31 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
 
     let isMounted = true;
     const fetchTemplates = async () => {
+      const fallbacks = biz.features.isNgoSomity ? NGO_FALLBACK_TEMPLATES : FALLBACK_TEMPLATES;
       try {
         const fetched = await userSmsApi.getTagadaTemplates();
         if (isMounted) {
-          if (Array.isArray(fetched) && fetched.length > 0) {
+          if (biz.features.isNgoSomity) {
+            const ngoTemplates = Array.isArray(fetched)
+              ? fetched.filter((t) => t.title?.includes('কিস্তি') || t.title?.includes('সদস্য') || t.title?.includes('ঋণ'))
+              : [];
+            const activeList = ngoTemplates.length > 0 ? ngoTemplates : NGO_FALLBACK_TEMPLATES;
+            setTemplates(activeList);
+            const def = activeList.find((t) => t.isDefault) || activeList[0];
+            setSelectedTemplateId(def.id);
+          } else if (Array.isArray(fetched) && fetched.length > 0) {
             setTemplates(fetched);
             const def = fetched.find((t) => t.isDefault) || fetched[0];
             setSelectedTemplateId(def.id);
           } else {
-            setTemplates(FALLBACK_TEMPLATES);
-            setSelectedTemplateId(FALLBACK_TEMPLATES[0].id);
+            setTemplates(fallbacks);
+            setSelectedTemplateId(fallbacks[0].id);
           }
         }
       } catch {
         if (isMounted) {
-          setTemplates(FALLBACK_TEMPLATES);
-          setSelectedTemplateId(FALLBACK_TEMPLATES[0].id);
+          setTemplates(fallbacks);
+          setSelectedTemplateId(fallbacks[0].id);
         }
       }
     };
@@ -106,7 +150,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, biz.features.isNgoSomity]);
 
   if (!isOpen || !customer) return null;
 
@@ -117,16 +161,16 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
     templates.find((t) => t.id === selectedTemplateId) ||
     templates.find((t) => t.isDefault) ||
     templates[0] ||
-    FALLBACK_TEMPLATES[0];
+    defaultFallbacks[0];
 
   const rawTemplate = activeTemplate?.message || '';
 
   // Generate resolved non-editable message
   const finalMessage = rawTemplate
-    .replace(/{customer}/g, customer.name || 'সম্মানিত গ্রাহক')
+    .replace(/{customer}/g, customer.name || (biz.features.isNgoSomity ? 'সম্মানিত সদস্য' : 'সম্মানিত গ্রাহক'))
     .replace(/{amount}/g, formatMoney(customer.balance || 0))
     .replace(/{currency}/g, currency)
-    .replace(/{store}/g, store.name || 'আমাদের দোকান')
+    .replace(/{store}/g, store.name || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান'))
     .replace(/{phone}/g, store.phone || '');
 
   const smsParts = Math.max(1, Math.ceil((finalMessage.length || 1) / 160));
@@ -135,13 +179,13 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
   const handleCopy = () => {
     navigator.clipboard.writeText(finalMessage);
     setCopied(true);
-    onShowToast('📋 তাগাদা মেসেজ কপি হয়েছে!');
+    onShowToast(biz.features.isNgoSomity ? '📋 রিমাইন্ডার মেসেজ কপি হয়েছে!' : '📋 তাগাদা মেসেজ কপি হয়েছে!');
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleWhatsApp = () => {
     if (!customer.phone) {
-      onShowToast('❌ এই কাস্টমারের মোবাইল নম্বর নেই!');
+      onShowToast(`❌ এই ${biz.terms.customerSingular}-এর মোবাইল নম্বর নেই!`);
       return;
     }
     const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
@@ -151,7 +195,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
 
   const handleNativeSMS = () => {
     if (!customer.phone) {
-      onShowToast('❌ এই কাস্টমারের মোবাইল নম্বর নেই!');
+      onShowToast(`❌ এই ${biz.terms.customerSingular}-এর মোবাইল নম্বর নেই!`);
       return;
     }
     window.open(`sms:${customer.phone}?body=${encodeURIComponent(finalMessage)}`, '_blank');
@@ -162,7 +206,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
    */
   const handleSendAppSms = async () => {
     if (!customer.phone || customer.phone.trim().length < 11) {
-      onShowToast('❌ এই কাস্টমারের সঠিক মোবাইল নম্বর নেই!');
+      onShowToast(`❌ এই ${biz.terms.customerSingular}-এর সঠিক মোবাইল নম্বর নেই!`);
       return;
     }
 
@@ -208,7 +252,9 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
               <MessageCircle className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-800">বাকি তাগাদা পাঠান</h3>
+              <h3 className="text-base font-bold text-slate-800">
+                {biz.features.isNgoSomity ? 'কিস্তি ও ঋণ রিমাইন্ডার পাঠান' : 'বাকি তাগাদা পাঠান'}
+              </h3>
               <p className="text-[11px] text-slate-500 font-medium">
                 প্রাপক: <strong className="text-slate-700">{customer.name}</strong>{' '}
                 {customer.phone ? `(${customer.phone})` : '(নম্বর নেই)'}
@@ -228,7 +274,9 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
           {/* Due Balance & SMS Balance Overview */}
           <div className="grid grid-cols-2 gap-2.5">
             <div className="p-3 bg-red-50/80 rounded-xl border border-red-200/80 flex flex-col justify-between">
-              <span className="text-[11px] font-bold text-slate-600">বর্তমান বকেয়া:</span>
+              <span className="text-[11px] font-bold text-slate-600">
+                {biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি:' : 'বর্তমান বকেয়া:'}
+              </span>
               <span className="text-base sm:text-lg font-black text-red-600">
                 {currency} {formatMoney(customer.balance)}
               </span>
@@ -336,7 +384,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
               ) : (
                 <>
                   <Zap className="w-4 h-4 text-amber-300" />
-                  <span>সরাসরি কাস্টমারের ফোনে এসএমএস পাঠান</span>
+                  <span>সরাসরি {biz.terms.customerSingular}-এর ফোনে এসএমএস পাঠান</span>
                 </>
               )}
             </button>

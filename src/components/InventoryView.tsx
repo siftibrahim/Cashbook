@@ -66,9 +66,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [unit, setUnit] = useState(biz.terms.defaultUnit);
   const [buyPrice, setBuyPrice] = useState('');
   const [salePrice, setSalePrice] = useState('');
+  const [wholesalePrice, setWholesalePrice] = useState('');
   const [stock, setStock] = useState('');
   const [minAlert, setMinAlert] = useState('10');
   const [description, setDescription] = useState('');
+  const showWholesaleField = biz.id === 'hardware' || biz.features.isDealer;
   // Pharmacy-specific fields
   const [genericName, setGenericName] = useState('');
   const [batchNo, setBatchNo] = useState('');
@@ -97,6 +99,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setUnit(biz.terms.defaultUnit);
       setBuyPrice('');
       setSalePrice('');
+      setWholesalePrice('');
       setStock('10');
       setMinAlert('5');
       setDescription('');
@@ -122,6 +125,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         setUnit(found.unit);
         setBuyPrice(found.buyPrice.toString());
         setSalePrice(found.salePrice.toString());
+        setWholesalePrice(found.wholesalePrice ? found.wholesalePrice.toString() : '');
         setStock(found.stock.toString());
         setMinAlert((found.minStockAlert || 10).toString());
         setDescription(found.description || '');
@@ -202,6 +206,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setUnit(biz.terms.defaultUnit);
     setBuyPrice('');
     setSalePrice('');
+    setWholesalePrice('');
     setStock('50');
     setMinAlert('10');
     setDescription('');
@@ -223,6 +228,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setUnit(p.unit);
     setBuyPrice(p.buyPrice.toString());
     setSalePrice(p.salePrice.toString());
+    setWholesalePrice(p.wholesalePrice ? p.wholesalePrice.toString() : '');
     setStock(p.stock.toString());
     setMinAlert((p.minStockAlert || 10).toString());
     setDescription(p.description || '');
@@ -254,12 +260,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       : (category || 'অন্যান্য');
     const parsedWarranty = warrantyMonths.trim() ? Math.max(0, Number(warrantyMonths)) : undefined;
 
+    const parsedWholesale = wholesalePrice.trim() ? Math.max(0, Number(wholesalePrice)) : undefined;
+
     const extraFields: Partial<Product> = {
       genericName: genericName.trim() || undefined,
       batchNo: batchNo.trim() || undefined,
       expiryDate: expiryDate.trim() || undefined,
       brandModel: brandModel.trim() || undefined,
       warrantyMonths: Number.isFinite(parsedWarranty) ? parsedWarranty : undefined,
+      wholesalePrice: parsedWholesale && parsedWholesale > 0 ? parsedWholesale : undefined,
     };
 
     if (editingProduct) {
@@ -563,13 +572,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-100 text-xs">
+                  <div className={`grid ${showWholesaleField && p.wholesalePrice ? 'grid-cols-3' : 'grid-cols-2'} gap-2 mt-2 pt-2 border-t border-slate-100 text-xs`}>
                     <div>
-                      <span className="text-slate-400 block text-[10px]">বিক্রয় মূল্য:</span>
+                      <span className="text-slate-400 block text-[10px]">
+                        {showWholesaleField ? 'খুচরা মূল্য:' : 'বিক্রয় মূল্য:'}
+                      </span>
                       <span className="font-black text-teal-700">
                         {currency} {p.salePrice} / {p.unit}
                       </span>
                     </div>
+                    {showWholesaleField && p.wholesalePrice ? (
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">পাইকারি মূল্য:</span>
+                        <span className="font-black text-amber-700">
+                          {currency} {p.wholesalePrice}
+                        </span>
+                      </div>
+                    ) : null}
                     <div>
                       <span className="text-slate-400 block text-[10px]">ক্রয় মূল্য:</span>
                       <span className="font-bold text-slate-600">
@@ -840,10 +859,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid ${showWholesaleField ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
-                    বিক্রয় মূল্য ({currency}) *
+                    {showWholesaleField ? `খুচরা মূল্য (${currency}) *` : `বিক্রয় মূল্য (${currency}) *`}
                   </label>
                   <input
                     type="number"
@@ -854,6 +873,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     className="w-full px-3 py-2 text-xs font-bold border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none text-teal-800"
                   />
                 </div>
+
+                {showWholesaleField && (
+                  <div>
+                    <label className="text-xs font-bold text-amber-800 block mb-1">
+                      পাইকারি মূল্য ({currency})
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={wholesalePrice}
+                      onChange={(e) => setWholesalePrice(e.target.value)}
+                      placeholder="০"
+                      className="w-full px-3 py-2 text-xs font-bold border border-amber-200 rounded-xl focus:ring-2 focus:ring-amber-500/40 focus:outline-none text-amber-900 bg-amber-50/30"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">

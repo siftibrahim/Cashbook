@@ -179,6 +179,7 @@ export interface Product {
   unit: string;
   buyPrice: number;
   salePrice: number;
+  wholesalePrice?: number; // পাইকারি মূল্য (হার্ডওয়্যার / ডিলার)
   originalPrice?: number; // MRP / Regular price for discount ribbon
   discountPercent?: number; // e.g. 46 for 46% OFF
   rating?: number; // e.g. 4.9

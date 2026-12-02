@@ -1,5 +1,6 @@
 import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../types';
 import { safeStorage } from './safeStorage';
+import { getBusinessProfile } from './businessProfile';
 
 export const DEFAULT_STORE: StoreProfile = {
   name: 'আমার দোকান',
@@ -80,17 +81,18 @@ export function formatBanglaDate(dateStr: string): string {
   return dateStr;
 }
 
-export function getCategoryLabel(cat?: string): string {
+export function getCategoryLabel(cat?: string, businessType?: string): string {
+  const opts = getBusinessProfile(businessType).terms.accountCategoryOptions;
   switch (cat) {
     case 'vip':
-      return 'ভিআইপি (VIP)';
+      return opts.vip;
     case 'wholesale':
-      return 'পাইকারি';
+      return opts.wholesale;
     case 'retail':
-      return 'খুচরা';
+      return opts.retail;
     case 'regular':
     default:
-      return 'নিয়মিত';
+      return opts.regular;
   }
 }
 
