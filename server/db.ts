@@ -81,6 +81,7 @@ export const COLLECTIONS = {
   PASSWORD_RESET_OTPS: 'password_reset_otps',
   TRUSTED_DEVICES: 'trusted_devices',
   MEDIA_STORAGE: 'media_storage',
+  FIELD_OFFICERS: 'field_officers',
 } as const;
 
 export const ALL_COLLECTION_NAMES: string[] = Object.values(COLLECTIONS);

@@ -38,8 +38,24 @@ export interface Transaction {
   dueAmount?: number;
   prevBalance?: number;
   deliveryCharge?: number;
-  savingsAmount?: number; // NGO / Somity সঞ্চয় জমা
+  savingsAmount?: number; // NGO / Somity সঞ্চয় জমা বা উত্তোলন (-)
+  dpsAmount?: number; // NGO / Somity ডিপিএস জমা বা উত্তোলন (-)
+  fdrAmount?: number; // NGO / Somity এফডিআর জমা বা উত্তোলন (-)
+  shareAmount?: number; // NGO / Somity শেয়ার তহবিল জমা
+  feeAmount?: number; // ভর্তি / ফরম / সার্ভিস ফি
+  fineAmount?: number; // বিলম্ব জরিমানা
   installmentNo?: number; // NGO / Somity কিস্তি নং
+  txSubType?:
+    | 'installment'
+    | 'loan_disburse'
+    | 'savings_deposit'
+    | 'savings_withdraw'
+    | 'dps_deposit'
+    | 'dps_withdraw'
+    | 'fdr_deposit'
+    | 'fdr_withdraw'
+    | 'profit_dividend'
+    | 'share_fee';
   updatedAt?: number;
 }
 
@@ -56,15 +72,46 @@ export interface Customer {
   notes?: string;
   // NGO / Somity specific optional metadata
   memberNo?: string;
+  samityCenter?: string; // কেন্দ্র / গ্রুপ / এলাকা
+  fieldOfficer?: string; // মাঠকর্মী / অফিসার
+  nidNumber?: string; // জাতীয় পরিচয়পত্র নং
+  nomineeName?: string; // নমিনি / জামিনদারের নাম
+  nomineePhone?: string; // নমিনি / জামিনদারের মোবাইল
+  photoUrl?: string; // সদস্যের ছবি URL / Base64
+  nidImageUrl?: string; // এনআইডি কার্ডের ছবি URL / Base64
   installmentFrequency?: 'daily' | 'weekly' | 'monthly';
   installmentAmount?: number;
   savingsBalance?: number;
-  nextInstallmentDate?: string;
+  dpsBalance?: number; // ডিপিএস / মেয়াদী সঞ্চয় জের
+  dpsMonthlyAmount?: number; // নির্ধারিত ডিপিএস কিস্তি
+  fdrBalance?: number; // এফডিআর / স্থায়ী আমানত জের
+  fdrProfitRate?: number; // এফডিআর বাৎসরিক মুনাফা %
+  fdrStartDate?: string; // এফডিআর শুরুর তারিখ (YYYY-MM-DD)
+  fdrMaturityDate?: string; // এফডিআর মেয়াদপূর্তির তারিখ (YYYY-MM-DD)
+  shareBalance?: number; // শেয়ার / জামানত তহবিল
+  loanPrincipal?: number; // মূল ঋণের পরিমাণ
+  loanProfitRate?: number; // মুনাফা / সার্ভিস চার্জ %
+  totalInstallments?: number; // মোট কিস্তি সংখ্যা
+  loanDisbursedDate?: string; // ঋণ বিতরণের তারিখ (YYYY-MM-DD)
+  nextInstallmentDate?: string; // পরবর্তী কিস্তির তারিখ (YYYY-MM-DD)
   // Dealer / Wholesale specific optional metadata
   partyShopName?: string;
   srName?: string;
   updatedAt: number;
   createdAt: number;
+}
+
+export interface FieldOfficer {
+  id: string;
+  ownerUserId: string;
+  name: string;
+  phone: string;
+  assignedCenters: string[];
+  canDisburseLoan?: boolean;
+  canWithdrawSavings?: boolean;
+  status: 'active' | 'inactive';
+  createdAt: number;
+  updatedAt: number;
 }
 
 export type ExpenseCategory =
@@ -86,6 +133,8 @@ export interface DailyExpense {
   date: string; // YYYY-MM-DD
   time: string;
   createdAt: number;
+  isAutoSomity?: boolean;
+  linkedTxId?: string;
 }
 
 export type PrintPaperSize = 'thermal_80' | 'thermal_58' | 'a4';

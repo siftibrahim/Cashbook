@@ -25,6 +25,8 @@ interface EditTransactionModalProps {
   transaction: Transaction | null;
   customer: Customer | null;
   currencySymbol?: string;
+  isNgoSomity?: boolean;
+  canDelete?: boolean;
   onClose: () => void;
   onSave: (
     updatedTx: Transaction,
@@ -39,6 +41,8 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   transaction,
   customer,
   currencySymbol = '৳',
+  isNgoSomity = false,
+  canDelete = true,
   onClose,
   onSave,
   onDelete,
@@ -54,6 +58,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [discount, setDiscount] = useState<string>('0');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
+  // NGO Somity multi-account sub-amounts
+  const [savingsAmount, setSavingsAmount] = useState<string>('0');
+  const [dpsAmount, setDpsAmount] = useState<string>('0');
+  const [fdrAmount, setFdrAmount] = useState<string>('0');
+  const [shareAmount, setShareAmount] = useState<string>('0');
+  const [feeAmount, setFeeAmount] = useState<string>('0');
+  const [fineAmount, setFineAmount] = useState<string>('0');
+
   useEffect(() => {
     if (transaction) {
       const hasItems = Array.isArray(transaction.items) && transaction.items.length > 0;
@@ -63,7 +75,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       // Determine initial subtotal and total
       const initialSubtotal = hasItems
         ? initialItems.reduce((s: number, it: InvoiceItem) => s + (Number(it.total) || 0), 0)
-        : (transaction.subtotal || transaction.amount || 0);
+        : (transaction.subtotal !== undefined ? transaction.subtotal : transaction.amount || 0);
 
       setAmount(initialSubtotal.toString());
       setDescription(transaction.description || '');
@@ -81,12 +93,32 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           ? transaction.amount.toString()
           : '0';
       setPaidAmount(paid);
+
+      setSavingsAmount(String(transaction.savingsAmount || 0));
+      setDpsAmount(String(transaction.dpsAmount || 0));
+      setFdrAmount(String(transaction.fdrAmount || 0));
+      setShareAmount(String(transaction.shareAmount || 0));
+      setFeeAmount(String(transaction.feeAmount || 0));
+      setFineAmount(String(transaction.fineAmount || 0));
     }
   }, [transaction]);
 
   if (!isOpen || !transaction || !customer) return null;
 
   const isSale = transaction.type === 'sale';
+  const showSomityFields =
+    isNgoSomity ||
+    Boolean(
+      transaction.txSubType ||
+        transaction.savingsAmount ||
+        transaction.dpsAmount ||
+        transaction.fdrAmount ||
+        transaction.shareAmount ||
+        transaction.feeAmount ||
+        transaction.fineAmount ||
+        transaction.installmentNo ||
+        transaction.receiptNo?.startsWith('SM-')
+    );
 
   // Subtotal from items or direct input
   const itemsSubtotal = items.length > 0
@@ -96,6 +128,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const numDiscount = Math.max(0, Number(discount) || 0);
   const netBillAmount = Math.max(0, itemsSubtotal - numDiscount);
   const numPaid = Math.max(0, Number(paidAmount) || 0);
+
+  // Somity sub-amounts
+  const numSavings = Number(savingsAmount) || 0;
+  const numDps = Number(dpsAmount) || 0;
+  const numFdr = Number(fdrAmount) || 0;
+  const numShare = Math.max(0, Number(shareAmount) || 0);
+  const numFee = Math.max(0, Number(feeAmount) || 0);
+  const numFine = Math.max(0, Number(fineAmount) || 0);
+  const hasNonZeroSomitySub =
+    numSavings !== 0 || numDps !== 0 || numFdr !== 0 || numShare > 0 || numFee > 0 || numFine > 0;
 
   // Remaining due for this sale
   const newDueForThisTx = isSale ? Math.max(0, netBillAmount - numPaid) : 0;
@@ -117,6 +159,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
     : customerBalanceWithoutThisTx - Math.max(0, Number(amount) || 0);
 
   const balanceDelta = newProjectedBalance - currentCustomerBalance;
+
+  // Projected Somity sub-account balances
+  const projectedSavings = Math.max(0, Number(customer.savingsBalance || 0) - Number(transaction.savingsAmount || 0) + numSavings);
+  const projectedDps = Math.max(0, Number(customer.dpsBalance || 0) - Number(transaction.dpsAmount || 0) + numDps);
+  const projectedFdr = Math.max(0, Number(customer.fdrBalance || 0) - Number(transaction.fdrAmount || 0) + numFdr);
+  const projectedShare = Math.max(0, Number(customer.shareBalance || 0) - Number(transaction.shareAmount || 0) + numShare);
 
   // Quantity modification
   const handleUpdateItemQty = (index: number, newQty: number) => {
@@ -150,33 +198,39 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (isSale && netBillAmount <= 0) {
-      onShowToast('অনুগ্রহ করে সঠিক বিক্রয় মূল্য নির্ধারণ করুন!');
+    if (isSale && netBillAmount <= 0 && !hasNonZeroSomitySub) {
+      onShowToast('অনুগ্রহ করে সঠিক পরিমাণ নির্ধারণ করুন!');
       return;
     }
-    if (!isSale && (Number(amount) || 0) <= 0) {
+    if (!isSale && (Number(amount) || 0) <= 0 && !hasNonZeroSomitySub) {
       onShowToast('অনুগ্রহ করে সঠিক জমার পরিমাণ লিখুন!');
       return;
     }
 
     const updatedTx: Transaction = {
       ...transaction,
-      amount: isSale ? netBillAmount : (Number(amount) || 0),
+      amount: isSale ? netBillAmount : (Math.max(0, Number(amount) || 0)),
       subtotal: isSale ? itemsSubtotal : undefined,
       discount: isSale && numDiscount > 0 ? numDiscount : undefined,
       netAmount: isSale ? netBillAmount : undefined,
       paidAmount: isSale ? numPaid : undefined,
       dueAmount: isSale ? newDueForThisTx : undefined,
-      description: description.trim() || (isSale ? (items.length > 0 ? `পিওএস বিক্রি (${items.length} পণ্য)` : 'পণ্য বিক্রয়') : 'নগদ জমা পরিশোধ'),
+      description: description.trim() || (isSale ? (items.length > 0 ? `পিওএস বিক্রি (${items.length} পণ্য)` : 'হিসাব প্রদান') : 'নগদ জমা পরিশোধ'),
       date: date || getTodayDateString(),
       time: time || getCurrentTimeString(),
       paymentMethod,
       items: items.length > 0 ? items : undefined,
+      savingsAmount: numSavings !== 0 ? numSavings : undefined,
+      dpsAmount: numDps !== 0 ? numDps : undefined,
+      fdrAmount: numFdr !== 0 ? numFdr : undefined,
+      shareAmount: numShare > 0 ? numShare : undefined,
+      feeAmount: numFee > 0 ? numFee : undefined,
+      fineAmount: numFine > 0 ? numFine : undefined,
       balanceAfter: newProjectedBalance,
     };
 
     onSave(updatedTx, transaction);
-    onShowToast('লেনদেন ও কাস্টমার ব্যালেন্স সফলভাবে সংশোধন করা হয়েছে!');
+    onShowToast('লেনদেন ও ব্যালেন্স সফলভাবে সংশোধন করা হয়েছে!');
     onClose();
   };
 
@@ -293,7 +347,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             /* Direct Amount Input for non-itemized sales or payments */
             <div>
               <label className="block text-xs font-black text-slate-700 uppercase tracking-wider mb-1.5">
-                {isSale ? 'মোট বিক্রয় মূল্য' : 'জমার পরিমাণ'} ({currencySymbol}) <span className="text-red-500">*</span>
+                {showSomityFields
+                  ? isSale
+                    ? 'ঋণ বিতরণের পরিমাণ'
+                    : 'কিস্তি / মূল টাকা আদায়'
+                  : isSale
+                  ? 'মোট বিক্রয় মূল্য'
+                  : 'জমার পরিমাণ'}{' '}
+                ({currencySymbol}) {!showSomityFields && <span className="text-red-500">*</span>}
               </label>
               <div className="relative">
                 <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-black text-lg">
@@ -302,12 +363,101 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 <input
                   type="number"
                   step="any"
-                  required
+                  required={!showSomityFields}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
                   className="w-full pl-9 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-lg font-black text-slate-800 focus:bg-white focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 focus:outline-none transition"
                 />
+              </div>
+            </div>
+          )}
+
+          {/* NGO / Somity Multi-account sub-amounts */}
+          {showSomityFields && (
+            <div className="bg-teal-50/70 border border-teal-200 rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-teal-900">সমিতি / এনজিও খাতওয়ারি সংশোধন</h4>
+                <span className="text-[10px] font-bold text-teal-700">জমা (+), উত্তোলন (-)</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">সঞ্চয় ({currencySymbol})</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={savingsAmount}
+                    onChange={(e) => setSavingsAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">ডিপিএস ({currencySymbol})</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={dpsAmount}
+                    onChange={(e) => setDpsAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">এফডিআর ({currencySymbol})</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={fdrAmount}
+                    onChange={(e) => setFdrAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">শেয়ার ({currencySymbol})</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={shareAmount}
+                    onChange={(e) => setShareAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">ভর্তি/পাসবই ফি</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={feeAmount}
+                    onChange={(e) => setFeeAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-1">জরিমানা ({currencySymbol})</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={fineAmount}
+                    onChange={(e) => setFineAmount(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white border border-teal-200 rounded-xl text-xs font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 text-[10px] text-teal-900 font-bold">
+                <div className="bg-white/90 px-2 py-1 rounded-lg border border-teal-100">
+                  নতুন সঞ্চয়: {currencySymbol}{formatMoney(projectedSavings)}
+                </div>
+                <div className="bg-white/90 px-2 py-1 rounded-lg border border-teal-100">
+                  নতুন ডিপিএস: {currencySymbol}{formatMoney(projectedDps)}
+                </div>
+                <div className="bg-white/90 px-2 py-1 rounded-lg border border-teal-100">
+                  নতুন এফডিআর: {currencySymbol}{formatMoney(projectedFdr)}
+                </div>
+                <div className="bg-white/90 px-2 py-1 rounded-lg border border-teal-100">
+                  নতুন শেয়ার: {currencySymbol}{formatMoney(projectedShare)}
+                </div>
               </div>
             </div>
           )}
@@ -461,14 +611,18 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
         {/* Footer Actions */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowDeleteConfirm(true)}
-            className="px-3.5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>লেনদেন মুছুন</span>
-          </button>
+          {canDelete ? (
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              className="px-3.5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>লেনদেন মুছুন</span>
+            </button>
+          ) : (
+            <div className="text-[11px] font-bold text-slate-400">মোছা অনুমোদিত নয়</div>
+          )}
 
           <div className="flex items-center gap-2">
             <button

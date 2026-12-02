@@ -1,18 +1,72 @@
 import express, { Response } from 'express';
 import { COLLECTIONS, col } from '../db';
-import { authenticateUser, AuthenticatedRequest } from '../authMiddleware';
+import { authenticateUser, AuthenticatedRequest, getEffectiveTenantUserId } from '../authMiddleware';
 
 const router = express.Router();
 
 const MAX_MEDIA_BYTES = 750 * 1024; // 750 KB safe limit for Firestore 1 MiB document size
+const ALLOWED_SCOPES = new Set(['profile_photo', 'member_photo', 'member_nid']);
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 
 /**
- * POST /api/media/upload - Upload an image permanently to Firebase Firestore
+ * POST /api/media/upload - Upload a compressed profile/KYC/NID image permanently to Firebase Firestore
  */
-router.post('/upload', authenticateUser, async (_req: AuthenticatedRequest, res: Response) => {
-  return res.status(403).json({
-    error: 'শুধুমাত্র প্রোফাইল ছবি আপলোড করা যাবে। অন্য কোনো ছবি বা পণ্যের ছবি আপলোড অনুমোদিত নয়।',
-  });
+router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = getEffectiveTenantUserId(req.user);
+    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
+
+    const { dataUrl, base64, mimeType, scope } = req.body || {};
+    const cleanScope = String(scope || 'member_photo').trim();
+    if (!ALLOWED_SCOPES.has(cleanScope)) {
+      return res.status(400).json({ error: 'অবৈধ মিডিয়া স্কোপ। শুধুমাত্র প্রোফাইল বা সদস্য KYC ছবি অনুমোদিত।' });
+    }
+
+    let resolvedMime = String(mimeType || 'image/jpeg').trim().toLowerCase();
+    let cleanBase64 = String(base64 || '').trim();
+
+    if (dataUrl && typeof dataUrl === 'string') {
+      const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl.trim());
+      if (!match) {
+        return res.status(400).json({ error: 'অবৈধ ছবির ডাটা ফরম্যাট' });
+      }
+      resolvedMime = match[1].toLowerCase();
+      cleanBase64 = match[2];
+    }
+
+    if (!ALLOWED_MIME_TYPES.has(resolvedMime)) {
+      return res.status(400).json({ error: 'শুধুমাত্র JPEG, PNG বা WebP ছবি আপলোড করা যাবে।' });
+    }
+    if (!cleanBase64) {
+      return res.status(400).json({ error: 'ছবির ডাটা খালি রয়েছে' });
+    }
+
+    const approxBytes = Math.ceil((cleanBase64.length * 3) / 4);
+    if (approxBytes > MAX_MEDIA_BYTES) {
+      return res.status(413).json({
+        error: 'ছবির সাইজ অনেক বড় (সর্বোচ্চ ৭৫০ KB)। দয়া করে ছোট বা কমপ্রেসড ছবি ব্যবহার করুন।',
+      });
+    }
+
+    const mediaId = `med_${cleanScope}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    await col(COLLECTIONS.MEDIA_STORAGE).doc(mediaId).set({
+      id: mediaId,
+      userId,
+      scope: cleanScope,
+      mimeType: resolvedMime,
+      dataBase64: cleanBase64,
+      createdAt: Date.now(),
+    });
+
+    return res.json({
+      success: true,
+      mediaId,
+      url: `/api/media/${mediaId}`,
+    });
+  } catch (err: any) {
+    console.error('Media upload error:', err);
+    return res.status(500).json({ error: err.message || 'ছবি আপলোড করতে সমস্যা হয়েছে' });
+  }
 });
 
 /**

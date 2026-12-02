@@ -22,9 +22,10 @@ import supportRoutes from './server/routes/supportRoutes';
 import subscriptionRoutes from './server/routes/subscriptionRoutes';
 import smsRoutes from './server/routes/smsRoutes';
 import mediaRoutes from './server/routes/mediaRoutes';
+import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
-import { verifyToken } from './server/authMiddleware';
+import { verifyToken, getEffectiveTenantUserId } from './server/authMiddleware';
 import { dynamicSubdomainMiddleware, wildcardCors } from './server/middleware/subdomainMiddleware';
 
 dotenv.config();
@@ -82,7 +83,7 @@ async function startServer() {
       return res.status(401).json({ error: 'অবৈধ বা মেয়াদোত্তীর্ণ সেশন' });
     }
 
-    const userId = decoded.userId;
+    const userId = getEffectiveTenantUserId(decoded) || decoded.userId;
     const role = decoded.role || 'user';
 
     res.setHeader('Content-Type', 'text/event-stream');
@@ -124,6 +125,7 @@ async function startServer() {
   app.use('/api/subscription', subscriptionRoutes);
   app.use('/api/sms', smsRoutes);
   app.use('/api/media', mediaRoutes);
+  app.use('/api/field-officers', fieldOfficerRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {

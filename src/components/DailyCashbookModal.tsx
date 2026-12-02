@@ -27,6 +27,7 @@ interface DailyCashbookModalProps {
   expenses: DailyExpense[];
   transactions: Record<string, Transaction[]>;
   store: StoreProfile;
+  isFieldOfficer?: boolean;
   onClose: () => void;
   onAddExpense?: (expense: DailyExpense) => void;
   onSaveExpense?: (expense: DailyExpense) => void;
@@ -39,6 +40,7 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
   expenses,
   transactions,
   store,
+  isFieldOfficer = false,
   onClose,
   onAddExpense,
   onSaveExpense,
@@ -206,14 +208,16 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsAddOpen(!isAddOpen)}
-              className="px-4 py-2 bg-[#00695C] hover:bg-[#004D40] text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>{isAddOpen ? 'ফর্ম লুকান' : '+ নতুন খরচ / আয় এন্ট্রি'}</span>
-            </button>
+            {!isFieldOfficer && (
+              <button
+                type="button"
+                onClick={() => setIsAddOpen(!isAddOpen)}
+                className="px-4 py-2 bg-[#00695C] hover:bg-[#004D40] text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>{isAddOpen ? 'ফর্ম লুকান' : '+ নতুন খরচ / আয় এন্ট্রি'}</span>
+              </button>
+            )}
           </div>
 
           {/* Add Expense Form Accordion */}
@@ -408,8 +412,13 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
                         {exp.type === 'expense' ? <TrendingDown className="w-4 h-4" /> : <TrendingUp className="w-4 h-4" />}
                       </div>
                       <div>
-                        <h4 className="text-xs sm:text-sm font-bold text-slate-800">
-                          {exp.description}
+                        <h4 className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                          <span>{exp.description}</span>
+                          {exp.isAutoSomity && (
+                            <span className="px-1.5 py-0.5 bg-teal-50 text-teal-800 border border-teal-200 rounded text-[10px] font-black">
+                              অটো সমিতি
+                            </span>
+                          )}
                         </h4>
                         <div className="flex items-center gap-2 text-[11px] text-slate-400 font-medium mt-0.5">
                           <span className="px-2 py-0.5 bg-slate-100 rounded-md text-slate-600">
@@ -428,14 +437,16 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
                       >
                         {exp.type === 'expense' ? '-' : '+'} {currency} {formatMoney(exp.amount)}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteExpense(exp.id)}
-                        title="মুছে ফেলুন"
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {!isFieldOfficer && onDeleteExpense && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteExpense(exp.id)}
+                          title={exp.isAutoSomity ? 'অটো সমিতি এন্ট্রি মুছুন' : 'মুছে ফেলুন'}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))

@@ -53,7 +53,7 @@
     },
     "Customer": {
       "title": "Customer",
-      "description": "Shop customer with due balance and credit limit",
+      "description": "Shop customer or NGO Somity member with due/loan balance, savings, DPS, and limit",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -64,6 +64,29 @@
         "balance": { "type": "number" },
         "creditLimit": { "type": "number" },
         "notes": { "type": "string" },
+        "memberNo": { "type": "string" },
+        "samityCenter": { "type": "string" },
+        "fieldOfficer": { "type": "string" },
+        "nidNumber": { "type": "string" },
+        "nomineeName": { "type": "string" },
+        "nomineePhone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "nidImageUrl": { "type": "string" },
+        "installmentFrequency": { "type": "string" },
+        "installmentAmount": { "type": "number" },
+        "savingsBalance": { "type": "number" },
+        "dpsBalance": { "type": "number" },
+        "dpsMonthlyAmount": { "type": "number" },
+        "fdrBalance": { "type": "number" },
+        "fdrProfitRate": { "type": "number" },
+        "fdrStartDate": { "type": "string" },
+        "fdrMaturityDate": { "type": "string" },
+        "shareBalance": { "type": "number" },
+        "loanPrincipal": { "type": "number" },
+        "loanProfitRate": { "type": "number" },
+        "totalInstallments": { "type": "number" },
+        "loanDisbursedDate": { "type": "string" },
+        "nextInstallmentDate": { "type": "string" },
         "createdAt": { "type": "number" },
         "updatedAt": { "type": "number" }
       },
@@ -71,7 +94,7 @@
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "Credit/Due/Collection/Sale ledger entry linked to a customer and store owner",
+      "description": "Credit/Due/Collection/Sale/Somity ledger entry linked to a customer and store owner",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -82,6 +105,14 @@
         "date": { "type": "string" },
         "time": { "type": "string" },
         "description": { "type": "string" },
+        "savingsAmount": { "type": "number" },
+        "dpsAmount": { "type": "number" },
+        "fdrAmount": { "type": "number" },
+        "shareAmount": { "type": "number" },
+        "feeAmount": { "type": "number" },
+        "fineAmount": { "type": "number" },
+        "installmentNo": { "type": "number" },
+        "txSubType": { "type": "string" },
         "items": { "type": "array" },
         "createdAt": { "type": "number" }
       },
@@ -102,6 +133,8 @@
         "date": { "type": "string" },
         "time": { "type": "string" },
         "note": { "type": "string" },
+        "isAutoSomity": { "type": "boolean" },
+        "linkedTxId": { "type": "string" },
         "createdAt": { "type": "number" }
       },
       "required": ["id", "userId", "amount"]
@@ -309,6 +342,25 @@
         "expiresAt": { "type": "number" }
       },
       "required": ["id", "email", "expiresAt"]
+    },
+    "FieldOfficer": {
+      "title": "FieldOfficer",
+      "description": "NGO/Somity field officer account scoped to assigned centers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "assignedCenters": { "type": "array" },
+        "canDisburseLoan": { "type": "boolean" },
+        "canWithdrawSavings": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "ownerUserId", "name", "phone", "status"]
     }
   },
   "firestore": {
@@ -326,6 +378,7 @@
     "/user_notification_dismissed/{dismissId}": { "schema": { "type": "object" }, "description": "Per-user dismissed notifications" },
     "/announcements/{annId}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Global announcements" },
     "/staff/{staffId}": { "schema": { "$ref": "#/entities/Staff" }, "description": "Admin staff accounts" },
+    "/field_officers/{officerId}": { "schema": { "$ref": "#/entities/FieldOfficer" }, "description": "NGO/Somity field officer accounts" },
     "/support_messages/{msgId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Support chat messages" },
     "/system_config/{configId}": { "schema": { "$ref": "#/entities/SystemConfig" }, "description": "System configuration documents" },
     "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit logs" },

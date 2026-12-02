@@ -33,6 +33,8 @@ interface NavbarProps {
   onOpenSms?: () => void;
   unreadNotificationsCount?: number;
   smsBalance?: number;
+  isFieldOfficer?: boolean;
+  officerName?: string;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -44,6 +46,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSms,
   unreadNotificationsCount = 0,
   smsBalance,
+  isFieldOfficer = false,
+  officerName,
 }) => {
   const biz = getBusinessProfile(store.businessType);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(getCurrentSyncStatus());
@@ -158,6 +162,32 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Clean & Elegant Action Bar */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Pending Offline Queue / Sync Now Button */}
+          {(syncStatus.pendingCount > 0 || !syncStatus.isOnline) && (
+            <button
+              type="button"
+              onClick={handleManualSyncClick}
+              title={
+                syncStatus.isOnline
+                  ? `${syncStatus.pendingCount}টি অপেক্ষমাণ এন্ট্রি সিঙ্ক করতে ক্লিক করুন`
+                  : 'অফলাইন মোড — ফোনে সেভ হচ্ছে'
+              }
+              className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl text-[11px] font-black flex items-center gap-1.5 border transition cursor-pointer active:scale-95 ${
+                !syncStatus.isOnline
+                  ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                  : 'bg-amber-400/20 border-amber-300/40 text-amber-200 hover:bg-amber-400/30'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
+              <span className="hidden xs:inline">
+                {syncStatus.pendingCount > 0 ? `${syncStatus.pendingCount} সিঙ্ক বাকি` : 'অফলাইন'}
+              </span>
+              {syncStatus.pendingCount > 0 && (
+                <span className="xs:hidden">{syncStatus.pendingCount}</span>
+              )}
+            </button>
+          )}
+
           {/* Notifications Button */}
           {onOpenNotifications && (
             <button
@@ -233,7 +263,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       {store.name || 'TWING হিসাবি'}
                     </h3>
                     <p className="text-[11px] text-emerald-400/90 font-mono truncate">
-                      {store.phone || 'স্মার্ট ক্যাশবুক ও খাতা'}
+                      {isFieldOfficer
+                        ? `মাঠকর্মী: ${officerName || 'ফিল্ড অফিসার'}`
+                        : store.phone || 'স্মার্ট ক্যাশবুক ও খাতা'}
                     </p>
                   </div>
                 </div>
@@ -256,7 +288,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 />
 
                 {/* SMS Tagada & Recharge Service */}
-                {onOpenSms && (
+                {onOpenSms && !isFieldOfficer && (
                   <button
                     type="button"
                     onClick={() => {
@@ -292,7 +324,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
 
                 {/* Store / Organization Settings */}
-                {onOpenSettings && (
+                {onOpenSettings && !isFieldOfficer && (
                   <button
                     type="button"
                     onClick={() => {
@@ -365,10 +397,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <div>
                       <span className="text-xs font-bold text-white block">
                         ক্লাউড ডাটা সিঙ্ক
+                        {syncStatus.pendingCount > 0 && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                            {syncStatus.pendingCount}টি বাকি
+                          </span>
+                        )}
                       </span>
                       <span className="text-[10px] text-slate-400 block">
                         {syncStatus.isOnline
-                          ? 'সব ডাটা সেন্ট্রাল সার্ভারের সাথে মিলান'
+                          ? syncStatus.pendingCount > 0
+                            ? `${syncStatus.pendingCount}টি অপেক্ষমাণ এন্ট্রি সার্ভারে পাঠান`
+                            : 'সব ডাটা সেন্ট্রাল সার্ভারের সাথে মিলান'
                           : 'অফলাইন — ইন্টারনেট পেলেই সিঙ্ক হবে'}
                       </span>
                     </div>

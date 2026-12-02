@@ -3,7 +3,7 @@
  * Powered by Node.js Express + Firebase Cloud Firestore Backend
  */
 
-import { Customer, Transaction, StoreProfile, DailyExpense, TagadaTemplate } from '../types';
+import { Customer, Transaction, StoreProfile, DailyExpense, TagadaTemplate, FieldOfficer } from '../types';
 import {
   AppUser,
   PaymentRecord,
@@ -576,20 +576,23 @@ export const customerApi = {
     return loadCustomers();
   },
 
+  async saveStrict(customer: Customer): Promise<Customer> {
+    const res = await apiRequest<{ customer: Customer }>('/customers', {
+      method: 'POST',
+      body: JSON.stringify(customer),
+    });
+    const saved = res.customer || customer;
+    const local = loadCustomers();
+    const idx = local.findIndex((c) => c.id === customer.id);
+    if (idx >= 0) local[idx] = saved;
+    else local.unshift(saved);
+    saveCustomers(local);
+    return saved;
+  },
+
   async save(customer: Customer): Promise<Customer> {
     try {
-      const res = await apiRequest<{ customer: Customer }>('/customers', {
-        method: 'POST',
-        body: JSON.stringify(customer),
-      });
-      if (res.customer) {
-        const local = loadCustomers();
-        const idx = local.findIndex((c) => c.id === customer.id);
-        if (idx >= 0) local[idx] = res.customer;
-        else local.unshift(res.customer);
-        saveCustomers(local);
-        return res.customer;
-      }
+      return await this.saveStrict(customer);
     } catch (err) {
       console.warn('API save customer fallback to local storage:', err);
     }
@@ -601,9 +604,16 @@ export const customerApi = {
     return customer;
   },
 
+  async deleteStrict(customerId: string): Promise<void> {
+    await apiRequest(`/customers/${customerId}`, { method: 'DELETE' });
+    const local = loadCustomers().filter((c) => c.id !== customerId);
+    saveCustomers(local);
+  },
+
   async delete(customerId: string): Promise<void> {
     try {
-      await apiRequest(`/customers/${customerId}`, { method: 'DELETE' });
+      await this.deleteStrict(customerId);
+      return;
     } catch (err) {
       console.warn('API delete customer fallback to local storage:', err);
     }
@@ -633,22 +643,25 @@ export const transactionApi = {
     return { list, map };
   },
 
+  async saveStrict(tx: Transaction): Promise<Transaction> {
+    const res = await apiRequest<{ transaction: Transaction }>('/transactions', {
+      method: 'POST',
+      body: JSON.stringify(tx),
+    });
+    const saved = res.transaction || tx;
+    const map = loadTransactions();
+    const arr = map[tx.customerId] || [];
+    const idx = arr.findIndex((t) => t.id === tx.id);
+    if (idx >= 0) arr[idx] = saved;
+    else arr.unshift(saved);
+    map[tx.customerId] = arr;
+    saveTransactions(map);
+    return saved;
+  },
+
   async save(tx: Transaction): Promise<Transaction> {
     try {
-      const res = await apiRequest<{ transaction: Transaction }>('/transactions', {
-        method: 'POST',
-        body: JSON.stringify(tx),
-      });
-      if (res.transaction) {
-        const map = loadTransactions();
-        const arr = map[tx.customerId] || [];
-        const idx = arr.findIndex((t) => t.id === tx.id);
-        if (idx >= 0) arr[idx] = res.transaction;
-        else arr.unshift(res.transaction);
-        map[tx.customerId] = arr;
-        saveTransactions(map);
-        return res.transaction;
-      }
+      return await this.saveStrict(tx);
     } catch (err) {
       console.warn('API save transaction fallback to local storage:', err);
     }
@@ -662,9 +675,19 @@ export const transactionApi = {
     return tx;
   },
 
+  async deleteStrict(txId: string): Promise<void> {
+    await apiRequest(`/transactions/${txId}`, { method: 'DELETE' });
+    const map = loadTransactions();
+    for (const cId in map) {
+      map[cId] = map[cId].filter((t) => t.id !== txId);
+    }
+    saveTransactions(map);
+  },
+
   async delete(txId: string): Promise<void> {
     try {
-      await apiRequest(`/transactions/${txId}`, { method: 'DELETE' });
+      await this.deleteStrict(txId);
+      return;
     } catch (err) {
       console.warn('API delete transaction fallback to local storage:', err);
     }
@@ -691,12 +714,22 @@ export const expenseApi = {
     return loadDailyExpenses();
   },
 
+  async saveStrict(expense: DailyExpense): Promise<void> {
+    await apiRequest('/expenses', {
+      method: 'POST',
+      body: JSON.stringify(expense),
+    });
+    const local = loadDailyExpenses();
+    const idx = local.findIndex((e) => e.id === expense.id);
+    if (idx >= 0) local[idx] = expense;
+    else local.unshift(expense);
+    saveDailyExpenses(local);
+  },
+
   async save(expense: DailyExpense): Promise<void> {
     try {
-      await apiRequest('/expenses', {
-        method: 'POST',
-        body: JSON.stringify(expense),
-      });
+      await this.saveStrict(expense);
+      return;
     } catch (err) {
       console.warn('API save expense fallback to local storage:', err);
     }
@@ -707,9 +740,16 @@ export const expenseApi = {
     saveDailyExpenses(local);
   },
 
+  async deleteStrict(expenseId: string): Promise<void> {
+    await apiRequest(`/expenses/${expenseId}`, { method: 'DELETE' });
+    const local = loadDailyExpenses().filter((e) => e.id !== expenseId);
+    saveDailyExpenses(local);
+  },
+
   async delete(expenseId: string): Promise<void> {
     try {
-      await apiRequest(`/expenses/${expenseId}`, { method: 'DELETE' });
+      await this.deleteStrict(expenseId);
+      return;
     } catch (err) {
       console.warn('API delete expense fallback to local storage:', err);
     }
@@ -733,12 +773,18 @@ export const storeApi = {
     return loadStoreProfile();
   },
 
+  async saveProfileStrict(profile: StoreProfile): Promise<void> {
+    await apiRequest('/store/profile', {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    });
+    saveStoreProfile(profile);
+  },
+
   async saveProfile(profile: StoreProfile): Promise<void> {
     try {
-      await apiRequest('/store/profile', {
-        method: 'PUT',
-        body: JSON.stringify(profile),
-      });
+      await this.saveProfileStrict(profile);
+      return;
     } catch (err) {
       console.warn('API saveProfile fallback to local storage:', err);
     }
@@ -764,6 +810,22 @@ export const storeApi = {
     }
   },
 
+  async syncAllStrict(
+    store: StoreProfile,
+    customers: Customer[],
+    transactions: Record<string, Transaction[]>,
+    expenses: DailyExpense[] = []
+  ): Promise<void> {
+    await apiRequest('/store/sync-all', {
+      method: 'POST',
+      body: JSON.stringify({ store, customers, transactions, expenses }),
+    });
+    saveStoreProfile(store);
+    saveCustomers(customers);
+    saveTransactions(transactions);
+    saveDailyExpenses(expenses);
+  },
+
   async syncAll(
     store: StoreProfile,
     customers: Customer[],
@@ -771,10 +833,7 @@ export const storeApi = {
     expenses: DailyExpense[] = []
   ): Promise<void> {
     try {
-      await apiRequest('/store/sync-all', {
-        method: 'POST',
-        body: JSON.stringify({ store, customers, transactions, expenses }),
-      });
+      await this.syncAllStrict(store, customers, transactions, expenses);
     } catch (err) {
       console.warn('API syncAll fallback to local storage:', err);
       saveStoreProfile(store);
@@ -782,6 +841,40 @@ export const storeApi = {
       saveTransactions(transactions);
       saveDailyExpenses(expenses);
     }
+  },
+};
+
+// ---------------- FIELD OFFICER API ----------------
+export const fieldOfficerApi = {
+  async getAll(): Promise<FieldOfficer[]> {
+    const res = await apiRequest<{ fieldOfficers: FieldOfficer[] }>('/field-officers');
+    return res.fieldOfficers || [];
+  },
+
+  async save(officer: Partial<FieldOfficer> & { password?: string }): Promise<{ message: string; fieldOfficer: FieldOfficer }> {
+    return await apiRequest<{ message: string; fieldOfficer: FieldOfficer }>('/field-officers', {
+      method: 'POST',
+      body: JSON.stringify(officer),
+    });
+  },
+
+  async delete(id: string): Promise<{ message: string }> {
+    return await apiRequest<{ message: string }>(`/field-officers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+// ---------------- MEDIA UPLOAD API ----------------
+export const mediaApi = {
+  async upload(
+    dataUrl: string,
+    scope: 'profile_photo' | 'member_photo' | 'member_nid'
+  ): Promise<{ success: boolean; mediaId: string; url: string }> {
+    return await apiRequest<{ success: boolean; mediaId: string; url: string }>('/media/upload', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl, scope }),
+    });
   },
 };
 

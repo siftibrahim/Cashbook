@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Customer, Transaction, StoreProfile } from '../types';
-import { formatMoney, formatBanglaDate, getCategoryLabel, getPaymentMethodLabel } from '../utils/storage';
+import { formatMoney, formatBanglaDate, getCategoryLabel, getPaymentMethodLabel, getTodayDateString } from '../utils/storage';
 import { getBusinessProfile } from '../utils/businessProfile';
 import {
   ArrowLeft,
@@ -13,21 +13,18 @@ import {
   PlusCircle,
   MinusCircle,
   FileText,
-  BadgeAlert,
   UserPlus,
   Receipt,
-  Tag,
-  CreditCard,
   AlertTriangle,
-  FileSpreadsheet,
-  Smartphone,
-  QrCode,
+  IdCard,
+  X,
 } from 'lucide-react';
 
 interface CustomerDetailProps {
   customer: Customer;
   store?: StoreProfile;
   transactions: Transaction[];
+  isFieldOfficer?: boolean;
   onBack: () => void;
   onOpenTransaction: (type: 'sale' | 'payment') => void;
   onOpenEditCustomer: () => void;
@@ -46,6 +43,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
   customer,
   store,
   transactions,
+  isFieldOfficer = false,
   onBack,
   onOpenTransaction,
   onOpenEditCustomer,
@@ -59,6 +57,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
   onOpenSms,
   onOpenQrCode,
 }) => {
+  const [showNidPreview, setShowNidPreview] = useState(false);
   const biz = getBusinessProfile(store?.businessType);
   const isDue = Number(customer.balance || 0) > 0;
   const creditLimit =
@@ -77,85 +76,94 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
     <div className="flex-1 flex flex-col min-h-0 bg-slate-50/60 no-print">
       {/* Header bar */}
       <header className="sticky top-0 z-30 bg-[#004D40] text-white px-3.5 sm:px-6 py-3 flex items-center justify-between shadow-md shrink-0 border-b border-teal-700/50">
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition flex items-center gap-1 font-bold text-xs active:scale-95 border border-white/10 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">খাতায় ফেরত</span>
-          </button>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {biz.features.isNgoSomity && customer.memberNo && (
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-400/20 text-indigo-100 border border-indigo-300/30">
-                  #{customer.memberNo}
-                </span>
-              )}
-              <h2 className="font-black text-base sm:text-lg leading-tight tracking-tight">
-                {customer.name}
-              </h2>
-              {customer.category && customer.category !== 'regular' && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
-                  {getCategoryLabel(customer.category, store?.businessType)}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 text-xs text-teal-100/90 font-medium mt-0.5">
-              {customer.phone ? (
-                <span className="flex items-center gap-1">
-                  <Phone className="w-3 h-3 text-teal-300" />
-                  <span>{customer.phone}</span>
-                </span>
-              ) : (
-                <span className="text-teal-200/70">মোবাইল নম্বর নেই</span>
-              )}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition flex items-center gap-1 font-bold text-xs active:scale-95 border border-white/10 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">খাতায় ফেরত</span>
+            </button>
+            {customer.photoUrl && (
+              <img
+                src={customer.photoUrl}
+                alt={customer.name}
+                className="w-9 h-9 rounded-xl object-cover border border-white/30 shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                {biz.features.isNgoSomity && customer.memberNo && (
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-400/20 text-indigo-100 border border-indigo-300/30">
+                    #{customer.memberNo}
+                  </span>
+                )}
+                <h2 className="font-black text-base sm:text-lg leading-tight tracking-tight truncate">
+                  {customer.name}
+                </h2>
+                {customer.category && customer.category !== 'regular' && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                    {getCategoryLabel(customer.category, store?.businessType)}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-xs text-teal-100/90 font-medium mt-0.5">
+                {customer.phone ? (
+                  <span className="flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-teal-300" />
+                    <span>{customer.phone}</span>
+                  </span>
+                ) : (
+                  <span className="text-teal-200/70">মোবাইল নম্বর নেই</span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Action icons */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={onOpenNewCustomer}
-            title={`অন্য নতুন ${biz.terms.customerSingular} যোগ করুন`}
-            className="px-2.5 sm:px-3 py-1.5 bg-teal-600/60 hover:bg-teal-600 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition border border-teal-400/40 cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">{biz.terms.addCustomerBtn}</span>
-          </button>
+          {/* Action icons */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenNewCustomer}
+              title={`অন্য নতুন ${biz.terms.customerSingular} যোগ করুন`}
+              className="px-2.5 sm:px-3 py-1.5 bg-teal-600/60 hover:bg-teal-600 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition border border-teal-400/40 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{biz.terms.addCustomerBtn}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenTagada}
-            title={`${biz.terms.customerSingular}-কে সরাসরি এসএমএস তাগাদা পাঠান`}
-            className="px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-sm transition border border-emerald-500 cursor-pointer"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">তাগাদা</span>
-          </button>
+            <button
+              type="button"
+              onClick={onOpenTagada}
+              title={`${biz.terms.customerSingular}-কে সরাসরি এসএমএস তাগাদা পাঠান`}
+              className="px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-sm transition border border-emerald-500 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">তাগাদা</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenEditCustomer}
-            title={`${biz.terms.customerSingular} তথ্য সংশোধন`}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition active:scale-95 cursor-pointer"
-          >
-            <Edit2 className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              onClick={onOpenEditCustomer}
+              title={`${biz.terms.customerSingular} তথ্য সংশোধন`}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition active:scale-95 cursor-pointer"
+            >
+              <Edit2 className="w-4 h-4" />
+            </button>
 
-          <button
-            type="button"
-            onClick={onDeleteCustomer}
-            title={`${biz.terms.customerSingular} মুছুন`}
-            className="p-2 rounded-xl bg-white/10 hover:bg-red-500/80 text-white transition active:scale-95 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
+            {!isFieldOfficer && (
+              <button
+                type="button"
+                onClick={onDeleteCustomer}
+                title={`${biz.terms.customerSingular} মুছুন`}
+                className="p-2 rounded-xl bg-white/10 hover:bg-red-500/80 text-white transition active:scale-95 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </header>
 
       {/* Main Content Details */}
       <main className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 flex flex-col gap-4 smooth-scroll-container pb-28 sm:pb-8">
@@ -213,15 +221,100 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
             )}
 
             {biz.features.isNgoSomity && (
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200">
-                  সঞ্চয় জমা: ৳{formatMoney(customer.savingsBalance || 0)}
-                </span>
-                {customer.installmentAmount ? (
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 border border-slate-200">
-                    নিয়মিত কিস্তি: ৳{formatMoney(customer.installmentAmount)} ({customer.installmentFrequency === 'daily' ? 'দৈনিক' : customer.installmentFrequency === 'monthly' ? 'মাসিক' : 'সাপ্তাহিক'})
+              <div className="mt-2.5 space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 tabular-nums">
+                    সাধারণ সঞ্চয়: ৳{formatMoney(customer.savingsBalance || 0)}
                   </span>
-                ) : null}
+                  <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 tabular-nums">
+                    ডিপিএস: ৳{formatMoney(customer.dpsBalance || 0)}
+                  </span>
+                  <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-purple-50 text-purple-800 border border-purple-200 tabular-nums">
+                    এফডিআর: ৳{formatMoney(customer.fdrBalance || 0)}
+                    {customer.fdrProfitRate ? ` (${customer.fdrProfitRate}%)` : ''}
+                  </span>
+                  <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums">
+                    শেয়ার তহবিল: ৳{formatMoney(customer.shareBalance || 0)}
+                  </span>
+                  {customer.installmentAmount ? (
+                    <span className="text-xs font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
+                      কিস্তি: ৳{formatMoney(customer.installmentAmount)} ({customer.installmentFrequency === 'daily' ? 'দৈনিক' : customer.installmentFrequency === 'monthly' ? 'মাসিক' : 'সাপ্তাহিক'})
+                    </span>
+                  ) : null}
+                </div>
+
+                {(customer.samityCenter || customer.fieldOfficer || customer.nomineeName || customer.nidNumber || customer.nidImageUrl || customer.fdrMaturityDate) && (
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-600 items-center">
+                    {customer.samityCenter && (
+                      <span className="px-2 py-0.5 rounded-lg bg-indigo-50/70 text-indigo-800 border border-indigo-100">
+                        কেন্দ্র: {customer.samityCenter}
+                      </span>
+                    )}
+                    {customer.fieldOfficer && (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                        মাঠকর্মী: {customer.fieldOfficer}
+                      </span>
+                    )}
+                    {customer.nomineeName && (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                        নমিনি: {customer.nomineeName}{customer.nomineePhone ? ` (${customer.nomineePhone})` : ''}
+                      </span>
+                    )}
+                    {customer.nidNumber && (
+                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                        NID: {customer.nidNumber}
+                      </span>
+                    )}
+                    {customer.fdrMaturityDate && (
+                      <span className="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-800 border border-purple-200">
+                        এফডিআর মেয়াদ: {formatBanglaDate(customer.fdrMaturityDate)}
+                      </span>
+                    )}
+                    {customer.nidImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNidPreview(true)}
+                        className="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <IdCard className="w-3 h-3" />
+                        <span>NID ছবি দেখুন</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {(() => {
+                  const todayIso = getTodayDateString();
+                  const totalInst = Number(customer.totalInstallments || 0);
+                  const paidInst = transactions.filter((t) => t.type === 'payment' && Number(t.amount || 0) > 0).length;
+                  const pct = totalInst > 0 ? Math.min(100, Math.round((paidInst / totalInst) * 100)) : 0;
+                  const isOverdue = isDue && Boolean(customer.nextInstallmentDate) && customer.nextInstallmentDate! < todayIso;
+                  if (totalInst <= 0 && !customer.nextInstallmentDate) return null;
+                  return (
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 max-w-md space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                        {totalInst > 0 ? (
+                          <span className="text-slate-700">
+                            কিস্তি অগ্রগতি: <strong className="text-indigo-700">{paidInst} / {totalInst}</strong> ({pct}%)
+                          </span>
+                        ) : (
+                          <span className="text-slate-700">আদায়কৃত কিস্তি: {paidInst} টি</span>
+                        )}
+                        {customer.nextInstallmentDate && (
+                          <span className={isOverdue ? 'text-rose-700 font-black' : 'text-teal-700'}>
+                            {isOverdue ? '⚠️ খেলাপি / বকেয়া: ' : 'পরবর্তী কিস্তি: '}
+                            {formatBanglaDate(customer.nextInstallmentDate)}
+                          </span>
+                        )}
+                      </div>
+                      {totalInst > 0 && (
+                        <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                          <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: `${pct}%` }} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -335,11 +428,71 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                         <div>
                           {t.description || (t.type === 'sale' ? 'পণ্য বাকি বিক্রয়' : 'নগদ জমা পরিশোধ')}
                         </div>
-                        {t.paymentMethod && t.type === 'payment' && (
-                          <span className="inline-block mt-0.5 text-[10px] px-2 py-0.2 bg-emerald-50 text-emerald-700 rounded-md font-bold">
-                            {getPaymentMethodLabel(t.paymentMethod)}
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                          {t.paymentMethod && t.type === 'payment' && (
+                            <span className="inline-block text-[10px] px-2 py-0.2 bg-emerald-50 text-emerald-700 rounded-md font-bold">
+                              {getPaymentMethodLabel(t.paymentMethod)}
+                            </span>
+                          )}
+                          {t.installmentNo ? (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 bg-slate-100 text-slate-700 rounded-md font-bold">
+                              কিস্তি #{t.installmentNo}
+                            </span>
+                          ) : null}
+                          {t.savingsAmount ? (
+                            <span
+                              className={`inline-block text-[10px] px-1.5 py-0.2 rounded-md font-bold ${
+                                t.savingsAmount > 0 ? 'bg-indigo-50 text-indigo-700' : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {t.savingsAmount > 0
+                                ? `সঞ্চয় +৳${formatMoney(t.savingsAmount)}`
+                                : `সঞ্চয় উত্তোলন -৳${formatMoney(Math.abs(t.savingsAmount))}`}
+                            </span>
+                          ) : null}
+                          {t.dpsAmount ? (
+                            <span
+                              className={`inline-block text-[10px] px-1.5 py-0.2 rounded-md font-bold ${
+                                t.dpsAmount > 0 ? 'bg-teal-50 text-teal-800' : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {t.dpsAmount > 0
+                                ? `ডিপিএস +৳${formatMoney(t.dpsAmount)}`
+                                : `ডিপিএস উত্তোলন -৳${formatMoney(Math.abs(t.dpsAmount))}`}
+                            </span>
+                          ) : null}
+                          {t.fdrAmount ? (
+                            <span
+                              className={`inline-block text-[10px] px-1.5 py-0.2 rounded-md font-bold ${
+                                t.fdrAmount > 0 ? 'bg-purple-50 text-purple-800' : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {t.fdrAmount > 0
+                                ? `এফডিআর +৳${formatMoney(t.fdrAmount)}`
+                                : `এফডিআর উত্তোলন -৳${formatMoney(Math.abs(t.fdrAmount))}`}
+                            </span>
+                          ) : null}
+                          {t.shareAmount ? (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 bg-emerald-50 text-emerald-800 rounded-md font-bold">
+                              শেয়ার +৳{formatMoney(t.shareAmount)}
+                            </span>
+                          ) : null}
+                          {t.feeAmount ? (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 bg-slate-100 text-slate-700 rounded-md font-bold">
+                              ফি ৳{formatMoney(t.feeAmount)}
+                            </span>
+                          ) : null}
+                          {t.fineAmount ? (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 bg-rose-50 text-rose-700 rounded-md font-bold">
+                              জরিমানা ৳{formatMoney(t.fineAmount)}
+                            </span>
+                          ) : null}
+                          {t.txSubType === 'profit_dividend' && (
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 bg-amber-50 text-amber-800 rounded-md font-bold">
+                              মুনাফা বণ্টন
+                            </span>
+                          )}
+                        </div>
                         {t.items && t.items.length > 0 && (
                           <div className="text-[10px] text-slate-500 font-normal mt-0.5">
                             {t.items.map((i) => `${i.name} (${i.quantity}${i.unit})`).join(', ')}
@@ -377,14 +530,16 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTransaction(t.id)}
-                            title="এই লেনদেন মুছুন"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!isFieldOfficer && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTransaction(t.id)}
+                              title="এই লেনদেন মুছুন"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -395,6 +550,39 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           </div>
         </section>
       </main>
+
+      {/* NID Image Preview Modal */}
+      {showNidPreview && customer.nidImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowNidPreview(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-800">
+                {customer.name} — জাতীয় পরিচয়পত্র (NID){customer.nidNumber ? `: ${customer.nidNumber}` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowNidPreview(false)}
+                className="w-7 h-7 rounded-lg bg-slate-200/80 text-slate-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-100 flex items-center justify-center">
+              <img
+                src={customer.nidImageUrl}
+                alt="NID কার্ড"
+                className="max-h-[70vh] w-auto rounded-xl border border-slate-300 shadow-sm object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

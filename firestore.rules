@@ -75,7 +75,18 @@ service cloud.firestore {
              (!('type' in request.resource.data) || (request.resource.data.type is string && request.resource.data.type.size() <= 60)) &&
              (!('category' in request.resource.data) || (request.resource.data.category is string && request.resource.data.category.size() <= 120)) &&
              (!('description' in request.resource.data) || (request.resource.data.description is string && request.resource.data.description.size() <= 500)) &&
+             (!('isAutoSomity' in request.resource.data) || request.resource.data.isAutoSomity is bool) &&
+             (!('linkedTxId' in request.resource.data) || (request.resource.data.linkedTxId is string && request.resource.data.linkedTxId.size() <= 160)) &&
              request.resource.data.amount is number && request.resource.data.amount >= 0;
+    }
+
+    function isValidFieldOfficer() {
+      return request.resource.data.keys().hasAll(['id', 'ownerUserId', 'name', 'phone', 'status']) &&
+             request.resource.data.id is string &&
+             request.resource.data.ownerUserId is string &&
+             request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120 &&
+             request.resource.data.phone is string && request.resource.data.phone.size() <= 30 &&
+             request.resource.data.status in ['active', 'inactive'];
     }
 
     function isValidProduct() {
@@ -217,6 +228,13 @@ service cloud.firestore {
       allow read: if isValidId(mediaId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
       allow create, update: if isValidId(mediaId) && (isAdmin() || (isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.dataBase64 is string && request.resource.data.dataBase64.size() <= 1048576));
       allow delete: if isValidId(mediaId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /field_officers/{officerId} {
+      allow read: if isValidId(officerId) && (isAdmin() || (isSignedIn() && resource.data.ownerUserId == request.auth.uid));
+      allow create: if isValidId(officerId) && isValidFieldOfficer() && (isAdmin() || (isSignedIn() && request.resource.data.ownerUserId == request.auth.uid));
+      allow update: if isValidId(officerId) && isValidFieldOfficer() && (isAdmin() || (isSignedIn() && resource.data.ownerUserId == request.auth.uid && request.resource.data.ownerUserId == request.auth.uid));
+      allow delete: if isValidId(officerId) && (isAdmin() || (isSignedIn() && resource.data.ownerUserId == request.auth.uid));
     }
 
     match /{document=**} {

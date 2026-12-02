@@ -71,13 +71,29 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     setIsImgDownloading(false);
   };
 
+  const buildSomityTxExtras = (t: Transaction) => {
+    const parts: string[] = [];
+    if (Number(t.savingsAmount || 0) > 0) parts.push(`সঞ্চয় +৳${formatMoney(Number(t.savingsAmount))}`);
+    if (Number(t.savingsAmount || 0) < 0) parts.push(`সঞ্চয় উত্তোলন ৳${formatMoney(Math.abs(Number(t.savingsAmount)))}`);
+    if (Number(t.dpsAmount || 0) > 0) parts.push(`ডিপিএস +৳${formatMoney(Number(t.dpsAmount))}`);
+    if (Number(t.dpsAmount || 0) < 0) parts.push(`ডিপিএস উত্তোলন ৳${formatMoney(Math.abs(Number(t.dpsAmount)))}`);
+    if (Number(t.fdrAmount || 0) > 0) parts.push(`এফডিআর +৳${formatMoney(Number(t.fdrAmount))}`);
+    if (Number(t.fdrAmount || 0) < 0) parts.push(`এফডিআর উত্তোলন ৳${formatMoney(Math.abs(Number(t.fdrAmount)))}`);
+    if (Number(t.shareAmount || 0) > 0) parts.push(`শেয়ার +৳${formatMoney(Number(t.shareAmount))}`);
+    if (Number(t.feeAmount || 0) > 0) parts.push(`ফি ৳${formatMoney(Number(t.feeAmount))}`);
+    if (Number(t.fineAmount || 0) > 0) parts.push(`জরিমানা ৳${formatMoney(Number(t.fineAmount))}`);
+    if (t.installmentNo) parts.push(`কিস্তি #${t.installmentNo}`);
+    return parts.join(', ');
+  };
+
   // Send receipt via WhatsApp
   const handleSendWhatsApp = () => {
     const memoTitle = biz.features.isNgoSomity
       ? 'সদস্য ঋণ ও কিস্তি পাসবই মেমো'
       : `${biz.terms.customerSingular} বাকি মেমো`;
     let msg = `*${store.name} — ${memoTitle}*\n`;
-    msg += `👤 ${biz.terms.customerSingular}: *${customer.name}*\n`;
+    msg += `👤 ${biz.terms.customerSingular}: *${customer.name}*${customer.memberNo ? ` (#${customer.memberNo})` : ''}\n`;
+    if (customer.samityCenter) msg += `🏘️ কেন্দ্র / গ্রুপ: ${customer.samityCenter}\n`;
     if (customer.phone) msg += `📞 মোবাইল: ${customer.phone}\n`;
     if (customer.address) msg += `📍 ঠিকানা: ${customer.address}\n`;
     msg += `📅 তারিখ: ${formatBanglaDate(today)}\n`;
@@ -88,16 +104,23 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       const actionText = biz.features.isNgoSomity
         ? t.type === 'sale'
           ? '🔴 ঋণ দিলাম ৳'
-          : '🟢 কিস্তি পেলাম ৳'
+          : '🟢 কিস্তি/জমা ৳'
         : t.type === 'sale'
         ? '🔴 দিলাম ৳'
         : '🟢 পেলাম ৳';
-      msg += `• ${formatBanglaDate(t.date)}: ${actionText}${formatMoney(t.amount)} (${t.description || '-'})\n`;
+      const extras = buildSomityTxExtras(t);
+      msg += `• ${formatBanglaDate(t.date)}: ${actionText}${formatMoney(t.amount)} (${t.description || '-'})${extras ? ` [${extras}]` : ''}\n`;
     });
 
     msg += `━━━━━━━━━━━━━━━━━━━━\n`;
-    msg += `💰 *${biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি' : 'বর্তমান মোট বকেয়া'}: ৳ ${formatMoney(customer.balance)}*\n\n`;
-    msg += `${biz.terms.orgNameLabel}: ${store.name} (${biz.terms.ownerLabel}: ${store.owner})\n`;
+    msg += `💰 *${biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি' : 'বর্তমান মোট বকেয়া'}: ৳ ${formatMoney(customer.balance)}*\n`;
+    if (biz.features.isNgoSomity) {
+      msg += `🏦 সঞ্চয় জের: ৳${formatMoney(customer.savingsBalance || 0)} | ডিপিএস: ৳${formatMoney(customer.dpsBalance || 0)} | এফডিআর: ৳${formatMoney(customer.fdrBalance || 0)} | শেয়ার: ৳${formatMoney(customer.shareBalance || 0)}\n`;
+      if (customer.nextInstallmentDate) {
+        msg += `📆 পরবর্তী কিস্তি: ${formatBanglaDate(customer.nextInstallmentDate)}\n`;
+      }
+    }
+    msg += `\n${biz.terms.orgNameLabel}: ${store.name} (${biz.terms.ownerLabel}: ${store.owner})\n`;
     msg += `📞 যোগাযোগ: ${store.phone}`;
 
     const cleanPhone = customer.phone ? customer.phone.replace(/[^0-9]/g, '') : '';
@@ -122,21 +145,26 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const handleCopyText = () => {
     const stmtTitle = biz.features.isNgoSomity ? 'সদস্য ঋণ ও কিস্তি স্টেটমেন্ট' : 'হিসাব স্টেটমেন্ট';
     let text = `*${store.name} — ${stmtTitle}*\n`;
-    text += `${biz.terms.customerSingular}: ${customer.name} | মোবাইল: ${customer.phone || '-'}\n`;
+    text += `${biz.terms.customerSingular}: ${customer.name}${customer.memberNo ? ` (#${customer.memberNo})` : ''} | মোবাইল: ${customer.phone || '-'}\n`;
+    if (customer.samityCenter) text += `কেন্দ্র / গ্রুপ: ${customer.samityCenter}\n`;
     text += `তারিখ: ${formatBanglaDate(today)}\n`;
     text += `-----------------------------------------\n`;
     transactions.slice(0, 10).forEach((t) => {
       const actionText = biz.features.isNgoSomity
         ? t.type === 'sale'
           ? 'ঋণ দিলাম ৳'
-          : 'কিস্তি পেলাম ৳'
+          : 'কিস্তি/জমা ৳'
         : t.type === 'sale'
         ? 'দিলাম ৳'
         : 'পেলাম ৳';
-      text += `${formatBanglaDate(t.date)}: ${actionText}${formatMoney(t.amount)} (${t.description || '-'})\n`;
+      const extras = buildSomityTxExtras(t);
+      text += `${formatBanglaDate(t.date)}: ${actionText}${formatMoney(t.amount)} (${t.description || '-'})${extras ? ` [${extras}]` : ''}\n`;
     });
     text += `-----------------------------------------\n`;
     text += `*${biz.features.isNgoSomity ? 'বর্তমান ঋণ স্থিতি' : 'বর্তমান মোট বকেয়া'}: ৳ ${formatMoney(customer.balance)}*\n`;
+    if (biz.features.isNgoSomity) {
+      text += `সঞ্চয় জের: ৳${formatMoney(customer.savingsBalance || 0)} | ডিপিএস: ৳${formatMoney(customer.dpsBalance || 0)} | এফডিআর: ৳${formatMoney(customer.fdrBalance || 0)} | শেয়ার: ৳${formatMoney(customer.shareBalance || 0)}\n`;
+    }
     text += `${biz.terms.orgNameLabel}: ${store.name} | ফোন: ${store.phone}`;
 
     try {
@@ -216,8 +244,17 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             <div>
               <p>
                 <span className="text-slate-700 font-bold">{biz.terms.customerSingular}:</span>{' '}
-                <strong className="text-slate-950 font-black text-sm">{customer.name}</strong>
+                <strong className="text-slate-950 font-black text-sm">
+                  {customer.name}
+                  {customer.memberNo ? ` (#${customer.memberNo})` : ''}
+                </strong>
               </p>
+              {customer.samityCenter && (
+                <p className="mt-0.5">
+                  <span className="text-slate-700 font-bold">কেন্দ্র / গ্রুপ:</span>{' '}
+                  <span className="font-bold text-slate-950">{customer.samityCenter}</span>
+                </p>
+              )}
               <p className="mt-0.5">
                 <span className="text-slate-700 font-bold">মোবাইল:</span>{' '}
                 <span className="font-mono font-bold text-slate-950">{customer.phone || 'দেওয়া হয়নি'}</span>
@@ -245,6 +282,27 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             </div>
           </div>
 
+          {biz.features.isNgoSomity && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-indigo-50/70 p-2.5 rounded-xl border border-indigo-200 tabular-nums">
+              <div>
+                <span className="text-[10px] text-slate-600 block font-bold">সাধারণ সঞ্চয় জের</span>
+                <strong className="text-indigo-800 font-black">৳ {formatMoney(customer.savingsBalance || 0)}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-600 block font-bold">ডিপিএস জের</span>
+                <strong className="text-teal-800 font-black">৳ {formatMoney(customer.dpsBalance || 0)}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-600 block font-bold">এফডিআর জের</span>
+                <strong className="text-amber-800 font-black">৳ {formatMoney(customer.fdrBalance || 0)}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-600 block font-bold">শেয়ার তহবিল</span>
+                <strong className="text-emerald-800 font-black">৳ {formatMoney(customer.shareBalance || 0)}</strong>
+              </div>
+            </div>
+          )}
+
           {/* Table */}
           <div className="border-2 border-slate-600 rounded-xl overflow-hidden shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
@@ -271,21 +329,28 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  transactions.map((t) => (
+                  transactions.map((t) => {
+                    const extras = buildSomityTxExtras(t);
+                    return (
                     <tr key={t.id} className="hover:bg-slate-50">
                       <td className="p-2.5 border-r border-slate-400 whitespace-nowrap">
                         <div className="font-black text-slate-900">{formatBanglaDate(t.date)}</div>
                         <div className="text-[10px] text-slate-700 font-medium">{t.time}</div>
                       </td>
                       <td className="p-2.5 border-r border-slate-400 font-bold text-slate-950">
-                        {t.description ||
-                          (t.type === 'sale'
-                            ? biz.features.isNgoSomity
-                              ? 'ঋণ প্রদান'
-                              : 'পণ্য বাকি'
-                            : biz.features.isNgoSomity
-                            ? 'কিস্তি জমা'
-                            : 'জমা')}
+                        <div>
+                          {t.description ||
+                            (t.type === 'sale'
+                              ? biz.features.isNgoSomity
+                                ? 'ঋণ প্রদান'
+                                : 'পণ্য বাকি'
+                              : biz.features.isNgoSomity
+                              ? 'কিস্তি জমা'
+                              : 'জমা')}
+                        </div>
+                        {extras && (
+                          <div className="text-[10px] font-semibold text-indigo-800 mt-0.5">{extras}</div>
+                        )}
                       </td>
                       <td className="p-2.5 text-right border-r border-slate-400 font-black text-red-700 whitespace-nowrap">
                         {t.type === 'sale' ? formatMoney(t.amount) : '-'}
@@ -297,7 +362,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                         ৳ {formatMoney(t.balanceAfter)}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

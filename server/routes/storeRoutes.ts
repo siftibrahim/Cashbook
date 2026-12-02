@@ -9,7 +9,12 @@ import {
   commitChunkedOperations,
   BatchWriteOperation,
 } from '../db';
-import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
+import {
+  AuthenticatedRequest,
+  authenticateUser,
+  getEffectiveTenantUserId,
+  isFieldOfficer,
+} from '../authMiddleware';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 
 const router = Router();
@@ -19,7 +24,7 @@ const router = Router();
  */
 router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     let subExpiresAt = Date.now() + 36500 * 86400000;
@@ -157,7 +162,10 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
  */
 router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'মাঠকর্মী প্রতিষ্ঠানের সেটিংস পরিবর্তন করতে পারবেন না' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const {
@@ -246,7 +254,10 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
  */
 router.post('/profile-picture', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'মাঠকর্মী প্রতিষ্ঠানের ছবি পরিবর্তন করতে পারবেন না' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const { photoUrl } = req.body;
@@ -292,7 +303,10 @@ router.post('/profile-picture', authenticateUser, async (req: AuthenticatedReque
  */
 router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'মাঠকর্মী অ্যাকাউন্ট থেকে সম্পূর্ণ ব্যাকআপ সিঙ্ক অনুমোদিত নয়' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const { store, customers, transactions, expenses, products } = req.body;
@@ -398,12 +412,33 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             address: c.address || '',
             balance: parseFloat(c.balance) || 0,
             category: c.category || 'regular',
-            creditLimit: parseFloat(c.creditLimit) || 10000,
+            creditLimit:
+              c.creditLimit !== undefined && c.creditLimit !== null && c.creditLimit !== '' && !isNaN(parseFloat(c.creditLimit))
+                ? parseFloat(c.creditLimit)
+                : 10000,
             notes: c.notes || '',
             ...(c.memberNo !== undefined ? { memberNo: c.memberNo } : {}),
+            ...(c.samityCenter !== undefined ? { samityCenter: c.samityCenter } : {}),
+            ...(c.fieldOfficer !== undefined ? { fieldOfficer: c.fieldOfficer } : {}),
+            ...(c.nidNumber !== undefined ? { nidNumber: c.nidNumber } : {}),
+            ...(c.nomineeName !== undefined ? { nomineeName: c.nomineeName } : {}),
+            ...(c.nomineePhone !== undefined ? { nomineePhone: c.nomineePhone } : {}),
+            ...(c.photoUrl !== undefined ? { photoUrl: c.photoUrl } : {}),
+            ...(c.nidImageUrl !== undefined ? { nidImageUrl: c.nidImageUrl } : {}),
             ...(c.installmentFrequency !== undefined ? { installmentFrequency: c.installmentFrequency } : {}),
             ...(c.installmentAmount !== undefined ? { installmentAmount: Number(c.installmentAmount) || 0 } : {}),
             ...(c.savingsBalance !== undefined ? { savingsBalance: Number(c.savingsBalance) || 0 } : {}),
+            ...(c.dpsBalance !== undefined ? { dpsBalance: Number(c.dpsBalance) || 0 } : {}),
+            ...(c.dpsMonthlyAmount !== undefined ? { dpsMonthlyAmount: Number(c.dpsMonthlyAmount) || 0 } : {}),
+            ...(c.fdrBalance !== undefined ? { fdrBalance: Number(c.fdrBalance) || 0 } : {}),
+            ...(c.fdrProfitRate !== undefined ? { fdrProfitRate: Number(c.fdrProfitRate) || 0 } : {}),
+            ...(c.fdrStartDate !== undefined ? { fdrStartDate: c.fdrStartDate } : {}),
+            ...(c.fdrMaturityDate !== undefined ? { fdrMaturityDate: c.fdrMaturityDate } : {}),
+            ...(c.shareBalance !== undefined ? { shareBalance: Number(c.shareBalance) || 0 } : {}),
+            ...(c.loanPrincipal !== undefined ? { loanPrincipal: Number(c.loanPrincipal) || 0 } : {}),
+            ...(c.loanProfitRate !== undefined ? { loanProfitRate: Number(c.loanProfitRate) || 0 } : {}),
+            ...(c.totalInstallments !== undefined ? { totalInstallments: Number(c.totalInstallments) || 0 } : {}),
+            ...(c.loanDisbursedDate !== undefined ? { loanDisbursedDate: c.loanDisbursedDate } : {}),
             ...(c.nextInstallmentDate !== undefined ? { nextInstallmentDate: c.nextInstallmentDate } : {}),
             ...(c.partyShopName !== undefined ? { partyShopName: c.partyShopName } : {}),
             ...(c.srName !== undefined ? { srName: c.srName } : {}),
@@ -445,7 +480,13 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             prevBalance: tx.prevBalance ? parseFloat(tx.prevBalance) : null,
             ...(tx.deliveryCharge !== undefined ? { deliveryCharge: parseFloat(tx.deliveryCharge) || 0 } : {}),
             ...(tx.savingsAmount !== undefined ? { savingsAmount: parseFloat(tx.savingsAmount) || 0 } : {}),
+            ...(tx.dpsAmount !== undefined ? { dpsAmount: parseFloat(tx.dpsAmount) || 0 } : {}),
+            ...(tx.fdrAmount !== undefined ? { fdrAmount: parseFloat(tx.fdrAmount) || 0 } : {}),
+            ...(tx.shareAmount !== undefined ? { shareAmount: parseFloat(tx.shareAmount) || 0 } : {}),
+            ...(tx.feeAmount !== undefined ? { feeAmount: parseFloat(tx.feeAmount) || 0 } : {}),
+            ...(tx.fineAmount !== undefined ? { fineAmount: parseFloat(tx.fineAmount) || 0 } : {}),
             ...(tx.installmentNo !== undefined ? { installmentNo: Number(tx.installmentNo) } : {}),
+            ...(tx.txSubType !== undefined ? { txSubType: tx.txSubType } : {}),
             createdAt: tx.createdAt || now,
             updatedAt: tx.updatedAt || now,
           },
@@ -472,6 +513,8 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             description: exp.description || '',
             date: exp.date || new Date().toISOString().split('T')[0],
             time: exp.time || new Date().toLocaleTimeString(),
+            ...(exp.isAutoSomity ? { isAutoSomity: true } : {}),
+            ...(exp.linkedTxId ? { linkedTxId: String(exp.linkedTxId).slice(0, 160) } : {}),
             createdAt: exp.createdAt || now,
           },
           merge: true,

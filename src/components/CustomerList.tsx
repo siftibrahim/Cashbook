@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Customer, CustomerFilter, CustomerCategory, StoreProfile } from '../types';
-import { formatMoney, getCategoryLabel } from '../utils/storage';
+import { formatMoney, getCategoryLabel, getTodayDateString } from '../utils/storage';
 import { getBusinessProfile } from '../utils/businessProfile';
 import {
   Search,
@@ -76,6 +76,9 @@ export const CustomerList: React.FC<CustomerListProps> = ({
         phoneStr.includes(q) ||
         addressStr.includes(q) ||
         (c.memberNo || '').toLowerCase().includes(q) ||
+        (c.samityCenter || '').toLowerCase().includes(q) ||
+        (c.nidNumber || '').toLowerCase().includes(q) ||
+        (c.nomineeName || '').toLowerCase().includes(q) ||
         (c.partyShopName || '').toLowerCase().includes(q) ||
         (c.srName || '').toLowerCase().includes(q);
 
@@ -369,6 +372,16 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                             {getCategoryLabel(customer.category, store?.businessType)}
                           </span>
                         )}
+                        {biz.features.isNgoSomity && customer.samityCenter && (
+                          <span className="text-[10.5px] px-2 py-0.5 bg-indigo-50 text-indigo-800 rounded-full font-bold border border-indigo-200">
+                            {customer.samityCenter}
+                          </span>
+                        )}
+                        {biz.features.isNgoSomity && isDue && customer.nextInstallmentDate && customer.nextInstallmentDate < getTodayDateString() && (
+                          <span className="text-[10.5px] px-2 py-0.5 bg-rose-100 text-rose-800 rounded-full font-bold border border-rose-300">
+                            খেলাপি / বকেয়া
+                          </span>
+                        )}
                         {biz.features.isDealer && customer.partyShopName && (
                           <span className="text-[10.5px] px-2 py-0.5 bg-purple-50 text-purple-800 rounded-full font-bold border border-purple-200">
                             {customer.partyShopName}
@@ -386,6 +399,11 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                         {biz.features.isNgoSomity && Number(customer.savingsBalance || 0) > 0 && (
                           <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
                             সঞ্চয়: ৳{formatMoney(customer.savingsBalance || 0)}
+                          </span>
+                        )}
+                        {biz.features.isNgoSomity && Number(customer.dpsBalance || 0) > 0 && (
+                          <span className="text-[11px] font-bold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded">
+                            ডিপিএস: ৳{formatMoney(customer.dpsBalance || 0)}
                           </span>
                         )}
                         {biz.features.isDealer && customer.srName && (

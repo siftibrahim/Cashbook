@@ -423,8 +423,8 @@ export const App: React.FC = () => {
 
           let currentUser = res?.user || null;
           if (!currentUser && res?.networkError) {
-            // Only allow offline session recovery for regular shop owners, never Super Admin/Staff
-            if (!isSuperAdminUser(storedUser) && storedUser.role === 'user') {
+            // Only allow offline session recovery for regular shop owners and field officers, never Super Admin/Staff
+            if (!isSuperAdminUser(storedUser) && (storedUser.role === 'user' || storedUser.role === 'field_officer')) {
               currentUser = storedUser;
             }
           }
@@ -433,7 +433,7 @@ export const App: React.FC = () => {
             setIsLoggedIn(true);
             localStorage.setItem('ibrahim_is_logged_in', 'true');
 
-            // Distinguish Staff vs Super Admin vs Regular Store Owner
+            // Distinguish Staff vs Super Admin vs Field Officer vs Regular Store Owner
             if (
               currentUser.role === 'staff' ||
               currentUser.role === 'manager' ||
@@ -455,6 +455,14 @@ export const App: React.FC = () => {
               setUserRole('প্রধান সুপার অ্যাডমিন');
               setIsAdminPanelOpen(true);
               setIsAuthChecking(false);
+            } else if (currentUser.role === 'field_officer') {
+              currentUser.role = 'field_officer';
+              setStoredUser(currentUser);
+              setUserRole('মাঠকর্মী');
+              setAdminSession(null);
+              setIsAdminPanelOpen(false);
+              setIsAuthChecking(false);
+              loadUserAccountData(currentUser.id).catch(() => {});
             } else {
               currentUser.role = 'user';
               setStoredUser(currentUser);
@@ -475,13 +483,13 @@ export const App: React.FC = () => {
           console.warn('Auth check catch:', err);
           if (
             storedUser &&
-            storedUser.role === 'user' &&
+            (storedUser.role === 'user' || storedUser.role === 'field_officer') &&
             !isSuperAdminUser(storedUser) &&
             typeof navigator !== 'undefined' &&
             navigator.onLine === false
           ) {
             setIsLoggedIn(true);
-            setUserRole('দোকান মালিক');
+            setUserRole(storedUser.role === 'field_officer' ? 'মাঠকর্মী' : 'দোকান মালিক');
             setIsAuthChecking(false);
           } else {
             authApi.logout();
@@ -764,9 +772,10 @@ export const App: React.FC = () => {
       await loadUserAccountData(user.id);
     }
     const isSuper = roleName === 'super_admin' || isSuperAdminUser(user) || isSuperAdminUser({ email, phone: user?.phone, id: user?.id, role: roleName });
-    const resolvedRole = isSuper ? 'প্রধান সুপার অ্যাডমিন' : 'দোকান মালিক';
+    const isOfficer = !isSuper && (roleName === 'field_officer' || user?.role === 'field_officer');
+    const resolvedRole = isSuper ? 'প্রধান সুপার অ্যাডমিন' : isOfficer ? 'মাঠকর্মী' : 'দোকান মালিক';
     if (!isSuper && user) {
-      user.role = 'user';
+      user.role = isOfficer ? 'field_officer' : 'user';
       setStoredUser(user);
     }
     setUserRole(resolvedRole);
@@ -776,7 +785,7 @@ export const App: React.FC = () => {
     }
     localStorage.setItem('ibrahim_is_logged_in', 'true');
     localStorage.setItem('ibrahim_user_role', resolvedRole);
-    showToast('☁️ আপনার দোকানে সফলভাবে লগইন হয়েছে!');
+    showToast(isOfficer ? `☁️ মাঠকর্মী প্যানেলে স্বাগতম (${user?.name || 'অফিসার'})!` : '☁️ আপনার দোকানে সফলভাবে লগইন হয়েছে!');
 
     // Show app permissions popup on dashboard if not accepted yet
     const hasAcceptedPermissions = localStorage.getItem('twing_permissions_accepted_v2');
@@ -844,6 +853,12 @@ export const App: React.FC = () => {
   };
 
   const currentUser = getStoredUser();
+  const isFieldOfficer = currentUser?.role === 'field_officer';
+  const officerAssignedCenters: string[] = Array.isArray(currentUser?.assignedCenters)
+    ? currentUser.assignedCenters.map((c: any) => String(c || '').trim()).filter(Boolean)
+    : [];
+  const canOfficerDisburseLoan = !isFieldOfficer || Boolean(currentUser?.canDisburseLoan);
+  const canOfficerWithdrawSavings = !isFieldOfficer || Boolean(currentUser?.canWithdrawSavings);
 
   const [userSmsBalance, setUserSmsBalance] = useState<number>(0);
   const [pendingSmsPurchaseInfo, setPendingSmsPurchaseInfo] = useState<{
@@ -908,9 +923,24 @@ export const App: React.FC = () => {
     creditLimit?: number;
     notes?: string;
     memberNo?: string;
+    samityCenter?: string;
+    fieldOfficer?: string;
+    nidNumber?: string;
+    nomineeName?: string;
+    nomineePhone?: string;
+    photoUrl?: string;
+    nidImageUrl?: string;
     installmentFrequency?: 'daily' | 'weekly' | 'monthly';
     installmentAmount?: number;
     savingsBalance?: number;
+    dpsBalance?: number;
+    dpsMonthlyAmount?: number;
+    fdrBalance?: number;
+    fdrProfitRate?: number;
+    fdrStartDate?: string;
+    fdrMaturityDate?: string;
+    shareBalance?: number;
+    nextInstallmentDate?: string;
     partyShopName?: string;
     srName?: string;
   }) => {
@@ -930,11 +960,43 @@ export const App: React.FC = () => {
       }
     }
 
+    let resolvedCenter = data.samityCenter;
+    let resolvedOfficer = data.fieldOfficer;
+    if (isFieldOfficer) {
+      if (officerAssignedCenters.length > 0) {
+        const cleanReq = String(data.samityCenter || '').trim();
+        if (!cleanReq) {
+          resolvedCenter = officerAssignedCenters[0];
+        } else if (!officerAssignedCenters.some((c) => c.toLowerCase() === cleanReq.toLowerCase())) {
+          showToast('⚠️ আপনি শুধুমাত্র আপনার নির্ধারিত কেন্দ্র/সমিতিতেই সদস্য যুক্ত বা পরিবর্তন করতে পারবেন!');
+          return;
+        }
+      }
+      if (!resolvedOfficer && currentUser?.name) {
+        resolvedOfficer = currentUser.name;
+      }
+    }
+
     const extraMeta: Partial<Customer> = {
       ...(data.memberNo !== undefined ? { memberNo: data.memberNo } : {}),
+      ...(resolvedCenter !== undefined ? { samityCenter: resolvedCenter } : {}),
+      ...(resolvedOfficer !== undefined ? { fieldOfficer: resolvedOfficer } : {}),
+      ...(data.nidNumber !== undefined ? { nidNumber: data.nidNumber } : {}),
+      ...(data.nomineeName !== undefined ? { nomineeName: data.nomineeName } : {}),
+      ...(data.nomineePhone !== undefined ? { nomineePhone: data.nomineePhone } : {}),
+      ...(data.photoUrl !== undefined ? { photoUrl: data.photoUrl } : {}),
+      ...(data.nidImageUrl !== undefined ? { nidImageUrl: data.nidImageUrl } : {}),
       ...(data.installmentFrequency !== undefined ? { installmentFrequency: data.installmentFrequency } : {}),
       ...(data.installmentAmount !== undefined ? { installmentAmount: data.installmentAmount } : {}),
       ...(data.savingsBalance !== undefined ? { savingsBalance: data.savingsBalance } : {}),
+      ...(data.dpsBalance !== undefined ? { dpsBalance: data.dpsBalance } : {}),
+      ...(data.dpsMonthlyAmount !== undefined ? { dpsMonthlyAmount: data.dpsMonthlyAmount } : {}),
+      ...(data.fdrBalance !== undefined ? { fdrBalance: data.fdrBalance } : {}),
+      ...(data.fdrProfitRate !== undefined ? { fdrProfitRate: data.fdrProfitRate } : {}),
+      ...(data.fdrStartDate !== undefined ? { fdrStartDate: data.fdrStartDate } : {}),
+      ...(data.fdrMaturityDate !== undefined ? { fdrMaturityDate: data.fdrMaturityDate } : {}),
+      ...(data.shareBalance !== undefined ? { shareBalance: data.shareBalance } : {}),
+      ...(data.nextInstallmentDate !== undefined ? { nextInstallmentDate: data.nextInstallmentDate } : {}),
       ...(data.partyShopName !== undefined ? { partyShopName: data.partyShopName } : {}),
       ...(data.srName !== undefined ? { srName: data.srName } : {}),
     };
@@ -1015,6 +1077,10 @@ export const App: React.FC = () => {
   };
 
   const triggerDeleteCustomerConfirm = () => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মাঠকর্মী অ্যাকাউন্ট থেকে সদস্য মুছে ফেলা যাবে না।');
+      return;
+    }
     if (!activeCustomerId || !activeCustomer) return;
     const biz = getBusinessProfile(store.businessType);
     setConfirmConfig({
@@ -1037,6 +1103,124 @@ export const App: React.FC = () => {
         showToast(`${biz.terms.customerSingular} ক্লাউড থেকে মুছে ফেলা হয়েছে!`);
       },
     });
+  };
+
+  // Auto-Cashbook Sync Helpers for NGO/Somity transactions (prevents double counting tx.amount)
+  const syncSomityAutoCashbook = async (
+    tx: Transaction,
+    memberName: string,
+    loanPrincipalOut?: number
+  ) => {
+    const inId = `exp_sm_${tx.id}_in`;
+    const outId = `exp_sm_${tx.id}_out`;
+    const isDividendCredit = tx.txSubType === 'profit_dividend';
+
+    const sav = Number(tx.savingsAmount || 0);
+    const dps = Number(tx.dpsAmount || 0);
+    const fdr = Number(tx.fdrAmount || 0);
+    const share = Math.max(0, Number(tx.shareAmount || 0));
+    const fee = Math.max(0, Number(tx.feeAmount || 0));
+    const fine = Math.max(0, Number(tx.fineAmount || 0));
+
+    const extraCashIn = isDividendCredit
+      ? 0
+      : Math.max(0, sav) + Math.max(0, dps) + Math.max(0, fdr) + share + fee + fine;
+
+    const loanOut =
+      tx.type === 'sale' && tx.txSubType === 'loan_disburse'
+        ? loanPrincipalOut && loanPrincipalOut > 0
+          ? loanPrincipalOut
+          : Number(tx.amount || 0)
+        : 0;
+    const withdrawOut =
+      (sav < 0 ? Math.abs(sav) : 0) +
+      (dps < 0 ? Math.abs(dps) : 0) +
+      (fdr < 0 ? Math.abs(fdr) : 0);
+    const totalCashOut = loanOut + withdrawOut;
+
+    const inDescParts: string[] = [];
+    if (sav > 0) inDescParts.push(`সঞ্চয় ৳${sav}`);
+    if (dps > 0) inDescParts.push(`ডিপিএস ৳${dps}`);
+    if (fdr > 0) inDescParts.push(`এফডিআর ৳${fdr}`);
+    if (share > 0) inDescParts.push(`শেয়ার ৳${share}`);
+    if (fee > 0) inDescParts.push(`ফি ৳${fee}`);
+    if (fine > 0) inDescParts.push(`জরিমানা ৳${fine}`);
+
+    const outDescParts: string[] = [];
+    if (loanOut > 0) outDescParts.push(`ঋণ বিতরণ ৳${loanOut}`);
+    if (sav < 0) outDescParts.push(`সঞ্চয় উত্তোলন ৳${Math.abs(sav)}`);
+    if (dps < 0) outDescParts.push(`ডিপিএস উত্তোলন ৳${Math.abs(dps)}`);
+    if (fdr < 0) outDescParts.push(`এফডিআর উত্তোলন ৳${Math.abs(fdr)}`);
+
+    const newInExp: DailyExpense | null =
+      extraCashIn > 0
+        ? {
+            id: inId,
+            type: 'income',
+            category: 'other',
+            amount: extraCashIn,
+            description: `${memberName}: ${inDescParts.join(', ')}`,
+            date: tx.date || getTodayDateString(),
+            time: tx.time || getCurrentTimeString(),
+            isAutoSomity: true,
+            linkedTxId: tx.id,
+            createdAt: tx.createdAt || Date.now(),
+          }
+        : null;
+
+    const newOutExp: DailyExpense | null =
+      totalCashOut > 0
+        ? {
+            id: outId,
+            type: 'expense',
+            category: 'other',
+            amount: totalCashOut,
+            description: `${memberName}: ${outDescParts.join(', ')}`,
+            date: tx.date || getTodayDateString(),
+            time: tx.time || getCurrentTimeString(),
+            isAutoSomity: true,
+            linkedTxId: tx.id,
+            createdAt: (tx.createdAt || Date.now()) + 1,
+          }
+        : null;
+
+    let hadExistingIn = false;
+    let hadExistingOut = false;
+    setExpenses((prev) => {
+      hadExistingIn = prev.some((e) => e.id === inId);
+      hadExistingOut = prev.some((e) => e.id === outId);
+      const filtered = prev.filter((e) => e.id !== inId && e.id !== outId);
+      const next = [...filtered];
+      if (newOutExp) next.unshift(newOutExp);
+      if (newInExp) next.unshift(newInExp);
+      return next;
+    });
+
+    const cloudTasks: Promise<void>[] = [];
+    if (newInExp) cloudTasks.push(saveExpenseToCloud(newInExp));
+    else if (hadExistingIn) cloudTasks.push(deleteExpenseFromCloud(inId));
+    if (newOutExp) cloudTasks.push(saveExpenseToCloud(newOutExp));
+    else if (hadExistingOut) cloudTasks.push(deleteExpenseFromCloud(outId));
+    if (cloudTasks.length > 0) {
+      await Promise.all(cloudTasks);
+    }
+  };
+
+  const deleteSomityAutoCashbook = async (txId: string) => {
+    const inId = `exp_sm_${txId}_in`;
+    const outId = `exp_sm_${txId}_out`;
+    let existsIn = false;
+    let existsOut = false;
+    setExpenses((prev) => {
+      existsIn = prev.some((e) => e.id === inId);
+      existsOut = prev.some((e) => e.id === outId);
+      if (!existsIn && !existsOut) return prev;
+      return prev.filter((e) => e.id !== inId && e.id !== outId);
+    });
+    const tasks: Promise<void>[] = [];
+    if (existsIn && !isFieldOfficer) tasks.push(deleteExpenseFromCloud(inId));
+    if (existsOut && !isFieldOfficer) tasks.push(deleteExpenseFromCloud(outId));
+    if (tasks.length > 0) await Promise.all(tasks);
   };
 
   // Transaction handlers (Sale = Dilam, Payment = Pelam)
@@ -1125,10 +1309,11 @@ export const App: React.FC = () => {
       }
     }
 
-    // Sync to Firebase Cloud
+    // Sync to Firebase Cloud & Auto-Cashbook
     await Promise.all([
       saveTransactionToCloud(newTx),
       saveCustomerToCloud(updatedCustomer),
+      ...(addedSavings > 0 ? [syncSomityAutoCashbook(newTx, activeCustomer.name)] : []),
     ]);
 
     showToast(
@@ -1138,7 +1323,19 @@ export const App: React.FC = () => {
     );
   };
 
-  // Dedicated NGO / Somity Workspace Transaction Handler (supports deposit & withdrawal)
+  const advanceInstallmentDate = (baseDateStr: string, freq?: 'daily' | 'weekly' | 'monthly'): string => {
+    const parts = (baseDateStr || getTodayDateString()).split('-').map(Number);
+    const dt = parts.length === 3 && !parts.some(isNaN) ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+    if (freq === 'daily') dt.setDate(dt.getDate() + 1);
+    else if (freq === 'monthly') dt.setMonth(dt.getMonth() + 1);
+    else dt.setDate(dt.getDate() + 7);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
+  // Dedicated NGO / Somity Workspace Transaction Handler (supports multi-account, FDR, fine, loan schedule & withdrawal)
   const handleSomityTransaction = async (params: {
     customerId: string;
     type: 'sale' | 'payment';
@@ -1146,16 +1343,84 @@ export const App: React.FC = () => {
     description: string;
     paymentMethod?: PaymentMethod;
     savingsAmount?: number;
+    dpsAmount?: number;
+    fdrAmount?: number;
+    shareAmount?: number;
+    feeAmount?: number;
+    fineAmount?: number;
     installmentNo?: number;
+    txSubType?: Transaction['txSubType'];
+    nextInstallmentDate?: string;
+    fdrPlan?: {
+      fdrProfitRate?: number;
+      fdrStartDate?: string;
+      fdrMaturityDate?: string;
+    };
+    loanPlan?: {
+      loanPrincipal: number;
+      loanProfitRate: number;
+      totalInstallments: number;
+      installmentAmount: number;
+      loanDisbursedDate: string;
+      installmentFrequency?: 'daily' | 'weekly' | 'monthly';
+    };
   }) => {
     const member = customers.find((c) => c.id === params.customerId);
     if (!member) return;
 
+    if (isFieldOfficer) {
+      if (params.txSubType === 'loan_disburse' && !canOfficerDisburseLoan) {
+        showToast('⚠️ আপনার মাঠকর্মী অ্যাকাউন্টে ঋণ বিতরণের অনুমতি নেই।');
+        return;
+      }
+      if (
+        (Number(params.savingsAmount || 0) < 0 ||
+          Number(params.dpsAmount || 0) < 0 ||
+          Number(params.fdrAmount || 0) < 0) &&
+        !canOfficerWithdrawSavings
+      ) {
+        showToast('⚠️ আপনার মাঠকর্মী অ্যাকাউন্টে আমানত উত্তোলনের অনুমতি নেই।');
+        return;
+      }
+      if (params.txSubType === 'profit_dividend') {
+        showToast('⚠️ মুনাফা/লভ্যাংশ বণ্টন শুধুমাত্র মালিক করতে পারবেন।');
+        return;
+      }
+    }
+
     const currentBal = Number(member.balance || 0);
     const newBal = params.type === 'sale' ? currentBal + params.amount : currentBal - params.amount;
-    const savingsDelta = params.type === 'payment' ? Number(params.savingsAmount || 0) : 0;
+    const savingsDelta = Number(params.savingsAmount || 0);
+    const dpsDelta = Number(params.dpsAmount || 0);
+    const fdrDelta = Number(params.fdrAmount || 0);
+    const shareDelta = Number(params.shareAmount || 0);
+    const feeVal = Math.max(0, Number(params.feeAmount || 0));
+    const fineVal = Math.max(0, Number(params.fineAmount || 0));
+
     const newSavings = Math.max(0, Number(member.savingsBalance || 0) + savingsDelta);
+    const newDps = Math.max(0, Number(member.dpsBalance || 0) + dpsDelta);
+    const newFdr = Math.max(0, Number(member.fdrBalance || 0) + fdrDelta);
+    const newShare = Math.max(0, Number(member.shareBalance || 0) + shareDelta);
+    const todayStr = getTodayDateString();
     const now = Date.now();
+
+    let resolvedNextDate = member.nextInstallmentDate;
+    if (params.nextInstallmentDate !== undefined) {
+      resolvedNextDate = params.nextInstallmentDate;
+    } else if (params.type === 'payment' && params.amount > 0) {
+      if (newBal <= 0) {
+        resolvedNextDate = '';
+      } else {
+        const base =
+          member.nextInstallmentDate && member.nextInstallmentDate >= todayStr
+            ? member.nextInstallmentDate
+            : todayStr;
+        resolvedNextDate = advanceInstallmentDate(
+          base,
+          params.loanPlan?.installmentFrequency || member.installmentFrequency
+        );
+      }
+    }
 
     const newTx: Transaction = {
       id: `tx_${now}_${Math.random().toString(36).substring(2, 7)}`,
@@ -1163,13 +1428,19 @@ export const App: React.FC = () => {
       type: params.type,
       amount: params.amount,
       description: params.description,
-      date: getTodayDateString(),
+      date: todayStr,
       time: getCurrentTimeString(),
       balanceAfter: newBal,
       paymentMethod: params.paymentMethod || 'cash',
       receiptNo: `SM-${now.toString().slice(-6)}`,
       ...(savingsDelta !== 0 ? { savingsAmount: savingsDelta } : {}),
+      ...(dpsDelta !== 0 ? { dpsAmount: dpsDelta } : {}),
+      ...(fdrDelta !== 0 ? { fdrAmount: fdrDelta } : {}),
+      ...(shareDelta !== 0 ? { shareAmount: shareDelta } : {}),
+      ...(feeVal > 0 ? { feeAmount: feeVal } : {}),
+      ...(fineVal > 0 ? { fineAmount: fineVal } : {}),
       ...(params.installmentNo ? { installmentNo: params.installmentNo } : {}),
+      ...(params.txSubType ? { txSubType: params.txSubType } : {}),
       createdAt: now,
     };
 
@@ -1177,6 +1448,33 @@ export const App: React.FC = () => {
       ...member,
       balance: newBal,
       ...(savingsDelta !== 0 ? { savingsBalance: newSavings } : {}),
+      ...(dpsDelta !== 0 ? { dpsBalance: newDps } : {}),
+      ...(fdrDelta !== 0 ? { fdrBalance: newFdr } : {}),
+      ...(shareDelta !== 0 ? { shareBalance: newShare } : {}),
+      ...(resolvedNextDate !== undefined ? { nextInstallmentDate: resolvedNextDate } : {}),
+      ...(params.fdrPlan
+        ? {
+            ...(params.fdrPlan.fdrProfitRate !== undefined
+              ? { fdrProfitRate: params.fdrPlan.fdrProfitRate }
+              : {}),
+            ...(params.fdrPlan.fdrStartDate ? { fdrStartDate: params.fdrPlan.fdrStartDate } : {}),
+            ...(params.fdrPlan.fdrMaturityDate
+              ? { fdrMaturityDate: params.fdrPlan.fdrMaturityDate }
+              : {}),
+          }
+        : {}),
+      ...(params.loanPlan
+        ? {
+            loanPrincipal: params.loanPlan.loanPrincipal,
+            loanProfitRate: params.loanPlan.loanProfitRate,
+            totalInstallments: params.loanPlan.totalInstallments,
+            installmentAmount: params.loanPlan.installmentAmount,
+            loanDisbursedDate: params.loanPlan.loanDisbursedDate,
+            ...(params.loanPlan.installmentFrequency
+              ? { installmentFrequency: params.loanPlan.installmentFrequency }
+              : {}),
+          }
+        : {}),
       updatedAt: now,
     };
 
@@ -1187,28 +1485,199 @@ export const App: React.FC = () => {
     }));
 
     if (store.enableSoundEffects !== false) {
-      if (params.type === 'payment') {
+      if (params.type === 'payment' && savingsDelta >= 0 && dpsDelta >= 0 && fdrDelta >= 0) {
         playPaymentChime();
       } else {
         playSaleTone();
       }
     }
 
+    // Save transaction first, then customer metadata + auto cashbook
+    await saveTransactionToCloud(newTx);
+    await saveCustomerToCloud(updatedMember);
+    await syncSomityAutoCashbook(newTx, member.name, params.loanPlan?.loanPrincipal);
+
+    if (params.txSubType === 'fdr_withdraw') {
+      showToast(`✅ ${member.name}-এর এফডিআর উত্তোলন সম্পন্ন হয়েছে!`);
+    } else if (params.txSubType === 'fdr_deposit') {
+      showToast(`✅ ${member.name}-এর এফডিআর আমানত জমা হয়েছে!`);
+    } else if (params.txSubType === 'dps_withdraw') {
+      showToast(`✅ ${member.name}-এর ডিপিএস উত্তোলন সম্পন্ন হয়েছে!`);
+    } else if (params.txSubType === 'dps_deposit') {
+      showToast(`✅ ${member.name}-এর ডিপিএস জমা সম্পন্ন হয়েছে!`);
+    } else if (params.txSubType === 'share_fee') {
+      showToast(`✅ ${member.name}-এর শেয়ার/ভর্তি ফি জমা সম্পন্ন হয়েছে!`);
+    } else if (savingsDelta < 0) {
+      showToast(`✅ ${member.name}-এর সঞ্চয় উত্তোলন সম্পন্ন হয়েছে!`);
+    } else if (params.type === 'payment') {
+      showToast(`✅ ${member.name}-এর কিস্তি ও সঞ্চয় জমা সম্পন্ন হয়েছে!`);
+    } else {
+      showToast(`✅ ${member.name}-এর নামে নতুন ঋণ বিতরণ যুক্ত হয়েছে!`);
+    }
+  };
+
+  // Batch Profit / Dividend Distribution (Owner only)
+  const handleSomityBatchDividend = async (params: {
+    targetFund: 'savings' | 'dps' | 'fdr' | 'share';
+    profitRate: number;
+    centerFilter: string;
+    note?: string;
+  }): Promise<number> => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মুনাফা/লভ্যাংশ বণ্টন শুধুমাত্র মালিক করতে পারবেন।');
+      return 0;
+    }
+    const todayStr = getTodayDateString();
+    const timeStr = getCurrentTimeString();
+    const baseTime = Date.now();
+    const fundLabel =
+      params.targetFund === 'dps'
+        ? 'ডিপিএস'
+        : params.targetFund === 'fdr'
+        ? 'এফডিআর'
+        : params.targetFund === 'share'
+        ? 'শেয়ার'
+        : 'সাধারণ সঞ্চয়';
+
+    const updatedCustomersList: Customer[] = [];
+    const createdTxs: Transaction[] = [];
+
+    customers.forEach((member, idx) => {
+      if (params.centerFilter !== 'all' && (member.samityCenter || 'মূল কেন্দ্র') !== params.centerFilter) {
+        return;
+      }
+      const baseBal =
+        params.targetFund === 'dps'
+          ? Number(member.dpsBalance || 0)
+          : params.targetFund === 'fdr'
+          ? Number(member.fdrBalance || 0)
+          : params.targetFund === 'share'
+          ? Number(member.shareBalance || 0)
+          : Number(member.savingsBalance || 0);
+      if (baseBal <= 0) return;
+
+      const dividend = Math.round((baseBal * params.profitRate) / 100);
+      if (dividend <= 0) return;
+
+      const ts = baseTime + idx;
+      const newTx: Transaction = {
+        id: `tx_${ts}_div_${Math.random().toString(36).slice(2, 6)}`,
+        customerId: member.id,
+        type: 'payment',
+        amount: 0,
+        description:
+          params.note?.trim() ||
+          `বার্ষিক মুনাফা / লভ্যাংশ বণ্টন (${fundLabel} @ ${params.profitRate}%)`,
+        date: todayStr,
+        time: timeStr,
+        balanceAfter: Number(member.balance || 0),
+        paymentMethod: 'cash',
+        receiptNo: `SM-${String(ts).slice(-6)}`,
+        txSubType: 'profit_dividend',
+        ...(params.targetFund === 'savings' ? { savingsAmount: dividend } : {}),
+        ...(params.targetFund === 'dps' ? { dpsAmount: dividend } : {}),
+        ...(params.targetFund === 'fdr' ? { fdrAmount: dividend } : {}),
+        ...(params.targetFund === 'share' ? { shareAmount: dividend } : {}),
+        createdAt: ts,
+      };
+
+      const updatedMember: Customer = {
+        ...member,
+        ...(params.targetFund === 'savings' ? { savingsBalance: baseBal + dividend } : {}),
+        ...(params.targetFund === 'dps' ? { dpsBalance: baseBal + dividend } : {}),
+        ...(params.targetFund === 'fdr' ? { fdrBalance: baseBal + dividend } : {}),
+        ...(params.targetFund === 'share' ? { shareBalance: baseBal + dividend } : {}),
+        updatedAt: ts,
+      };
+
+      createdTxs.push(newTx);
+      updatedCustomersList.push(updatedMember);
+    });
+
+    if (createdTxs.length === 0) return 0;
+
+    setCustomers((prev) => {
+      const map = new Map(updatedCustomersList.map((u) => [u.id, u]));
+      return prev.map((c) => map.get(c.id) || c);
+    });
+    setTransactions((prev) => {
+      const copy = { ...prev };
+      createdTxs.forEach((tx) => {
+        copy[tx.customerId] = [tx, ...(copy[tx.customerId] || [])];
+      });
+      return copy;
+    });
+
     await Promise.all([
-      saveTransactionToCloud(newTx),
-      saveCustomerToCloud(updatedMember),
+      ...createdTxs.map((tx) => saveTransactionToCloud(tx)),
+      ...updatedCustomersList.map((c) => saveCustomerToCloud(c)),
     ]);
 
-    showToast(
-      savingsDelta < 0
-        ? `✅ ${member.name}-এর সঞ্চয় উত্তোলন সম্পন্ন হয়েছে!`
-        : params.type === 'payment'
-        ? `✅ ${member.name}-এর কিস্তি ও সঞ্চয় জমা সম্পন্ন হয়েছে!`
-        : `✅ ${member.name}-এর নামে নতুন ঋণ বিতরণ যুক্ত হয়েছে!`
-    );
+    showToast(`✅ ${createdTxs.length} জন সদস্যের ${fundLabel} তহবিলে লভ্যাংশ বণ্টন সম্পন্ন হয়েছে!`);
+    return createdTxs.length;
+  };
+
+  // Batch Holiday / Installment Date Rescheduler (Owner only)
+  const handleSomityBatchReschedule = async (params: {
+    centerFilter: string;
+    mode: 'shift_days' | 'set_date';
+    shiftDays?: number;
+    targetDate?: string;
+    onlyOverdue?: boolean;
+  }): Promise<number> => {
+    if (isFieldOfficer) {
+      showToast('⚠️ কিস্তির তারিখ সমন্বয় শুধুমাত্র মালিক করতে পারবেন।');
+      return 0;
+    }
+    const todayStr = getTodayDateString();
+    const now = Date.now();
+    const updatedList: Customer[] = [];
+
+    customers.forEach((member) => {
+      if (Number(member.balance || 0) <= 0) return;
+      if (params.centerFilter !== 'all' && (member.samityCenter || 'মূল কেন্দ্র') !== params.centerFilter) {
+        return;
+      }
+      if (params.onlyOverdue && (!member.nextInstallmentDate || member.nextInstallmentDate >= todayStr)) {
+        return;
+      }
+
+      let nextDate = params.targetDate || todayStr;
+      if (params.mode === 'shift_days') {
+        const base = member.nextInstallmentDate || todayStr;
+        const parts = base.split('-').map(Number);
+        const dt = parts.length === 3 && !parts.some(isNaN) ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+        dt.setDate(dt.getDate() + (Number(params.shiftDays) || 1));
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        const d = String(dt.getDate()).padStart(2, '0');
+        nextDate = `${y}-${m}-${d}`;
+      }
+
+      updatedList.push({
+        ...member,
+        nextInstallmentDate: nextDate,
+        updatedAt: now,
+      });
+    });
+
+    if (updatedList.length === 0) return 0;
+
+    setCustomers((prev) => {
+      const map = new Map(updatedList.map((u) => [u.id, u]));
+      return prev.map((c) => map.get(c.id) || c);
+    });
+
+    await Promise.all(updatedList.map((c) => saveCustomerToCloud(c)));
+    showToast(`✅ ${updatedList.length} জন সদস্যের কিস্তির তারিখ হালনাগাদ হয়েছে!`);
+    return updatedList.length;
   };
 
   const triggerDeleteTransactionConfirm = (txId: string, customCustId?: string) => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মাঠকর্মী অ্যাকাউন্ট থেকে লেনদেন মুছে ফেলা যাবে না।');
+      return;
+    }
     const targetCustId = customCustId || activeCustomerId;
     const targetCustomer = customers.find((c) => c.id === targetCustId) || activeCustomer;
     if (!targetCustId || !targetCustomer) return;
@@ -1232,11 +1701,20 @@ export const App: React.FC = () => {
         const newBal = Number(targetCustomer.balance || 0) - oldDueEffect;
         const oldSavings = Number(targetTx.savingsAmount || 0);
         const newSavings = Math.max(0, Number(targetCustomer.savingsBalance || 0) - oldSavings);
+        const oldDps = Number(targetTx.dpsAmount || 0);
+        const newDps = Math.max(0, Number(targetCustomer.dpsBalance || 0) - oldDps);
+        const oldFdr = Number(targetTx.fdrAmount || 0);
+        const newFdr = Math.max(0, Number(targetCustomer.fdrBalance || 0) - oldFdr);
+        const oldShare = Number(targetTx.shareAmount || 0);
+        const newShare = Math.max(0, Number(targetCustomer.shareBalance || 0) - oldShare);
 
         const updatedCustomer: Customer = {
           ...targetCustomer,
           balance: newBal,
           ...(oldSavings !== 0 ? { savingsBalance: newSavings } : {}),
+          ...(oldDps !== 0 ? { dpsBalance: newDps } : {}),
+          ...(oldFdr !== 0 ? { fdrBalance: newFdr } : {}),
+          ...(oldShare !== 0 ? { shareBalance: newShare } : {}),
           updatedAt: Date.now(),
         };
 
@@ -1280,6 +1758,7 @@ export const App: React.FC = () => {
         await Promise.all([
           deleteTransactionFromCloud(txId),
           saveCustomerToCloud(updatedCustomer),
+          deleteSomityAutoCashbook(txId),
           ...restoredProducts.map((p) => saveProductToCloud(p)),
         ]);
 
@@ -1308,7 +1787,7 @@ export const App: React.FC = () => {
     setIsEditTxModalOpen(true);
   };
 
-  // Save edited transaction and adjust balance
+  // Save edited transaction and adjust loan & Somity multi-account balances + auto-cashbook
   const handleSaveEditedTransaction = async (
     updatedTx: Transaction,
     oldTransaction: Transaction
@@ -1346,6 +1825,33 @@ export const App: React.FC = () => {
 
     const newBal = balWithoutOld + newDueEffect;
 
+    // Recalculate NGO/Somity sub-account deltas
+    const oldSav = Number(oldTransaction.savingsAmount || 0);
+    const newSav = Number(updatedTx.savingsAmount || 0);
+    const oldDps = Number(oldTransaction.dpsAmount || 0);
+    const newDps = Number(updatedTx.dpsAmount || 0);
+    const oldFdr = Number(oldTransaction.fdrAmount || 0);
+    const newFdr = Number(updatedTx.fdrAmount || 0);
+    const oldShare = Number(oldTransaction.shareAmount || 0);
+    const newShare = Number(updatedTx.shareAmount || 0);
+
+    const nextSavingsBal =
+      oldSav !== 0 || newSav !== 0
+        ? Math.max(0, Number(cust.savingsBalance || 0) - oldSav + newSav)
+        : cust.savingsBalance;
+    const nextDpsBal =
+      oldDps !== 0 || newDps !== 0
+        ? Math.max(0, Number(cust.dpsBalance || 0) - oldDps + newDps)
+        : cust.dpsBalance;
+    const nextFdrBal =
+      oldFdr !== 0 || newFdr !== 0
+        ? Math.max(0, Number(cust.fdrBalance || 0) - oldFdr + newFdr)
+        : cust.fdrBalance;
+    const nextShareBal =
+      oldShare !== 0 || newShare !== 0
+        ? Math.max(0, Number(cust.shareBalance || 0) - oldShare + newShare)
+        : cust.shareBalance;
+
     const finalTx: Transaction = {
       ...updatedTx,
       balanceAfter: newBal,
@@ -1354,6 +1860,10 @@ export const App: React.FC = () => {
     const updatedCustomer: Customer = {
       ...cust,
       balance: newBal,
+      ...(nextSavingsBal !== undefined ? { savingsBalance: nextSavingsBal } : {}),
+      ...(nextDpsBal !== undefined ? { dpsBalance: nextDpsBal } : {}),
+      ...(nextFdrBal !== undefined ? { fdrBalance: nextFdrBal } : {}),
+      ...(nextShareBal !== undefined ? { shareBalance: nextShareBal } : {}),
       updatedAt: Date.now(),
     };
 
@@ -1370,19 +1880,43 @@ export const App: React.FC = () => {
 
     setTransactions(newTransactions);
     setCustomers(newCustomers);
-    saveTransactions(newTransactions);
-    saveCustomers(newCustomers);
+    saveTransactions(newTransactions, currentUser?.id);
+    saveCustomers(newCustomers, currentUser?.id);
+
+    const isSomityTx =
+      getBusinessProfile(store.businessType).features.isNgoSomity ||
+      Boolean(
+        finalTx.txSubType ||
+          finalTx.receiptNo?.startsWith('SM-') ||
+          oldTransaction.savingsAmount ||
+          newSav ||
+          oldTransaction.dpsAmount ||
+          newDps ||
+          oldTransaction.fdrAmount ||
+          newFdr ||
+          oldTransaction.shareAmount ||
+          newShare ||
+          oldTransaction.feeAmount ||
+          finalTx.feeAmount ||
+          oldTransaction.fineAmount ||
+          finalTx.fineAmount
+      );
 
     await Promise.all([
       saveTransactionToCloud(finalTx),
       saveCustomerToCloud(updatedCustomer),
+      ...(isSomityTx ? [syncSomityAutoCashbook(finalTx, updatedCustomer.name)] : []),
     ]);
 
-    showToast('লেনদেন ও কাস্টমার ব্যালেন্স সফলভাবে সংশোধন করা হয়েছে!');
+    showToast('লেনদেন ও ব্যালেন্স সফলভাবে সংশোধন করা হয়েছে!');
   };
 
   // Daily Expense Handlers
   const handleAddExpense = async (expenseData: DailyExpense | Omit<DailyExpense, 'id' | 'createdAt'>) => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মাঠকর্মী ম্যানুয়াল ক্যাশবুক খরচ/আয় যোগ করতে পারবেন না।');
+      return;
+    }
     const newExp: DailyExpense = 'id' in expenseData
       ? expenseData
       : {
@@ -1392,15 +1926,19 @@ export const App: React.FC = () => {
         };
     const updated = [newExp, ...expenses];
     setExpenses(updated);
-    saveDailyExpenses(updated);
+    saveDailyExpenses(updated, currentUser?.id);
     await saveExpenseToCloud(newExp);
     showToast(newExp.type === 'expense' ? 'দোকান খরচ যুক্ত হয়েছে!' : 'অন্যান্য আয় যুক্ত হয়েছে!');
   };
 
   const handleDeleteExpense = async (id: string) => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মাঠকর্মী ক্যাশবুক এন্ট্রি মুছতে পারবেন না।');
+      return;
+    }
     const updated = expenses.filter((e) => e.id !== id);
     setExpenses(updated);
-    saveDailyExpenses(updated);
+    saveDailyExpenses(updated, currentUser?.id);
     await deleteExpenseFromCloud(id);
     showToast('ক্যাশ খাতা থেকে এন্ট্রি মুছে ফেলা হয়েছে!');
   };
@@ -1638,6 +2176,10 @@ export const App: React.FC = () => {
   };
 
   const handleSaveStore = async (updatedStore: StoreProfile) => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মাঠকর্মী অ্যাকাউন্ট থেকে প্রতিষ্ঠান সেটিংস পরিবর্তন করা যাবে না।');
+      return;
+    }
     setStore(updatedStore);
     saveStoreProfile(updatedStore);
     const u = getStoredUser();
@@ -1739,12 +2281,14 @@ export const App: React.FC = () => {
             <Navbar
               store={store}
               onLogout={triggerLogoutConfirm}
-              onOpenSettings={() => setIsSettingsModalOpen(true)}
+              onOpenSettings={isFieldOfficer ? undefined : () => setIsSettingsModalOpen(true)}
               onOpenNotifications={() => setIsNotificationModalOpen(true)}
               onOpenPermissions={() => setIsPermissionsModalOpen(true)}
-              onOpenSms={() => handleOpenSms()}
+              onOpenSms={isFieldOfficer ? undefined : () => handleOpenSms()}
               unreadNotificationsCount={unreadNotificationsCount}
               smsBalance={userSmsBalance}
+              isFieldOfficer={isFieldOfficer}
+              officerName={currentUser?.name}
             />
 
             {/* Everything below Header is zoomed slightly for clear, modern legibility */}
@@ -1766,8 +2310,13 @@ export const App: React.FC = () => {
                     customer={activeCustomer}
                     transactions={activeTxList}
                     store={store}
+                    isFieldOfficer={isFieldOfficer}
                     onBack={() => setActiveCustomerId(null)}
                     onOpenTransaction={(type) => {
+                      if (isFieldOfficer && type === 'sale' && !canOfficerDisburseLoan) {
+                        showToast('⚠️ আপনার অ্যাকাউন্টে নতুন ঋণ দেওয়ার অনুমতি নেই।');
+                        return;
+                      }
                       setTxType(type);
                       setIsTxModalOpen(true);
                     }}
@@ -1885,7 +2434,13 @@ export const App: React.FC = () => {
                             store={store}
                             customers={customers}
                             transactions={transactions}
+                            isFieldOfficer={isFieldOfficer}
+                            officerAssignedCenters={officerAssignedCenters}
+                            canOfficerDisburseLoan={canOfficerDisburseLoan}
+                            canOfficerWithdrawSavings={canOfficerWithdrawSavings}
                             onSomityTransaction={handleSomityTransaction}
+                            onBatchDividend={handleSomityBatchDividend}
+                            onBatchReschedule={handleSomityBatchReschedule}
                             onSelectCustomer={(id) => setActiveCustomerId(id)}
                             onAddCustomer={() => {
                               setEditingCustomer(null);
@@ -2031,6 +2586,9 @@ export const App: React.FC = () => {
         store={store}
         editCustomer={editingCustomer}
         existingCustomers={customers}
+        isFieldOfficer={isFieldOfficer}
+        officerAssignedCenters={officerAssignedCenters}
+        officerName={currentUser?.name}
         onClose={() => {
           setIsCustomerModalOpen(false);
           setEditingCustomer(null);
@@ -2175,6 +2733,7 @@ export const App: React.FC = () => {
         expenses={expenses}
         transactions={transactions}
         store={store}
+        isFieldOfficer={isFieldOfficer}
         onClose={() => setIsCashbookModalOpen(false)}
         onAddExpense={handleAddExpense}
         onDeleteExpense={handleDeleteExpense}
@@ -2214,6 +2773,8 @@ export const App: React.FC = () => {
         transaction={editingTx}
         customer={editingTxCustomer}
         currencySymbol={store.currencySymbol || '৳'}
+        isNgoSomity={getBusinessProfile(store.businessType).features.isNgoSomity}
+        canDelete={!isFieldOfficer}
         onClose={() => {
           setIsEditTxModalOpen(false);
           setEditingTx(null);

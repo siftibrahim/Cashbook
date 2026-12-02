@@ -7,6 +7,7 @@ import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../t
 import { customerApi, transactionApi, expenseApi, storeApi, productApi } from './apiService';
 import {
   enqueueAction,
+  markQueueItemSynced,
   getPendingQueueCount,
   triggerBackgroundSync,
 } from './offlineSyncService';
@@ -56,12 +57,18 @@ export function subscribeToStoreProfile(
  * Save Store Profile to Cloud / Local Queue
  */
 export async function saveStoreProfileToCloud(profile: StoreProfile): Promise<void> {
-  enqueueAction('SAVE_STORE_PROFILE', profile);
+  const qId = enqueueAction('SAVE_STORE_PROFILE', profile, undefined, true);
   try {
     if (navigator.onLine) {
-      await storeApi.saveProfile(profile);
+      await storeApi.saveProfileStrict(profile);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend save store profile queued for offline sync:', err);
   }
 }
@@ -164,12 +171,18 @@ export function subscribeToExpenses(
  * Save or update single customer
  */
 export async function saveCustomerToCloud(customer: Customer): Promise<void> {
-  enqueueAction('SAVE_CUSTOMER', customer);
+  const qId = enqueueAction('SAVE_CUSTOMER', customer, undefined, true);
   try {
     if (navigator.onLine) {
-      await customerApi.save(customer);
+      await customerApi.saveStrict(customer);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend save customer queued for offline sync:', err);
   }
 }
@@ -178,12 +191,18 @@ export async function saveCustomerToCloud(customer: Customer): Promise<void> {
  * Delete customer and their associated transactions
  */
 export async function deleteCustomerFromCloud(customerId: string): Promise<void> {
-  enqueueAction('DELETE_CUSTOMER', { customerId });
+  const qId = enqueueAction('DELETE_CUSTOMER', { customerId }, undefined, true);
   try {
     if (navigator.onLine) {
-      await customerApi.delete(customerId);
+      await customerApi.deleteStrict(customerId);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend delete customer queued for offline sync:', err);
   }
 }
@@ -192,12 +211,18 @@ export async function deleteCustomerFromCloud(customerId: string): Promise<void>
  * Save single transaction to cloud
  */
 export async function saveTransactionToCloud(tx: Transaction): Promise<void> {
-  enqueueAction('SAVE_TRANSACTION', tx);
+  const qId = enqueueAction('SAVE_TRANSACTION', tx, undefined, true);
   try {
     if (navigator.onLine) {
-      await transactionApi.save(tx);
+      await transactionApi.saveStrict(tx);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend save transaction queued for offline sync:', err);
   }
 }
@@ -206,12 +231,18 @@ export async function saveTransactionToCloud(tx: Transaction): Promise<void> {
  * Delete single transaction from cloud
  */
 export async function deleteTransactionFromCloud(txId: string): Promise<void> {
-  enqueueAction('DELETE_TRANSACTION', { txId });
+  const qId = enqueueAction('DELETE_TRANSACTION', { txId }, undefined, true);
   try {
     if (navigator.onLine) {
-      await transactionApi.delete(txId);
+      await transactionApi.deleteStrict(txId);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend delete transaction queued for offline sync:', err);
   }
 }
@@ -220,12 +251,18 @@ export async function deleteTransactionFromCloud(txId: string): Promise<void> {
  * Save single expense to cloud
  */
 export async function saveExpenseToCloud(expense: DailyExpense): Promise<void> {
-  enqueueAction('SAVE_EXPENSE', expense);
+  const qId = enqueueAction('SAVE_EXPENSE', expense, undefined, true);
   try {
     if (navigator.onLine) {
-      await expenseApi.save(expense);
+      await expenseApi.saveStrict(expense);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend save expense queued for offline sync:', err);
   }
 }
@@ -234,12 +271,18 @@ export async function saveExpenseToCloud(expense: DailyExpense): Promise<void> {
  * Delete single expense from cloud
  */
 export async function deleteExpenseFromCloud(expenseId: string): Promise<void> {
-  enqueueAction('DELETE_EXPENSE', { expenseId });
+  const qId = enqueueAction('DELETE_EXPENSE', { expenseId }, undefined, true);
   try {
     if (navigator.onLine) {
-      await expenseApi.delete(expenseId);
+      await expenseApi.deleteStrict(expenseId);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend delete expense queued for offline sync:', err);
   }
 }
@@ -248,12 +291,18 @@ export async function deleteExpenseFromCloud(expenseId: string): Promise<void> {
  * Save single product to cloud
  */
 export async function saveProductToCloud(product: Product): Promise<void> {
-  enqueueAction('SAVE_PRODUCT', product);
+  const qId = enqueueAction('SAVE_PRODUCT', product, undefined, true);
   try {
     if (navigator.onLine) {
       await productApi.save(product);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend save product queued for offline sync:', err);
   }
 }
@@ -262,12 +311,18 @@ export async function saveProductToCloud(product: Product): Promise<void> {
  * Delete single product from cloud
  */
 export async function deleteProductFromCloud(productId: string): Promise<void> {
-  enqueueAction('DELETE_PRODUCT', { productId, id: productId });
+  const qId = enqueueAction('DELETE_PRODUCT', { productId, id: productId }, undefined, true);
   try {
     if (navigator.onLine) {
       await productApi.delete(productId);
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend delete product queued for offline sync:', err);
   }
 }
@@ -313,15 +368,21 @@ export async function syncAllToCloud(
   expenses: DailyExpense[] = [],
   products: Product[] = []
 ): Promise<void> {
-  enqueueAction('SYNC_ALL', { store, customers, transactions, expenses, products });
+  const qId = enqueueAction('SYNC_ALL', { store, customers, transactions, expenses, products }, undefined, true);
   try {
     if (navigator.onLine) {
-      await storeApi.syncAll(store, customers, transactions, expenses);
+      await storeApi.syncAllStrict(store, customers, transactions, expenses);
       if (products.length > 0) {
         await productApi.batchSync(products);
       }
+      markQueueItemSynced(qId);
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400 || err?.status === 403 || err?.status === 404) {
+      markQueueItemSynced(qId);
+    } else {
+      triggerBackgroundSync();
+    }
     console.warn('Backend sync-all queued for offline sync:', err);
   }
 }

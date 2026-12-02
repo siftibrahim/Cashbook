@@ -1,23 +1,45 @@
 import { Router, Response } from 'express';
 import { firestore, COLLECTIONS, col, docToObject, ensureUserDoc } from '../db';
-import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
+import {
+  AuthenticatedRequest,
+  authenticateUser,
+  getEffectiveTenantUserId,
+  isFieldOfficer,
+  isCenterAllowedForOfficer,
+} from '../authMiddleware';
 
 const router = Router();
 router.use(authenticateUser);
 
 /**
- * GET /api/transactions - Get all transactions for logged in user (grouped or flat)
+ * GET /api/transactions - Get all transactions for logged in user (center-scoped for field officers)
  */
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const { customerId } = req.query;
-    const snap = await col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get();
+    const [txSnap, allowedCustIds] = await Promise.all([
+      col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get(),
+      isFieldOfficer(req.user)
+        ? col(COLLECTIONS.CUSTOMERS)
+            .where('userId', '==', userId)
+            .get()
+            .then((s) =>
+              new Set(
+                s.docs
+                  .map((d) => docToObject<any>(d)!)
+                  .filter((c) => isCenterAllowedForOfficer(req.user, c.samityCenter))
+                  .map((c) => c.id)
+              )
+            )
+        : Promise.resolve(null),
+    ]);
 
-    let list = snap.docs
+    let list = txSnap.docs
       .map((d) => docToObject<any>(d)!)
+      .filter((row) => !allowedCustIds || allowedCustIds.has(row.customerId))
       .map((row) => ({
         id: row.id,
         customerId: row.customerId,
@@ -37,7 +59,13 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         dueAmount: row.dueAmount !== undefined && row.dueAmount !== null ? Number(row.dueAmount) : undefined,
         prevBalance: row.prevBalance !== undefined && row.prevBalance !== null ? Number(row.prevBalance) : undefined,
         savingsAmount: row.savingsAmount !== undefined && row.savingsAmount !== null ? Number(row.savingsAmount) : undefined,
+        dpsAmount: row.dpsAmount !== undefined && row.dpsAmount !== null ? Number(row.dpsAmount) : undefined,
+        fdrAmount: row.fdrAmount !== undefined && row.fdrAmount !== null ? Number(row.fdrAmount) : undefined,
+        shareAmount: row.shareAmount !== undefined && row.shareAmount !== null ? Number(row.shareAmount) : undefined,
+        feeAmount: row.feeAmount !== undefined && row.feeAmount !== null ? Number(row.feeAmount) : undefined,
+        fineAmount: row.fineAmount !== undefined && row.fineAmount !== null ? Number(row.fineAmount) : undefined,
         installmentNo: row.installmentNo !== undefined && row.installmentNo !== null ? Number(row.installmentNo) : undefined,
+        txSubType: row.txSubType || undefined,
         createdAt: Number(row.createdAt) || 0,
       }));
 
@@ -65,7 +93,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const {
@@ -87,7 +115,13 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       dueAmount,
       prevBalance,
       savingsAmount,
+      dpsAmount,
+      fdrAmount,
+      shareAmount,
+      feeAmount,
+      fineAmount,
       installmentNo,
+      txSubType,
     } = req.body;
 
     if (!customerId || !type || amount === undefined) {
@@ -102,9 +136,41 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       savingsAmount !== undefined && savingsAmount !== null && !isNaN(parseFloat(savingsAmount))
         ? parseFloat(savingsAmount)
         : 0;
+    const cleanDps =
+      dpsAmount !== undefined && dpsAmount !== null && !isNaN(parseFloat(dpsAmount))
+        ? parseFloat(dpsAmount)
+        : 0;
+    const cleanFdr =
+      fdrAmount !== undefined && fdrAmount !== null && !isNaN(parseFloat(fdrAmount))
+        ? parseFloat(fdrAmount)
+        : 0;
+    const cleanShare =
+      shareAmount !== undefined && shareAmount !== null && !isNaN(parseFloat(shareAmount))
+        ? parseFloat(shareAmount)
+        : 0;
+    const cleanFee =
+      feeAmount !== undefined && feeAmount !== null && !isNaN(parseFloat(feeAmount))
+        ? parseFloat(feeAmount)
+        : 0;
+    const cleanFine =
+      fineAmount !== undefined && fineAmount !== null && !isNaN(parseFloat(fineAmount))
+        ? parseFloat(fineAmount)
+        : 0;
     const cleanInstallmentNo = installmentNo !== undefined && installmentNo !== null ? Number(installmentNo) : undefined;
     const cleanDate = date || new Date().toISOString().split('T')[0];
     const cleanTime = time || new Date().toLocaleTimeString();
+
+    if (isFieldOfficer(req.user)) {
+      if ((txSubType === 'loan_disburse' || (type === 'sale' && cleanAmount > 0)) && !req.user?.canDisburseLoan) {
+        return res.status(403).json({ error: 'আপনার অ্যাকাউন্টে নতুন ঋণ বিতরণের অনুমতি নেই।' });
+      }
+      if ((cleanSavings < 0 || cleanDps < 0 || cleanFdr < 0) && !req.user?.canWithdrawSavings) {
+        return res.status(403).json({ error: 'আপনার অ্যাকাউন্টে সঞ্চয়/ডিপিএস/এফডিআর উত্তোলনের অনুমতি নেই।' });
+      }
+      if (txSubType === 'profit_dividend') {
+        return res.status(403).json({ error: 'মুনাফা/লভ্যাংশ বণ্টন শুধুমাত্র মালিক করতে পারবেন।' });
+      }
+    }
 
     await ensureUserDoc(userId, {
       name: req.user?.name,
@@ -126,6 +192,14 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       if (custSnap.exists && custSnap.data()?.userId && custSnap.data()?.userId !== userId) {
         throw new Error('অ্যাক্সেস অস্বীকৃত');
       }
+      if (isFieldOfficer(req.user)) {
+        if (!custSnap.exists) {
+          throw new Error('কেন্দ্রের বাইরে অজানা সদস্যে লেনদেন অনুমোদিত নয়');
+        }
+        if (!isCenterAllowedForOfficer(req.user, custSnap.data()?.samityCenter)) {
+          throw new Error('অ্যাক্সেস অস্বীকৃত: এই সদস্য আপনার নির্ধারিত কেন্দ্রের নয়');
+        }
+      }
       if (!custSnap.exists) {
         t.set(custRef, {
           id: customerId,
@@ -135,6 +209,9 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           address: '',
           balance: cleanBalanceAfter,
           ...(cleanSavings > 0 ? { savingsBalance: cleanSavings } : {}),
+          ...(cleanDps > 0 ? { dpsBalance: cleanDps } : {}),
+          ...(cleanFdr > 0 ? { fdrBalance: cleanFdr } : {}),
+          ...(cleanShare > 0 ? { shareBalance: cleanShare } : {}),
           category: 'regular',
           creditLimit: 10000,
           notes: '',
@@ -171,7 +248,13 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           dueAmount: dueAmount !== undefined && dueAmount !== null ? Number(dueAmount) : null,
           prevBalance: prevBalance !== undefined && prevBalance !== null ? Number(prevBalance) : null,
           savingsAmount: cleanSavings !== 0 ? cleanSavings : null,
+          dpsAmount: cleanDps !== 0 ? cleanDps : null,
+          fdrAmount: cleanFdr !== 0 ? cleanFdr : null,
+          shareAmount: cleanShare !== 0 ? cleanShare : null,
+          feeAmount: cleanFee !== 0 ? cleanFee : null,
+          fineAmount: cleanFine !== 0 ? cleanFine : null,
           installmentNo: cleanInstallmentNo ?? null,
+          txSubType: txSubType || null,
           createdAt,
         },
         { merge: true }
@@ -196,13 +279,19 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         items: Array.isArray(items) ? items : [],
         receiptNo,
         ...(cleanSavings !== 0 ? { savingsAmount: cleanSavings } : {}),
+        ...(cleanDps !== 0 ? { dpsAmount: cleanDps } : {}),
+        ...(cleanFdr !== 0 ? { fdrAmount: cleanFdr } : {}),
+        ...(cleanShare !== 0 ? { shareAmount: cleanShare } : {}),
+        ...(cleanFee !== 0 ? { feeAmount: cleanFee } : {}),
+        ...(cleanFine !== 0 ? { fineAmount: cleanFine } : {}),
         ...(cleanInstallmentNo !== undefined ? { installmentNo: cleanInstallmentNo } : {}),
+        ...(txSubType ? { txSubType } : {}),
         createdAt: now,
       },
     });
   } catch (err: any) {
-    if (err?.message === 'অ্যাক্সেস অস্বীকৃত') {
-      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
+    if (err?.message?.startsWith('অ্যাক্সেস অস্বীকৃত') || err?.message?.includes('অনুমোদিত নয়')) {
+      return res.status(403).json({ error: err.message });
     }
     console.error('Error saving transaction:', err);
     return res.status(500).json({ error: err.message });
@@ -210,11 +299,14 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 /**
- * DELETE /api/transactions/:id - Delete a transaction
+ * DELETE /api/transactions/:id - Delete a transaction (Owner only)
  */
 router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'মাঠকর্মী কোনো লেনদেন মুছে ফেলতে পারবেন না।' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const txId = req.params.id;

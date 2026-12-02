@@ -13,11 +13,38 @@ export interface AuthUserPayload {
   email: string;
   phone?: string;
   name?: string;
-  role: 'super_admin' | 'admin' | 'manager' | 'user' | 'staff';
+  role: 'super_admin' | 'admin' | 'manager' | 'user' | 'staff' | 'field_officer';
   shopName?: string;
+  ownerUserId?: string;
+  assignedCenters?: string[];
+  canDisburseLoan?: boolean;
+  canWithdrawSavings?: boolean;
   permissions?: StaffPermission[];
   isImpersonated?: boolean;
   impersonatedBy?: string;
+}
+
+export function isFieldOfficer(user?: AuthUserPayload | null): boolean {
+  return Boolean(user && user.role === 'field_officer' && user.ownerUserId);
+}
+
+export function getEffectiveTenantUserId(user?: AuthUserPayload | null): string {
+  if (!user) return '';
+  if (user.role === 'field_officer' && user.ownerUserId) {
+    return user.ownerUserId;
+  }
+  return user.userId;
+}
+
+export function isCenterAllowedForOfficer(user: AuthUserPayload | undefined | null, centerName?: string): boolean {
+  if (!user || user.role !== 'field_officer') return true;
+  const assigned = Array.isArray(user.assignedCenters)
+    ? user.assignedCenters.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+    : [];
+  if (assigned.length === 0) return true;
+  const target = String(centerName || '').trim().toLowerCase();
+  if (!target) return false;
+  return assigned.includes(target);
 }
 
 export interface AuthenticatedRequest extends Request {

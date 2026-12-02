@@ -144,9 +144,26 @@ export function getPendingQueueCount(userId?: string): number {
 }
 
 /**
+ * Remove a specific item from pending queue once confirmed synced on server
+ */
+export function markQueueItemSynced(itemId: string, userId?: string): void {
+  const uid = userId || getActiveUserId();
+  const queue = getPendingQueue(uid);
+  const next = queue.filter((item) => item.id !== itemId);
+  if (next.length !== queue.length) {
+    savePendingQueue(next, uid);
+  }
+}
+
+/**
  * Enqueue an action to be synced with the server
  */
-export function enqueueAction(action: SyncActionType, payload: any, userId?: string): void {
+export function enqueueAction(
+  action: SyncActionType,
+  payload: any,
+  userId?: string,
+  skipBackgroundSync = false
+): string {
   const uid = userId || getActiveUserId();
   const queue = getPendingQueue(uid);
   const newItemId = 'sq_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
@@ -166,8 +183,8 @@ export function enqueueAction(action: SyncActionType, payload: any, userId?: str
         createdAt: Date.now(),
       };
       savePendingQueue(updatedQueue, uid);
-      triggerBackgroundSync(uid);
-      return;
+      if (!skipBackgroundSync) triggerBackgroundSync(uid);
+      return updatedQueue[existingIdx].id;
     }
   } else if (action === 'DELETE_CUSTOMER' && payload?.customerId) {
     // Remove any pending saves for this customer and keep delete
@@ -185,12 +202,31 @@ export function enqueueAction(action: SyncActionType, payload: any, userId?: str
         createdAt: Date.now(),
       };
       savePendingQueue(updatedQueue, uid);
-      triggerBackgroundSync(uid);
-      return;
+      if (!skipBackgroundSync) triggerBackgroundSync(uid);
+      return updatedQueue[existingIdx].id;
     }
   } else if (action === 'DELETE_TRANSACTION' && payload?.txId) {
     updatedQueue = updatedQueue.filter(
       (item) => !(item.action === 'SAVE_TRANSACTION' && item.payload?.id === payload.txId)
+    );
+  } else if (action === 'SAVE_EXPENSE' && payload?.id) {
+    const existingIdx = updatedQueue.findIndex(
+      (item) => item.action === 'SAVE_EXPENSE' && item.payload?.id === payload.id
+    );
+    if (existingIdx >= 0) {
+      updatedQueue[existingIdx] = {
+        ...updatedQueue[existingIdx],
+        payload,
+        createdAt: Date.now(),
+      };
+      savePendingQueue(updatedQueue, uid);
+      if (!skipBackgroundSync) triggerBackgroundSync(uid);
+      return updatedQueue[existingIdx].id;
+    }
+  } else if (action === 'DELETE_EXPENSE' && (payload?.expenseId || payload?.id)) {
+    const eId = payload.expenseId || payload.id;
+    updatedQueue = updatedQueue.filter(
+      (item) => !(item.action === 'SAVE_EXPENSE' && item.payload?.id === eId)
     );
   } else if (action === 'SAVE_STORE_PROFILE') {
     // Only keep latest profile save
@@ -206,8 +242,8 @@ export function enqueueAction(action: SyncActionType, payload: any, userId?: str
         createdAt: Date.now(),
       };
       savePendingQueue(updatedQueue, uid);
-      triggerBackgroundSync(uid);
-      return;
+      if (!skipBackgroundSync) triggerBackgroundSync(uid);
+      return updatedQueue[existingIdx].id;
     }
   } else if (action === 'DELETE_PRODUCT' && (payload?.productId || payload?.id)) {
     const pId = payload.productId || payload.id;
@@ -225,11 +261,12 @@ export function enqueueAction(action: SyncActionType, payload: any, userId?: str
   });
 
   savePendingQueue(updatedQueue, uid);
-  triggerBackgroundSync(uid);
+  if (!skipBackgroundSync) triggerBackgroundSync(uid);
+  return newItemId;
 }
 
 /**
- * Process the entire pending queue sequentially
+ * Process the entire pending queue sequentially using STRICT HTTP verification
  */
 export async function processSyncQueue(userId?: string): Promise<{
   success: boolean;
@@ -240,15 +277,15 @@ export async function processSyncQueue(userId?: string): Promise<{
   const uid = userId || getActiveUserId();
   const token = getAuthToken();
 
-  // If no user logged in or no network, skip
-  if (!navigator.onLine || !token) {
-    currentStatus.isOnline = navigator.onLine;
+  // If no user logged in or offline token or no network, skip
+  if (!navigator.onLine || !token || token.startsWith('offline_user_token_')) {
+    currentStatus.isOnline = Boolean(navigator.onLine);
     notifyListeners();
     return {
       success: false,
       syncedCount: 0,
       remainingCount: getPendingQueueCount(uid),
-      error: 'অফলাইন মোড অথবা লগইন করা নেই',
+      error: 'অফলাইন মোড অথবা অনলাইন সেশন নেই',
     };
   }
 
@@ -267,6 +304,7 @@ export async function processSyncQueue(userId?: string): Promise<{
   const queue = getPendingQueue(uid);
   if (queue.length === 0) {
     currentStatus.isSyncing = false;
+    currentStatus.isOnline = true;
     currentStatus.lastSyncedAt = Date.now();
     notifyListeners();
     return { success: true, syncedCount: 0, remainingCount: 0 };
@@ -276,32 +314,33 @@ export async function processSyncQueue(userId?: string): Promise<{
   let lastDiscardedError: string | null = null;
   const remainingQueue: QueueItem[] = [];
 
-  for (const item of queue) {
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
     try {
       item.attempts = (item.attempts || 0) + 1;
       item.lastAttemptAt = Date.now();
 
       switch (item.action) {
         case 'SAVE_CUSTOMER':
-          await customerApi.save(item.payload);
+          await customerApi.saveStrict(item.payload);
           break;
         case 'DELETE_CUSTOMER':
-          await customerApi.delete(item.payload.customerId || item.payload.id);
+          await customerApi.deleteStrict(item.payload.customerId || item.payload.id);
           break;
         case 'SAVE_TRANSACTION':
-          await transactionApi.save(item.payload);
+          await transactionApi.saveStrict(item.payload);
           break;
         case 'DELETE_TRANSACTION':
-          await transactionApi.delete(item.payload.txId || item.payload.id);
+          await transactionApi.deleteStrict(item.payload.txId || item.payload.id);
           break;
         case 'SAVE_EXPENSE':
-          await expenseApi.save(item.payload);
+          await expenseApi.saveStrict(item.payload);
           break;
         case 'DELETE_EXPENSE':
-          await expenseApi.delete(item.payload.expenseId || item.payload.id);
+          await expenseApi.deleteStrict(item.payload.expenseId || item.payload.id);
           break;
         case 'SAVE_STORE_PROFILE':
-          await storeApi.saveProfile(item.payload);
+          await storeApi.saveProfileStrict(item.payload);
           break;
         case 'SAVE_PRODUCT':
           await productApi.save(item.payload);
@@ -310,7 +349,7 @@ export async function processSyncQueue(userId?: string): Promise<{
           await productApi.delete(item.payload.productId || item.payload.id);
           break;
         case 'SYNC_ALL':
-          await storeApi.syncAll(
+          await storeApi.syncAllStrict(
             item.payload.store,
             item.payload.customers,
             item.payload.transactions,
@@ -327,20 +366,28 @@ export async function processSyncQueue(userId?: string): Promise<{
       const rawError = (err?.message || '').trim();
       item.error = rawError || 'অপ্রত্যাশিত নেটওয়ার্ক বা সার্ভার ত্রুটি';
 
-      const isFatalClientError = err?.status === 400 || err?.status === 404 || err?.status === 422;
-      const hasExceededRetries = (item.attempts || 0) >= 5;
+      const isFatalClientError =
+        err?.status === 400 || err?.status === 403 || err?.status === 404 || err?.status === 422;
+      const hasExceededRetries = (item.attempts || 0) >= 8;
 
-      // Keep item in queue only if transient failure and hasn't exceeded 5 retries
       if (!isFatalClientError && !hasExceededRetries) {
         remainingQueue.push(item);
       } else {
-        lastDiscardedError = `সিঙ্ক ব্যর্থ (${item.action}): ${item.error}`;
-        console.warn(`Discarding non-recoverable sync item (${item.action}) after ${item.attempts} attempts:`, item.error);
+        lastDiscardedError = `সিঙ্ক বাতিল (${item.action}): ${item.error}`;
+        console.warn(`Discarding non-recoverable sync item (${item.action}):`, item.error);
       }
 
-      // If network is completely dead, break and save remaining
-      if (!navigator.onLine || err?.status === 0 || err?.message?.includes('Failed to fetch')) {
+      // If network is unreachable, preserve all remaining queue items untouched and break
+      if (
+        !navigator.onLine ||
+        err?.status === 0 ||
+        err?.isNetworkError ||
+        err?.message?.includes('Failed to fetch')
+      ) {
         currentStatus.isOnline = false;
+        for (let j = i + 1; j < queue.length; j++) {
+          remainingQueue.push(queue[j]);
+        }
         break;
       }
     }
@@ -348,7 +395,10 @@ export async function processSyncQueue(userId?: string): Promise<{
 
   savePendingQueue(remainingQueue, uid);
   currentStatus.isSyncing = false;
-  currentStatus.lastSyncedAt = Date.now();
+  if (remainingQueue.length === 0) {
+    currentStatus.isOnline = true;
+    currentStatus.lastSyncedAt = Date.now();
+  }
   currentStatus.lastError =
     remainingQueue.length > 0
       ? remainingQueue[0].error || 'সিঙ্কে সমস্যা হয়েছে'
@@ -373,17 +423,18 @@ export function triggerBackgroundSync(userId?: string): void {
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       processSyncQueue(userId).catch(() => {});
     }
-  }, 1200);
+  }, 1000);
 }
 
 /**
- * Full Manual Sync: Flushes local queue and syncs current full ledger to cloud
+ * Full Manual Sync: Flushes local queue and syncs current full ledger to cloud (owner) or queue (field officer)
  */
 export async function performFullCloudSync(userId?: string): Promise<{
   success: boolean;
   message: string;
 }> {
   const uid = userId || getActiveUserId();
+  const user = getStoredUser();
 
   if (!navigator.onLine) {
     return {
@@ -397,18 +448,36 @@ export async function performFullCloudSync(userId?: string): Promise<{
     notifyListeners();
 
     // 1. Process queued single actions first
-    await processSyncQueue(uid);
+    const queueResult = await processSyncQueue(uid);
+    if (!queueResult.success && queueResult.remainingCount > 0) {
+      return {
+        success: false,
+        message: `⚠️ ${queueResult.remainingCount}টি ডাটা সিঙ্ক অপেক্ষমাণ আছে: ${queueResult.error || 'সার্ভার সংযোগে সমস্যা'}`,
+      };
+    }
 
-    // 2. Perform whole ledger sync backup
+    // Field officers sync scoped pending items only (cannot overwrite full owner store)
+    if (user?.role === 'field_officer') {
+      currentStatus.isSyncing = false;
+      currentStatus.isOnline = true;
+      currentStatus.lastSyncedAt = Date.now();
+      currentStatus.lastError = null;
+      notifyListeners();
+      return {
+        success: true,
+        message: `☁️ মাঠকর্মীর ${queueResult.syncedCount > 0 ? `${queueResult.syncedCount}টি এন্ট্রি` : 'সকল'} ক্লাউডে সিঙ্ক হয়েছে!`,
+      };
+    }
+
+    // 2. Perform whole ledger sync backup for store owner
     const store = loadStoreProfile(uid);
     const custs = loadCustomers(uid);
     const txs = loadTransactions(uid);
     const exps = loadDailyExpenses(uid);
     const prods = loadProducts(uid);
 
-    await storeApi.syncAll(store, custs, txs, exps);
+    await storeApi.syncAllStrict(store, custs, txs, exps);
 
-    // Sync products if any exist locally
     if (Array.isArray(prods) && prods.length > 0) {
       await productApi.batchSync(prods).catch((e) => console.warn('Product batch sync warning:', e));
     }

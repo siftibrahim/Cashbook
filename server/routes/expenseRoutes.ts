@@ -1,6 +1,11 @@
 import { Router, Response } from 'express';
 import { COLLECTIONS, col, docToObject, ensureUserDoc } from '../db';
-import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
+import {
+  AuthenticatedRequest,
+  authenticateUser,
+  getEffectiveTenantUserId,
+  isFieldOfficer,
+} from '../authMiddleware';
 
 const router = Router();
 router.use(authenticateUser);
@@ -10,7 +15,7 @@ router.use(authenticateUser);
  */
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const snap = await col(COLLECTIONS.EXPENSES).where('userId', '==', userId).get();
@@ -24,6 +29,8 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         description: row.description || '',
         date: row.date,
         time: row.time,
+        ...(row.isAutoSomity ? { isAutoSomity: true } : {}),
+        ...(row.linkedTxId ? { linkedTxId: row.linkedTxId } : {}),
         createdAt: Number(row.createdAt) || 0,
       }))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -39,13 +46,17 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const { id, type, category, amount, description, date, time, title } = req.body;
+    const { id, type, category, amount, description, date, time, title, isAutoSomity, linkedTxId } = req.body;
     const expId = id || 'exp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
     const now = Date.now();
     const cleanAmount = parseFloat(amount) || 0;
+
+    if (isFieldOfficer(req.user) && !isAutoSomity) {
+      return res.status(403).json({ error: 'মাঠকর্মী ম্যানুয়াল ক্যাশবুক খরচ/আয় যোগ করতে পারবেন না' });
+    }
 
     await ensureUserDoc(userId, {
       name: req.user?.name,
@@ -72,6 +83,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         description: description || '',
         date: date || new Date().toISOString().split('T')[0],
         time: time || new Date().toLocaleTimeString(),
+        ...(isAutoSomity ? { isAutoSomity: true } : {}),
+        ...(linkedTxId ? { linkedTxId: String(linkedTxId).slice(0, 160) } : {}),
         createdAt,
       },
       { merge: true }
@@ -88,7 +101,10 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'মাঠকর্মী ক্যাশবুক এন্ট্রি মুছতে পারবেন না' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const expId = req.params.id;

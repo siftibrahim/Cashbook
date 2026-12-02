@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Customer, CustomerCategory, StoreProfile } from '../types';
 import { getBusinessProfile } from '../utils/businessProfile';
-import { UserPlus, UserCheck, X, Phone, AlertCircle, CheckCircle2, Tag, ShieldAlert } from 'lucide-react';
+import { compressAndUploadImage } from '../utils/imageCompress';
+import { UserPlus, UserCheck, X, Phone, AlertCircle, CheckCircle2, Camera, Upload, Trash2, Loader2 } from 'lucide-react';
 
 interface CustomerModalProps {
   isOpen: boolean;
@@ -16,14 +17,32 @@ interface CustomerModalProps {
     creditLimit?: number;
     notes?: string;
     memberNo?: string;
+    samityCenter?: string;
+    fieldOfficer?: string;
+    nidNumber?: string;
+    nomineeName?: string;
+    nomineePhone?: string;
+    photoUrl?: string;
+    nidImageUrl?: string;
     installmentFrequency?: 'daily' | 'weekly' | 'monthly';
     installmentAmount?: number;
     savingsBalance?: number;
+    dpsBalance?: number;
+    dpsMonthlyAmount?: number;
+    fdrBalance?: number;
+    fdrProfitRate?: number;
+    fdrStartDate?: string;
+    fdrMaturityDate?: string;
+    shareBalance?: number;
+    nextInstallmentDate?: string;
     partyShopName?: string;
     srName?: string;
   }) => void;
   editCustomer: Customer | null;
   existingCustomers: Customer[];
+  isFieldOfficer?: boolean;
+  officerAssignedCenters?: string[];
+  officerName?: string;
 }
 
 // Convert Bangla numerals (০-৯) to English (0-9)
@@ -51,6 +70,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   onSave,
   editCustomer: initialEditCustomer,
   existingCustomers,
+  isFieldOfficer = false,
+  officerAssignedCenters = [],
+  officerName = '',
 }) => {
   const biz = getBusinessProfile(store?.businessType);
   const [currentEditCustomer, setCurrentEditCustomer] = useState<Customer | null>(initialEditCustomer);
@@ -66,9 +88,29 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const [notes, setNotes] = useState('');
   // NGO/Somity fields
   const [memberNo, setMemberNo] = useState('');
+  const [samityCenter, setSamityCenter] = useState('');
+  const [fieldOfficer, setFieldOfficer] = useState('');
+  const [nidNumber, setNidNumber] = useState('');
+  const [nomineeName, setNomineeName] = useState('');
+  const [nomineePhone, setNomineePhone] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [nidImageUrl, setNidImageUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingNid, setUploadingNid] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const nidInputRef = useRef<HTMLInputElement>(null);
+
   const [installmentFrequency, setInstallmentFrequency] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [installmentAmount, setInstallmentAmount] = useState('');
   const [savingsBalance, setSavingsBalance] = useState('0');
+  const [dpsBalance, setDpsBalance] = useState('0');
+  const [dpsMonthlyAmount, setDpsMonthlyAmount] = useState('');
+  const [fdrBalance, setFdrBalance] = useState('0');
+  const [fdrProfitRate, setFdrProfitRate] = useState('');
+  const [fdrMaturityDate, setFdrMaturityDate] = useState('');
+  const [shareBalance, setShareBalance] = useState('0');
+  const [nextInstallmentDate, setNextInstallmentDate] = useState('');
   // Dealer fields
   const [partyShopName, setPartyShopName] = useState('');
   const [srName, setSrName] = useState('');
@@ -95,9 +137,26 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       setNotes(currentEditCustomer.notes || '');
       setOpeningBalance('0');
       setMemberNo(currentEditCustomer.memberNo || '');
+      setSamityCenter(
+        currentEditCustomer.samityCenter ||
+          (isFieldOfficer && officerAssignedCenters.length > 0 ? officerAssignedCenters[0] : '')
+      );
+      setFieldOfficer(currentEditCustomer.fieldOfficer || (isFieldOfficer ? officerName : ''));
+      setNidNumber(currentEditCustomer.nidNumber || '');
+      setNomineeName(currentEditCustomer.nomineeName || '');
+      setNomineePhone(currentEditCustomer.nomineePhone || '');
+      setPhotoUrl(currentEditCustomer.photoUrl || '');
+      setNidImageUrl(currentEditCustomer.nidImageUrl || '');
       setInstallmentFrequency(currentEditCustomer.installmentFrequency || 'weekly');
       setInstallmentAmount(currentEditCustomer.installmentAmount ? String(currentEditCustomer.installmentAmount) : '');
       setSavingsBalance(currentEditCustomer.savingsBalance !== undefined ? String(currentEditCustomer.savingsBalance) : '0');
+      setDpsBalance(currentEditCustomer.dpsBalance !== undefined ? String(currentEditCustomer.dpsBalance) : '0');
+      setDpsMonthlyAmount(currentEditCustomer.dpsMonthlyAmount ? String(currentEditCustomer.dpsMonthlyAmount) : '');
+      setFdrBalance(currentEditCustomer.fdrBalance !== undefined ? String(currentEditCustomer.fdrBalance) : '0');
+      setFdrProfitRate(currentEditCustomer.fdrProfitRate ? String(currentEditCustomer.fdrProfitRate) : '');
+      setFdrMaturityDate(currentEditCustomer.fdrMaturityDate || '');
+      setShareBalance(currentEditCustomer.shareBalance !== undefined ? String(currentEditCustomer.shareBalance) : '0');
+      setNextInstallmentDate(currentEditCustomer.nextInstallmentDate || '');
       setPartyShopName(currentEditCustomer.partyShopName || '');
       setSrName(currentEditCustomer.srName || '');
     } else {
@@ -110,15 +169,30 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       setNotes('');
       setOpeningBalance('0');
       setMemberNo('');
+      setSamityCenter(isFieldOfficer && officerAssignedCenters.length > 0 ? officerAssignedCenters[0] : '');
+      setFieldOfficer(isFieldOfficer ? officerName : '');
+      setNidNumber('');
+      setNomineeName('');
+      setNomineePhone('');
+      setPhotoUrl('');
+      setNidImageUrl('');
       setInstallmentFrequency('weekly');
       setInstallmentAmount('');
       setSavingsBalance('0');
+      setDpsBalance('0');
+      setDpsMonthlyAmount('');
+      setFdrBalance('0');
+      setFdrProfitRate('');
+      setFdrMaturityDate('');
+      setShareBalance('0');
+      setNextInstallmentDate('');
       setPartyShopName('');
       setSrName('');
     }
     setPhoneError(null);
     setDuplicateCustomer(null);
-  }, [currentEditCustomer, isOpen, biz.terms.defaultCreditLimit, store?.defaultCreditLimit]);
+    setMediaError(null);
+  }, [currentEditCustomer, isOpen, biz.terms.defaultCreditLimit, store?.defaultCreditLimit, isFieldOfficer, officerAssignedCenters, officerName]);
 
   // Real-time 11-digit & duplicate validation
   useEffect(() => {
@@ -156,7 +230,29 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const rawPhone = phone.trim();
   const normPhone = normalizePhoneNumber(rawPhone);
   const isPhoneValid = normPhone.length === 11 && normPhone.startsWith('01') && !duplicateCustomer;
-  const isFormValid = name.trim().length > 0 && isPhoneValid;
+  const isFormValid = name.trim().length > 0 && isPhoneValid && !uploadingPhoto && !uploadingNid;
+
+  const handleImagePick = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    kind: 'member_photo' | 'member_nid'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMediaError(null);
+    if (kind === 'member_photo') setUploadingPhoto(true);
+    else setUploadingNid(true);
+    try {
+      const res = await compressAndUploadImage(file, kind);
+      if (kind === 'member_photo') setPhotoUrl(res.url);
+      else setNidImageUrl(res.url);
+    } catch (err: any) {
+      setMediaError(err?.message || 'ছবি আপলোড করতে সমস্যা হয়েছে');
+    } finally {
+      if (kind === 'member_photo') setUploadingPhoto(false);
+      else setUploadingNid(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,9 +276,23 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       ...(biz.features.isNgoSomity
         ? {
             memberNo: memberNo.trim(),
+            samityCenter: samityCenter.trim(),
+            fieldOfficer: fieldOfficer.trim(),
+            nidNumber: nidNumber.trim(),
+            nomineeName: nomineeName.trim(),
+            nomineePhone: nomineePhone.trim(),
+            photoUrl: photoUrl.trim(),
+            nidImageUrl: nidImageUrl.trim(),
             installmentFrequency,
             installmentAmount: parseFloat(installmentAmount) || 0,
             savingsBalance: parseFloat(savingsBalance) || 0,
+            dpsBalance: parseFloat(dpsBalance) || 0,
+            dpsMonthlyAmount: parseFloat(dpsMonthlyAmount) || 0,
+            fdrBalance: parseFloat(fdrBalance) || 0,
+            fdrProfitRate: parseFloat(fdrProfitRate) || 0,
+            fdrMaturityDate: fdrMaturityDate.trim(),
+            shareBalance: parseFloat(shareBalance) || 0,
+            nextInstallmentDate: nextInstallmentDate.trim(),
           }
         : {}),
       ...(biz.features.isDealer
@@ -374,8 +484,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
           </div>
 
           {biz.features.isNgoSomity && (
-            <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-3">
-              <p className="text-xs font-extrabold text-indigo-900">সমিতি / এনজিও সদস্য তথ্য</p>
+            <div className="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-3">
+              <p className="text-xs font-extrabold text-indigo-900">সমিতি / এনজিও সদস্য, তহবিল ও কেওয়াইসি তথ্য</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">সদস্য নং / বই নং</label>
@@ -386,6 +496,46 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     onChange={(e) => setMemberNo(e.target.value)}
                     placeholder="যেমন: ১০১"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">কেন্দ্র / গ্রুপ নাম</label>
+                  {isFieldOfficer && officerAssignedCenters.length > 0 ? (
+                    <select
+                      value={samityCenter}
+                      onFocus={handleInputFocus}
+                      onChange={(e) => setSamityCenter(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold text-indigo-900 bg-white"
+                    >
+                      {officerAssignedCenters.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={samityCenter}
+                      onFocus={handleInputFocus}
+                      onChange={(e) => setSamityCenter(e.target.value)}
+                      placeholder="যেমন: কেন্দ্র-০১ / শাপলা দল"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                    />
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">মাঠকর্মী / অফিসার</label>
+                  <input
+                    type="text"
+                    value={fieldOfficer}
+                    readOnly={isFieldOfficer && Boolean(officerName)}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setFieldOfficer(e.target.value)}
+                    placeholder="যেমন: মো. হাসান"
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 ${
+                      isFieldOfficer && officerName ? 'bg-slate-100 text-slate-600' : 'bg-white'
+                    }`}
                   />
                 </div>
                 <div>
@@ -413,7 +563,17 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">সঞ্চয় জের (৳)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">পরবর্তী কিস্তির তারিখ</label>
+                  <input
+                    type="date"
+                    value={nextInstallmentDate}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setNextInstallmentDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">সাধারণ সঞ্চয় জের (৳)</label>
                   <input
                     type="number"
                     min="0"
@@ -422,6 +582,221 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     onChange={(e) => setSavingsBalance(e.target.value)}
                     placeholder="0"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-indigo-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">ডিপিএস / মেয়াদী সঞ্চয় জের (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={dpsBalance}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setDpsBalance(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-teal-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">নির্ধারিত ডিপিএস জমা (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={dpsMonthlyAmount}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setDpsMonthlyAmount(e.target.value)}
+                    placeholder="যেমন: ৫০০"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">শেয়ার / জামানত তহবিল (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={shareBalance}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setShareBalance(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-emerald-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">এফডিআর / স্থায়ী আমানত (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={fdrBalance}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setFdrBalance(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-purple-800 bg-white"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">এফডিআর মুনাফা (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={fdrProfitRate}
+                      onFocus={handleInputFocus}
+                      onChange={(e) => setFdrProfitRate(e.target.value)}
+                      placeholder="১০"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-purple-800 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">এফডিআর মেয়াদ</label>
+                    <input
+                      type="date"
+                      value={fdrMaturityDate}
+                      onFocus={handleInputFocus}
+                      onChange={(e) => setFdrMaturityDate(e.target.value)}
+                      className="w-full px-2 py-2 rounded-xl border border-slate-200 text-[11px] font-bold text-slate-800 bg-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">জাতীয় পরিচয়পত্র (NID) নং</label>
+                  <input
+                    type="text"
+                    value={nidNumber}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setNidNumber(e.target.value)}
+                    placeholder="যেমন: ১৯৯০১২৩৪৫৬৭৮৯"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">নমিনি / জামিনদারের নাম</label>
+                  <input
+                    type="text"
+                    value={nomineeName}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setNomineeName(e.target.value)}
+                    placeholder="যেমন: মোছা. রহিমা বেগম"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="p-2.5 rounded-xl bg-white border border-indigo-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                        <Camera className="w-3.5 h-3.5 text-indigo-600" />
+                        সদস্যের ছবি (KYC)
+                      </span>
+                      {photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoUrl('')}
+                          className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> মুছুন
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleImagePick(e, 'member_photo')}
+                    />
+                    <div className="flex items-center gap-2.5">
+                      {photoUrl ? (
+                        <img
+                          src={photoUrl}
+                          alt="সদস্য"
+                          className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                          <Camera className="w-5 h-5" />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={uploadingPhoto}
+                        onClick={() => photoInputRef.current?.click()}
+                        className="flex-1 py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        {uploadingPhoto ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{photoUrl ? 'পরিবর্তন করুন' : 'ছবি আপলোড'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-white border border-indigo-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                        <Upload className="w-3.5 h-3.5 text-teal-600" />
+                        NID কার্ডের ছবি
+                      </span>
+                      {nidImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setNidImageUrl('')}
+                          className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> মুছুন
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={nidInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleImagePick(e, 'member_nid')}
+                    />
+                    <div className="flex items-center gap-2.5">
+                      {nidImageUrl ? (
+                        <img
+                          src={nidImageUrl}
+                          alt="NID"
+                          className="w-16 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-12 rounded-lg bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-[10px] font-bold shrink-0">
+                          NID
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={uploadingNid}
+                        onClick={() => nidInputRef.current?.click()}
+                        className="flex-1 py-2 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                      >
+                        {uploadingNid ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{nidImageUrl ? 'পরিবর্তন করুন' : 'NID আপলোড'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                {mediaError && (
+                  <p className="sm:col-span-2 text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                    {mediaError}
+                  </p>
+                )}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">নমিনি / জামিনদারের মোবাইল নম্বর</label>
+                  <input
+                    type="tel"
+                    maxLength={11}
+                    value={nomineePhone}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => setNomineePhone(normalizeToEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 11))}
+                    placeholder="যেমন: 017XXXXXXXX"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
                   />
                 </div>
               </div>

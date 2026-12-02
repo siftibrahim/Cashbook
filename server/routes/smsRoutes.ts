@@ -8,7 +8,14 @@ import {
   setSystemConfig,
   ensureUserDoc,
 } from '../db';
-import { AuthenticatedRequest, authenticateUser, optionalAuth, isUserSuperAdmin } from '../authMiddleware';
+import {
+  AuthenticatedRequest,
+  authenticateUser,
+  optionalAuth,
+  isUserSuperAdmin,
+  getEffectiveTenantUserId,
+  isFieldOfficer,
+} from '../authMiddleware';
 import { sendSmsNotification, normalizePhone } from '../services/smsService';
 import { PaymentlyService } from '../services/paymentlyService';
 
@@ -156,7 +163,7 @@ router.use(authenticateUser);
  */
 router.get('/balance', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const [userSnap, logsSnap, purchasesSnap] = await Promise.all([
@@ -222,7 +229,7 @@ router.get('/balance', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.get('/logs', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const snap = await col(COLLECTIONS.SMS_LOGS).where('userId', '==', userId).get();
@@ -254,7 +261,7 @@ router.get('/logs', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const { customerName, customerPhone, message, smsType } = req.body;
@@ -401,7 +408,10 @@ router.post('/tagada-templates', async (req: AuthenticatedRequest, res: Response
  */
 router.post('/checkout', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'এসএমএস প্যাকেজ শুধুমাত্র মূল প্রতিষ্ঠান মালিক ক্রয় করতে পারবেন' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const { packageId, gatewayId } = req.body;
@@ -436,7 +446,10 @@ router.post('/checkout', authenticateUser, async (req: AuthenticatedRequest, res
  */
 router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'এসএমএস প্যাকেজ শুধুমাত্র মূল প্রতিষ্ঠান মালিক ক্রয় করতে পারবেন' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const { packageId, paymentMethod, trxId, senderNumber } = req.body;
@@ -500,7 +513,7 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.get('/my-purchases', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const snap = await col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', userId).get();

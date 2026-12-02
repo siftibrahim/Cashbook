@@ -398,10 +398,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { expired, expiringSoon };
   }, [biz.features.hasExpiryAndBatch, products]);
 
-  const totalSomitySavings = useMemo(() => {
-    if (!biz.features.isNgoSomity) return 0;
-    return safeCustomers.reduce((acc, c) => acc + (Number(c.savingsBalance) || 0), 0);
-  }, [biz.features.isNgoSomity, safeCustomers]);
+  const somityFundStats = useMemo(() => {
+    if (!biz.features.isNgoSomity) return { totalFund: 0, savings: 0, dps: 0, share: 0, overdueCount: 0 };
+    let savings = 0;
+    let dps = 0;
+    let share = 0;
+    let overdueCount = 0;
+    for (const c of safeCustomers) {
+      savings += Number(c.savingsBalance) || 0;
+      dps += Number(c.dpsBalance) || 0;
+      share += Number(c.shareBalance) || 0;
+      if (Number(c.balance || 0) > 0 && c.nextInstallmentDate && c.nextInstallmentDate < today) {
+        overdueCount += 1;
+      }
+    }
+    return { totalFund: savings + dps + share, savings, dps, share, overdueCount };
+  }, [biz.features.isNgoSomity, safeCustomers, today]);
 
   // Service Items
   const serviceItems = [
@@ -728,12 +740,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ৳ {formatMoney(totalDue)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-rose-600 font-bold leading-none mt-0.5 truncate">
-                    {biz.terms.dueSubLabel}
+                    {biz.features.isNgoSomity && somityFundStats.overdueCount > 0
+                      ? `খেলাপি/বকেয়া: ${somityFundStats.overdueCount} জন`
+                      : biz.terms.dueSubLabel}
                   </p>
                 </div>
               </div>
 
-              {/* Card 2: মোট আদায় / সঞ্চয় */}
+              {/* Card 2: মোট আদায় / সমিতি তহবিল */}
               <div
                 onClick={biz.features.isNgoSomity ? () => onNavigateToTab('inventory') : onOpenCashbook}
                 className="bg-white rounded-xl p-1.5 sm:p-2 border border-[#d2e8de] hover:border-emerald-300 shadow-xs hover:shadow-md transition flex flex-col justify-between text-center cursor-pointer group"
@@ -744,13 +758,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <div>
                   <p className="text-[9.5px] sm:text-[10.5px] font-bold text-slate-700 leading-tight truncate">
-                    {biz.features.isNgoSomity ? 'মোট সঞ্চয় জের' : biz.terms.collectedLabel}
+                    {biz.features.isNgoSomity ? 'মোট সমিতি তহবিল' : biz.terms.collectedLabel}
                   </p>
-                  <p className="text-xs sm:text-sm md:text-base font-black text-emerald-700 tracking-tight mt-0.5 leading-tight">
-                    ৳ {formatMoney(biz.features.isNgoSomity ? totalSomitySavings : totalCollected)}
+                  <p className="text-xs sm:text-sm md:text-base font-black text-emerald-700 tracking-tight mt-0.5 leading-tight tabular-nums">
+                    ৳ {formatMoney(biz.features.isNgoSomity ? somityFundStats.totalFund : totalCollected)}
                   </p>
                   <p className="text-[8.5px] sm:text-[9.5px] text-emerald-700 font-bold leading-none mt-0.5 truncate">
-                    {biz.features.isNgoSomity ? `আদায়: ৳${formatMoney(totalCollected)}` : 'সর্বমোট ক্যাশ ইন'}
+                    {biz.features.isNgoSomity ? 'সঞ্চয় + ডিপিএস + শেয়ার' : 'সর্বমোট ক্যাশ ইন'}
                   </p>
                 </div>
               </div>

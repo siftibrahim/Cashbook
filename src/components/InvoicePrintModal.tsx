@@ -57,9 +57,24 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const paidAmount = transaction.paidAmount !== undefined ? transaction.paidAmount : (isPayment ? transaction.amount : 0);
   const dueAmount = transaction.dueAmount !== undefined ? transaction.dueAmount : (isSale ? (netBill - paidAmount) : 0);
   const savingsAmt = Number(transaction.savingsAmount || 0);
+  const dpsAmt = Number(transaction.dpsAmount || 0);
+  const fdrAmt = Number(transaction.fdrAmount || 0);
+  const shareAmt = Number(transaction.shareAmount || 0);
+  const feeAmt = Number(transaction.feeAmount || 0);
+  const fineAmt = Number(transaction.fineAmount || 0);
+
+  const isWithdrawalTx =
+    transaction.txSubType === 'savings_withdraw' ||
+    transaction.txSubType === 'dps_withdraw' ||
+    transaction.txSubType === 'fdr_withdraw' ||
+    savingsAmt < 0 ||
+    dpsAmt < 0 ||
+    fdrAmt < 0;
 
   // Status classification
-  const isFullyPaid = isPayment || (isSale && dueAmount <= 0 && paidAmount >= netBill) || (isSale && customer.balance <= 0 && dueAmount <= 0);
+  const isFullyPaid =
+    !isWithdrawalTx &&
+    (isPayment || (isSale && dueAmount <= 0 && paidAmount >= netBill) || (isSale && customer.balance <= 0 && dueAmount <= 0));
   const isPartialPaid = isSale && paidAmount > 0 && dueAmount > 0;
   const isFullyDue = isSale && (paidAmount === 0 || paidAmount === undefined) && dueAmount > 0;
 
@@ -93,6 +108,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
   const buildReceiptSummaryText = () => {
     let text = `*${store.name}*\nরসিদ নং: ${voucherNo}\n${biz.terms.customerSingular}: ${customer.name}${customer.memberNo ? ` (#${customer.memberNo})` : ''}\n`;
+    if (customer.samityCenter) {
+      text += `কেন্দ্র / গ্রুপ: ${customer.samityCenter}\n`;
+    }
 
     if (transaction.items && transaction.items.length > 0) {
       text += `\nপণ্য:\n${transaction.items
@@ -105,9 +123,34 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
     } else if (isPartialPaid) {
       text += `মেমো ধরন: আংশিক বাকি বিক্রয় মেমো\nমোট বিল: ${currency} ${formatMoney(netBill)}\nনগদ জমা: ${currency} ${formatMoney(paidAmount)}\nএই মেমোর বাকি: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
     } else if (isFullyDue) {
-      text += `মেমো ধরন: বাকি বিক্রয় মেমো\nবাকির পরিমাণ: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `মেমো ধরন: ${biz.features.isNgoSomity ? 'ঋণ বিতরণ রসিদ' : 'বাকি বিক্রয় মেমো'}\n${biz.features.isNgoSomity ? 'ঋণের পরিমাণ' : 'বাকির পরিমাণ'}: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(customer.balance)}\n`;
     } else {
-      text += `লেনদেন: ${biz.features.isNgoSomity ? 'কিস্তি ও সঞ্চয় রসিদ' : 'টাকা জমা রসিদ'}\nজমা পরিমাণ: ${currency} ${formatMoney(transaction.amount)}\n${savingsAmt > 0 ? `সঞ্চয় জমা: ${currency} ${formatMoney(savingsAmt)}\n` : ''}${savingsAmt < 0 ? `সঞ্চয় উত্তোলন: ${currency} ${formatMoney(Math.abs(savingsAmt))}\n` : ''}অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `লেনদেন: ${biz.features.isNgoSomity ? 'কিস্তি ও সঞ্চয় রসিদ' : 'টাকা জমা রসিদ'}\n`;
+      if (transaction.amount > 0) {
+        text += `${biz.features.isNgoSomity ? 'কিস্তি জমা' : 'জমা পরিমাণ'}: ${currency} ${formatMoney(transaction.amount)}\n`;
+      }
+      if (transaction.installmentNo) {
+        text += `কিস্তি নং: #${transaction.installmentNo}\n`;
+      }
+      text += `অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(Math.max(0, customer.balance))}\n`;
+    }
+
+    if (savingsAmt > 0) text += `সঞ্চয় জমা: ${currency} ${formatMoney(savingsAmt)}\n`;
+    if (savingsAmt < 0) text += `সঞ্চয় উত্তোলন: ${currency} ${formatMoney(Math.abs(savingsAmt))}\n`;
+    if (dpsAmt > 0) text += `ডিপিএস জমা: ${currency} ${formatMoney(dpsAmt)}\n`;
+    if (dpsAmt < 0) text += `ডিপিএস উত্তোলন: ${currency} ${formatMoney(Math.abs(dpsAmt))}\n`;
+    if (fdrAmt > 0) text += `এফডিআর জমা: ${currency} ${formatMoney(fdrAmt)}\n`;
+    if (fdrAmt < 0) text += `এফডিআর উত্তোলন: ${currency} ${formatMoney(Math.abs(fdrAmt))}\n`;
+    if (shareAmt > 0) text += `শেয়ার জমা: ${currency} ${formatMoney(shareAmt)}\n`;
+    if (feeAmt > 0) text += `ভর্তি/ফরম ফি: ${currency} ${formatMoney(feeAmt)}\n`;
+    if (fineAmt > 0) text += `বিলম্ব জরিমানা: ${currency} ${formatMoney(fineAmt)}\n`;
+
+    if (biz.features.isNgoSomity) {
+      if (Number(customer.savingsBalance || 0) > 0) text += `মোট সঞ্চয় জের: ${currency} ${formatMoney(customer.savingsBalance || 0)}\n`;
+      if (Number(customer.dpsBalance || 0) > 0) text += `মোট ডিপিএস জের: ${currency} ${formatMoney(customer.dpsBalance || 0)}\n`;
+      if (Number(customer.fdrBalance || 0) > 0) text += `মোট এফডিআর জের: ${currency} ${formatMoney(customer.fdrBalance || 0)}\n`;
+      if (Number(customer.shareBalance || 0) > 0) text += `মোট শেয়ার জের: ${currency} ${formatMoney(customer.shareBalance || 0)}\n`;
+      if (customer.nextInstallmentDate) text += `পরবর্তী কিস্তির তারিখ: ${formatBanglaDate(customer.nextInstallmentDate)}\n`;
     }
 
     text += `তারিখ: ${formatBanglaDate(transaction.date)} (${transaction.time})\n\n${store.footerNote || 'ধন্যবাদ!'}`;
@@ -234,7 +277,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
               {/* High Contrast Clean Badge Stamp */}
               <div
                 className={`inline-block mt-2 px-3 py-0.5 rounded-full font-black text-[11px] tracking-wider uppercase border-2 ${
-                  isFullyPaid
+                  isWithdrawalTx
+                    ? 'bg-amber-50 text-amber-900 border-amber-700'
+                    : isFullyPaid
                     ? 'bg-emerald-50 text-emerald-900 border-emerald-700'
                     : isPayment
                     ? 'bg-teal-50 text-teal-900 border-teal-700'
@@ -243,8 +288,16 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                     : 'bg-slate-100 text-slate-900 border-slate-800'
                 }`}
               >
-                {isFullyPaid
-                  ? 'পরিশোধিত রসিদ (PAID SLIP)'
+                {isWithdrawalTx
+                  ? 'আমানত উত্তোলন রসিদ (WITHDRAW SLIP)'
+                  : transaction.txSubType === 'loan_disburse'
+                  ? 'ঋণ বিতরণ রসিদ (DISBURSEMENT)'
+                  : transaction.txSubType === 'profit_dividend'
+                  ? 'লভ্যাংশ বণ্টন রসিদ (DIVIDEND)'
+                  : isFullyPaid
+                  ? biz.features.isNgoSomity
+                    ? 'কিস্তি ও আমানত রসিদ (COLLECTION SLIP)'
+                    : 'পরিশোধিত রসিদ (PAID SLIP)'
                   : isPayment
                   ? 'টাকা জমা রসিদ (MONEY RECEIPT)'
                   : 'বিক্রয় রসিদ (DEBIT SLIP)'}
@@ -270,6 +323,12 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                   {customer.memberNo ? ` (#${customer.memberNo})` : ''}
                 </span>
               </div>
+              {customer.samityCenter && (
+                <div className="flex justify-between">
+                  <span className="text-slate-700 font-semibold">কেন্দ্র / গ্রুপ:</span>
+                  <span className="font-bold text-slate-900">{customer.samityCenter}</span>
+                </div>
+              )}
               {customer.partyShopName && (
                 <div className="flex justify-between">
                   <span className="text-slate-700 font-semibold">প্রতিষ্ঠান:</span>
@@ -361,21 +420,82 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                   </div>
                 </>
               ) : (
-                <div className="flex justify-between items-center text-xs">
+                <>
+                  {(transaction.amount > 0 || !biz.features.isNgoSomity) && (
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-slate-700 font-semibold">
+                        {isSale
+                          ? biz.features.isNgoSomity
+                            ? 'ঋণ বিতরণ পরিমাণ:'
+                            : 'বর্তমান বিল / বাকির পরিমাণ:'
+                          : biz.features.isNgoSomity
+                          ? 'ঋণের কিস্তি জমা:'
+                          : 'টাকা পরিশোধের পরিমাণ:'}
+                      </span>
+                      <span className={`font-black text-sm ${isSale ? 'text-red-700' : 'text-emerald-800'}`}>
+                        {isSale ? '+' : '-'} {currency} {formatMoney(transaction.amount)}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {savingsAmt !== 0 && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
                   <span className="text-slate-700 font-semibold">
-                    {isSale ? 'বর্তমান বিল / বাকির পরিমাণ:' : 'টাকা পরিশোধের পরিমাণ:'}
+                    {savingsAmt > 0 ? 'সাধারণ সঞ্চয় জমা:' : 'সঞ্চয় উত্তোলন:'}
                   </span>
-                  <span className={`font-black text-sm ${isSale ? 'text-red-700' : 'text-emerald-800'}`}>
-                    {isSale ? '+' : '-'} {currency} {formatMoney(transaction.amount)}
+                  <span className={`font-black ${savingsAmt > 0 ? 'text-indigo-800' : 'text-rose-700'}`}>
+                    {savingsAmt > 0 ? '+' : '-'} {currency} {formatMoney(Math.abs(savingsAmt))}
                   </span>
                 </div>
               )}
 
-              {savingsAmt > 0 && (
+              {dpsAmt !== 0 && (
                 <div className="flex justify-between items-center text-xs pt-0.5">
-                  <span className="text-slate-700 font-semibold">সঞ্চয় জমা:</span>
-                  <span className="font-black text-indigo-800">
-                    + {currency} {formatMoney(savingsAmt)}
+                  <span className="text-slate-700 font-semibold">
+                    {dpsAmt > 0 ? 'ডিপিএস জমা:' : 'ডিপিএস উত্তোলন:'}
+                  </span>
+                  <span className={`font-black ${dpsAmt > 0 ? 'text-teal-800' : 'text-rose-700'}`}>
+                    {dpsAmt > 0 ? '+' : '-'} {currency} {formatMoney(Math.abs(dpsAmt))}
+                  </span>
+                </div>
+              )}
+
+              {fdrAmt !== 0 && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="text-slate-700 font-semibold">
+                    {fdrAmt > 0 ? 'এফডিআর আমানত:' : 'এফডিআর উত্তোলন:'}
+                  </span>
+                  <span className={`font-black ${fdrAmt > 0 ? 'text-amber-800' : 'text-rose-700'}`}>
+                    {fdrAmt > 0 ? '+' : '-'} {currency} {formatMoney(Math.abs(fdrAmt))}
+                  </span>
+                </div>
+              )}
+
+              {shareAmt > 0 && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="text-slate-700 font-semibold">শেয়ার তহবিল জমা:</span>
+                  <span className="font-black text-emerald-800">
+                    + {currency} {formatMoney(shareAmt)}
+                  </span>
+                </div>
+              )}
+
+              {feeAmt > 0 && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="text-slate-700 font-semibold">ভর্তি / ফরম ফি:</span>
+                  <span className="font-black text-slate-900">
+                    + {currency} {formatMoney(feeAmt)}
+                  </span>
+                </div>
+              )}
+
+              {fineAmt > 0 && (
+                <div className="flex justify-between items-center text-xs pt-0.5">
+                  <span className="text-slate-700 font-semibold">বিলম্ব জরিমানা:</span>
+                  <span className="font-black text-rose-700">
+                    + {currency} {formatMoney(fineAmt)}
                   </span>
                 </div>
               )}
@@ -409,12 +529,46 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                   {customer.balance > 0 ? `${currency} ${formatMoney(customer.balance)}` : `${currency} 0`}
                 </span>
               </div>
-              {biz.features.isNgoSomity && customer.savingsBalance !== undefined && (
-                <div className="flex justify-between items-center text-xs pt-0.5">
-                  <span className="font-bold text-indigo-900">মোট সঞ্চয় জের:</span>
-                  <span className="font-black text-indigo-800">
-                    {currency} {formatMoney(customer.savingsBalance || 0)}
-                  </span>
+              {biz.features.isNgoSomity && (
+                <div className="space-y-0.5 pt-1 text-xs">
+                  {customer.savingsBalance !== undefined && (
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-indigo-900">মোট সঞ্চয় জের:</span>
+                      <span className="font-black text-indigo-800">
+                        {currency} {formatMoney(customer.savingsBalance || 0)}
+                      </span>
+                    </div>
+                  )}
+                  {Number(customer.dpsBalance || 0) > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-teal-900">মোট ডিপিএস জের:</span>
+                      <span className="font-black text-teal-800">
+                        {currency} {formatMoney(customer.dpsBalance || 0)}
+                      </span>
+                    </div>
+                  )}
+                  {Number(customer.fdrBalance || 0) > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-amber-900">মোট এফডিআর জের:</span>
+                      <span className="font-black text-amber-800">
+                        {currency} {formatMoney(customer.fdrBalance || 0)}
+                      </span>
+                    </div>
+                  )}
+                  {Number(customer.shareBalance || 0) > 0 && (
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-emerald-900">মোট শেয়ার জের:</span>
+                      <span className="font-black text-emerald-800">
+                        {currency} {formatMoney(customer.shareBalance || 0)}
+                      </span>
+                    </div>
+                  )}
+                  {customer.nextInstallmentDate && (
+                    <div className="flex justify-between items-center pt-0.5 text-[11px] text-slate-700">
+                      <span className="font-semibold">পরবর্তী কিস্তির তারিখ:</span>
+                      <span className="font-bold text-slate-900">{formatBanglaDate(customer.nextInstallmentDate)}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

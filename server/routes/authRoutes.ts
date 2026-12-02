@@ -870,6 +870,76 @@ router.post('/login', async (req, res) => {
       }
     }
 
+    // CHECK 4: NGO / SOMITY FIELD OFFICER AUTHENTICATION (No 2FA overhead, center-scoped JWT)
+    if (cleanPhone && cleanPhone.length >= 10) {
+      const foSnap = await col(COLLECTIONS.FIELD_OFFICERS).where('phone', '==', cleanPhone).get();
+      const officers = foSnap.docs.map((d) => docToObject<any>(d)!);
+      const matchedOfficer = officers.find((fo) => fo && fo.status !== 'inactive');
+
+      if (matchedOfficer) {
+        const foHash = String(matchedOfficer.passwordHash || '').trim();
+        const isFoMatch = foHash
+          ? (await compareAnyPasswordFormat(rawPassword, foHash)) ||
+            (await compareAnyPasswordFormat(normalizedPassword, foHash))
+          : false;
+
+        if (isFoMatch) {
+          const ownerId = String(matchedOfficer.ownerUserId || '').trim();
+          const [ownerSnap, ownerStoreSnap] = await Promise.all([
+            ownerId ? col(COLLECTIONS.USERS).doc(ownerId).get() : Promise.resolve(null),
+            ownerId ? col(COLLECTIONS.STORE_PROFILES).doc(ownerId).get() : Promise.resolve(null),
+          ]);
+          const ownerDoc = ownerSnap && ownerSnap.exists ? ownerSnap.data() || {} : null;
+          const ownerStore = ownerStoreSnap && ownerStoreSnap.exists ? ownerStoreSnap.data() || {} : null;
+
+          if (!ownerDoc || ownerDoc.status === 'suspended') {
+            return res.status(403).json({
+              error: '⚠️ মূল সমিতি/প্রতিষ্ঠানের অ্যাকাউন্টটি নিষ্ক্রিয় বা স্থগিত রয়েছে।',
+            });
+          }
+
+          clearRateLimit(rateLimitKey);
+          const assignedCenters = Array.isArray(matchedOfficer.assignedCenters)
+            ? matchedOfficer.assignedCenters.map((c: any) => String(c || '').trim()).filter(Boolean)
+            : [];
+          const shopName = ownerStore?.name || ownerDoc.shopName || 'এনজিও ও সমিতি';
+          const businessType = ownerStore?.businessType || ownerDoc.businessType || 'ngo_somity';
+
+          const token = generateToken({
+            userId: matchedOfficer.id,
+            ownerUserId: ownerId,
+            email: '',
+            phone: matchedOfficer.phone,
+            name: matchedOfficer.name,
+            role: 'field_officer',
+            shopName,
+            assignedCenters,
+            canDisburseLoan: Boolean(matchedOfficer.canDisburseLoan),
+            canWithdrawSavings: Boolean(matchedOfficer.canWithdrawSavings),
+          });
+
+          return res.json({
+            message: `✅ মাঠকর্মী হিসেবে লগইন সফল! স্বাগতম ${matchedOfficer.name}`,
+            token,
+            user: {
+              id: matchedOfficer.id,
+              ownerUserId: ownerId,
+              name: matchedOfficer.name,
+              phone: matchedOfficer.phone,
+              email: '',
+              shopName,
+              businessType,
+              role: 'field_officer',
+              status: matchedOfficer.status || 'active',
+              assignedCenters,
+              canDisburseLoan: Boolean(matchedOfficer.canDisburseLoan),
+              canWithdrawSavings: Boolean(matchedOfficer.canWithdrawSavings),
+            },
+          });
+        }
+      }
+    }
+
     recordRateFailure(rateLimitKey, 10, 15 * 60 * 1000);
     return res.status(401).json({ error: '❌ মোবাইল নম্বর অথবা গোপন পিন সঠিক নয়!' });
   } catch (err: any) {
@@ -1414,6 +1484,46 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
     const userRole = req.user?.role;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
+    if (userRole === 'field_officer') {
+      const foSnap = await col(COLLECTIONS.FIELD_OFFICERS).doc(userId).get();
+      if (!foSnap.exists) {
+        return res.status(401).json({ error: 'মাঠকর্মী অ্যাকাউন্ট পাওয়া যায়নি' });
+      }
+      const fo = docToObject<any>(foSnap)!;
+      if (fo.status === 'inactive') {
+        return res.status(403).json({ error: 'মাঠকর্মী অ্যাকাউন্ট নিষ্ক্রিয় করা হয়েছে' });
+      }
+      const ownerId = String(fo.ownerUserId || req.user?.ownerUserId || '').trim();
+      const [ownerSnap, ownerStoreSnap] = await Promise.all([
+        ownerId ? col(COLLECTIONS.USERS).doc(ownerId).get() : Promise.resolve(null),
+        ownerId ? col(COLLECTIONS.STORE_PROFILES).doc(ownerId).get() : Promise.resolve(null),
+      ]);
+      const ownerDoc = ownerSnap && ownerSnap.exists ? ownerSnap.data() || {} : null;
+      const ownerStore = ownerStoreSnap && ownerStoreSnap.exists ? ownerStoreSnap.data() || {} : null;
+      if (!ownerDoc || ownerDoc.status === 'suspended') {
+        return res.status(403).json({ error: 'মূল প্রতিষ্ঠান অ্যাকাউন্ট স্থগিত রয়েছে' });
+      }
+      const assignedCenters = Array.isArray(fo.assignedCenters)
+        ? fo.assignedCenters.map((c: any) => String(c || '').trim()).filter(Boolean)
+        : [];
+      return res.json({
+        user: {
+          id: fo.id,
+          ownerUserId: ownerId,
+          name: fo.name,
+          phone: fo.phone,
+          email: '',
+          role: 'field_officer',
+          status: fo.status || 'active',
+          assignedCenters,
+          canDisburseLoan: Boolean(fo.canDisburseLoan),
+          canWithdrawSavings: Boolean(fo.canWithdrawSavings),
+          shopName: ownerStore?.name || ownerDoc.shopName || 'এনজিও ও সমিতি',
+          businessType: ownerStore?.businessType || ownerDoc.businessType || 'ngo_somity',
+        },
+      });
+    }
+
     if (userRole === 'staff' || userRole === 'manager') {
       const staffSnap = await col(COLLECTIONS.STAFF).doc(userId).get();
       if (staffSnap.exists) {
@@ -1525,6 +1635,12 @@ router.post('/change-password', authenticateUser, async (req: AuthenticatedReque
     const saCfg = await getDynamicSuperAdminConfig();
     const cleanEmail = String(email || req.user?.email || '').trim().toLowerCase();
     const targetUserId = req.user?.userId || '';
+
+    if (req.user?.role === 'field_officer') {
+      return res.status(403).json({
+        error: 'মাঠকর্মীর পাসওয়ার্ড শুধুমাত্র সমিতি মালিক পরিবর্তন করতে পারবেন।',
+      });
+    }
 
     if (
       targetUserId === 'usr_super_admin' ||

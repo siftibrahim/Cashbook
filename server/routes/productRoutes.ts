@@ -8,7 +8,12 @@ import {
   commitChunkedOperations,
   BatchWriteOperation,
 } from '../db';
-import { AuthenticatedRequest, authenticateUser } from '../authMiddleware';
+import {
+  AuthenticatedRequest,
+  authenticateUser,
+  getEffectiveTenantUserId,
+  isFieldOfficer,
+} from '../authMiddleware';
 
 const router = Router();
 router.use(authenticateUser);
@@ -49,7 +54,7 @@ function mapDocToProduct(row: any) {
  */
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const snap = await col(COLLECTIONS.PRODUCTS).where('userId', '==', userId).get();
@@ -69,7 +74,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.get('/by-code/:code', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     const { code } = req.params;
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
     if (!code) return res.status(400).json({ error: 'কোড আবশ্যক' });
@@ -95,7 +100,7 @@ router.get('/by-code/:code', async (req: AuthenticatedRequest, res: Response) =>
  */
 router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
     const {
@@ -202,7 +207,10 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    if (isFieldOfficer(req.user)) {
+      return res.status(403).json({ error: 'মাঠকর্মী পণ্য মুছতে পারবেন না' });
+    }
+    const userId = getEffectiveTenantUserId(req.user);
     const { id } = req.params;
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
@@ -227,7 +235,7 @@ router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
  */
 router.post('/batch', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.userId;
+    const userId = getEffectiveTenantUserId(req.user);
     const { products } = req.body;
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
     if (!Array.isArray(products)) return res.status(400).json({ error: 'অবৈধ পণ্য তালিকা' });
