@@ -44,7 +44,7 @@ export function subscribeToStoreProfile(
   };
 
   fetchProfile();
-  const interval = setInterval(fetchProfile, 35000); // 35s refresh interval
+  const interval = setInterval(fetchProfile, 120000); // 120s refresh interval
 
   return () => {
     isSubscribed = false;
@@ -90,7 +90,7 @@ export function subscribeToCustomers(
   };
 
   fetchCust();
-  const interval = setInterval(fetchCust, 30000); // 30s refresh
+  const interval = setInterval(fetchCust, 120000); // 120s refresh
 
   return () => {
     isSubscribed = false;
@@ -121,7 +121,7 @@ export function subscribeToTransactions(
   };
 
   fetchTx();
-  const interval = setInterval(fetchTx, 30000);
+  const interval = setInterval(fetchTx, 120000);
 
   return () => {
     isSubscribed = false;
@@ -152,7 +152,7 @@ export function subscribeToExpenses(
   };
 
   fetchExp();
-  const interval = setInterval(fetchExp, 35000);
+  const interval = setInterval(fetchExp, 120000);
 
   return () => {
     isSubscribed = false;
@@ -295,7 +295,7 @@ export function subscribeToProducts(
   };
 
   fetchProd();
-  const interval = setInterval(fetchProd, 35000); // 35s refresh
+  const interval = setInterval(fetchProd, 120000); // 120s refresh
 
   return () => {
     isSubscribed = false;

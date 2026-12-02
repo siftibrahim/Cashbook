@@ -32,6 +32,7 @@ import {
   clearAllActivityLogs,
   deleteSingleActivityLog,
   refreshActivityLogs,
+  resetUserPasswordWithSms,
   triggerUserPasswordReset,
   saveStaffMember,
   updateStaffStatus,
@@ -520,6 +521,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }
               onDeleteUser={deleteAppUser}
               onResetPassword={triggerUserPasswordReset}
+              onResetUserPasswordSms={resetUserPasswordWithSms}
               onShowToast={showToast}
             />
           )}

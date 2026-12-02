@@ -273,6 +273,7 @@ export async function processSyncQueue(userId?: string): Promise<{
   }
 
   let syncedCount = 0;
+  let lastDiscardedError: string | null = null;
   const remainingQueue: QueueItem[] = [];
 
   for (const item of queue) {
@@ -333,6 +334,7 @@ export async function processSyncQueue(userId?: string): Promise<{
       if (!isFatalClientError && !hasExceededRetries) {
         remainingQueue.push(item);
       } else {
+        lastDiscardedError = `সিঙ্ক ব্যর্থ (${item.action}): ${item.error}`;
         console.warn(`Discarding non-recoverable sync item (${item.action}) after ${item.attempts} attempts:`, item.error);
       }
 
@@ -347,7 +349,10 @@ export async function processSyncQueue(userId?: string): Promise<{
   savePendingQueue(remainingQueue, uid);
   currentStatus.isSyncing = false;
   currentStatus.lastSyncedAt = Date.now();
-  currentStatus.lastError = remainingQueue.length > 0 ? remainingQueue[0].error || 'সিঙ্কে সমস্যা হয়েছে' : null;
+  currentStatus.lastError =
+    remainingQueue.length > 0
+      ? remainingQueue[0].error || 'সিঙ্কে সমস্যা হয়েছে'
+      : lastDiscardedError;
   notifyListeners();
 
   return {
@@ -438,12 +443,6 @@ if (typeof window !== 'undefined') {
     currentStatus.isOnline = true;
     notifyListeners();
     triggerBackgroundSync();
-    // Schedule full reconciliation cloud sync after reconnect
-    setTimeout(() => {
-      if (typeof navigator !== 'undefined' && navigator.onLine) {
-        performFullCloudSync().catch((e) => console.warn('Offline recovery sync error:', e));
-      }
-    }, 2500);
   });
 
   window.addEventListener('offline', () => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   Customer,
   Transaction,
@@ -10,6 +10,7 @@ import {
   InvoiceItem,
   Product,
   NavTab,
+  SupplierAccount,
 } from './types';
 import {
   loadCustomers,
@@ -71,15 +72,12 @@ import { getBusinessProfile, normalizeBusinessCategory } from './utils/businessP
 import { TransactionModal } from './components/TransactionModal';
 import { TagadaModal } from './components/TagadaModal';
 import { ReportModal } from './components/ReportModal';
-import { BackupModal } from './components/BackupModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ConfirmModal } from './components/ConfirmModal';
-import { AnalyticsModal } from './components/AnalyticsModal';
 import { DailyCashbookModal } from './components/DailyCashbookModal';
 import { InvoicePrintModal } from './components/InvoicePrintModal';
 import { SalesHistoryModal } from './components/SalesHistoryModal';
 import { EditTransactionModal } from './components/EditTransactionModal';
-import { AdminPanel } from './components/admin/AdminPanel';
 import { AdminLoginModal } from './components/admin/AdminLoginModal';
 import { AnnouncementDisplay } from './components/AnnouncementDisplay';
 import { AppUpdateModal } from './components/AppUpdateModal';
@@ -87,8 +85,13 @@ import { UserSupportModal } from './components/support/UserSupportModal';
 import { UserNotificationModal } from './components/UserNotificationModal';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { UserSmsModal } from './components/sms/UserSmsModal';
-import { QrGeneratorModal } from './components/qr/QrGeneratorModal';
-import { ProductScannerModal } from './components/scanner/ProductScannerModal';
+
+const BackupModal = lazy(() => import('./components/BackupModal').then((m) => ({ default: m.BackupModal })));
+const AnalyticsModal = lazy(() => import('./components/AnalyticsModal').then((m) => ({ default: m.AnalyticsModal })));
+const AdminPanel = lazy(() => import('./components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel })));
+const QrGeneratorModal = lazy(() => import('./components/qr/QrGeneratorModal').then((m) => ({ default: m.QrGeneratorModal })));
+const ProductScannerModal = lazy(() => import('./components/scanner/ProductScannerModal').then((m) => ({ default: m.ProductScannerModal })));
+const SupplierLedgerModal = lazy(() => import('./components/SupplierLedgerModal').then((m) => ({ default: m.SupplierLedgerModal })));
 import {
   subscribeToUserSupportMessages,
   subscribeToAnnouncements,
@@ -109,24 +112,29 @@ import { CelebrationOverlay, CelebrationData } from './components/animations/Cel
 
 export const App: React.FC = () => {
   const [store, setStore] = useState<StoreProfile>(() => {
+    const token = getAuthToken();
     const user = getStoredUser();
-    return loadStoreProfile(user?.id);
+    return token && user?.id ? loadStoreProfile(user.id) : DEFAULT_STORE;
   });
   const [customers, setCustomers] = useState<Customer[]>(() => {
+    const token = getAuthToken();
     const user = getStoredUser();
-    return loadCustomers(user?.id);
+    return token && user?.id ? loadCustomers(user.id) : [];
   });
   const [transactions, setTransactions] = useState<Record<string, Transaction[]>>(() => {
+    const token = getAuthToken();
     const user = getStoredUser();
-    return loadTransactions(user?.id);
+    return token && user?.id ? loadTransactions(user.id) : {};
   });
   const [expenses, setExpenses] = useState<DailyExpense[]>(() => {
+    const token = getAuthToken();
     const user = getStoredUser();
-    return loadDailyExpenses(user?.id);
+    return token && user?.id ? loadDailyExpenses(user.id) : [];
   });
   const [products, setProducts] = useState<Product[]>(() => {
+    const token = getAuthToken();
     const user = getStoredUser();
-    return loadProducts(user?.id);
+    return token && user?.id ? loadProducts(user.id) : [];
   });
 
   // Active Bottom Tab State
@@ -188,21 +196,25 @@ export const App: React.FC = () => {
   const [isPermissionsModalOpen, setIsPermissionsModalOpen] = useState(false);
   const [isFirstInstallPrompt, setIsFirstInstallPrompt] = useState(false);
   const [isImpersonating, setIsImpersonating] = useState<boolean>(() => {
-    return Boolean(localStorage.getItem('twing_impersonator_backup'));
+    return Boolean(localStorage.getItem('twing_impersonator_backup') || localStorage.getItem('admin_impersonator_backup'));
   });
 
   const handleExitImpersonation = () => {
-    const backupStr = localStorage.getItem('twing_impersonator_backup');
+    const backupStr =
+      localStorage.getItem('twing_impersonator_backup') ||
+      localStorage.getItem('admin_impersonator_backup');
     if (backupStr) {
       try {
         const backup = JSON.parse(backupStr);
-        if (backup.token) localStorage.setItem('twing_auth_token', backup.token);
-        if (backup.user) localStorage.setItem('twing_auth_user', backup.user);
+        if (backup.token) localStorage.setItem('twing_jwt_token', backup.token);
+        if (backup.user) localStorage.setItem('twing_user_data', backup.user);
+        if (backup.role) localStorage.setItem('ibrahim_user_role', backup.role);
       } catch (e) {
         console.error('Failed to parse admin impersonator backup', e);
       }
     }
     localStorage.removeItem('twing_impersonator_backup');
+    localStorage.removeItem('admin_impersonator_backup');
     window.location.reload();
   };
   const [userNotifications, setUserNotifications] = useState<AdminNotification[]>([]);
@@ -215,8 +227,9 @@ export const App: React.FC = () => {
   const [invoiceTx, setInvoiceTx] = useState<Transaction | null>(null);
   const [invoiceCustomer, setInvoiceCustomer] = useState<Customer | null>(null);
 
-  // Sales History & Transaction Edit Modal state
+  // Sales History, Supplier Ledger & Transaction Edit Modal state
   const [isSalesHistoryModalOpen, setIsSalesHistoryModalOpen] = useState(false);
+  const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
   const [isEditTxModalOpen, setIsEditTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [editingTxCustomer, setEditingTxCustomer] = useState<Customer | null>(null);
@@ -403,14 +416,34 @@ export const App: React.FC = () => {
 
       if (token && storedUser) {
         try {
-          const res = await authApi.getCurrentUser().catch(() => null);
-          const currentUser = res?.user || storedUser;
+          const res = await authApi.getCurrentUser();
+          if (res?.unauthorized) {
+            authApi.logout();
+            setIsLoggedIn(false);
+            setAdminSession(null);
+            setIsAdminPanelOpen(false);
+            setCustomers([]);
+            setTransactions({});
+            setExpenses([]);
+            setProducts([]);
+            setStore(DEFAULT_STORE);
+            setIsAuthChecking(false);
+            return;
+          }
+
+          let currentUser = res?.user || null;
+          if (!currentUser && res?.networkError) {
+            // Only allow offline session recovery for regular shop owners, never Super Admin/Staff
+            if (!isSuperAdminUser(storedUser) && storedUser.role === 'user') {
+              currentUser = storedUser;
+            }
+          }
 
           if (currentUser) {
             setIsLoggedIn(true);
             localStorage.setItem('ibrahim_is_logged_in', 'true');
 
-            // 👑 Distinguish Staff vs Super Admin vs Regular Store Owner
+            // Distinguish Staff vs Super Admin vs Regular Store Owner
             if (
               currentUser.role === 'staff' ||
               currentUser.role === 'manager' ||
@@ -438,9 +471,7 @@ export const App: React.FC = () => {
               setUserRole('দোকান মালিক');
               setAdminSession(null);
               setIsAdminPanelOpen(false);
-              // Unblock UI immediately so user sees their store instantly
               setIsAuthChecking(false);
-              // Sync account data asynchronously in background
               loadUserAccountData(currentUser.id).catch(() => {});
             }
           } else {
@@ -452,8 +483,13 @@ export const App: React.FC = () => {
           }
         } catch (err) {
           console.warn('Auth check catch:', err);
-          if (storedUser) {
-            // Keep active offline session on Smart TV / transient network disconnect
+          if (
+            storedUser &&
+            storedUser.role === 'user' &&
+            !isSuperAdminUser(storedUser) &&
+            typeof navigator !== 'undefined' &&
+            navigator.onLine === false
+          ) {
             setIsLoggedIn(true);
             setUserRole('দোকান মালিক');
             setIsAuthChecking(false);
@@ -466,7 +502,6 @@ export const App: React.FC = () => {
           }
         }
       } else {
-        // No active session: show AuthScreen
         setIsLoggedIn(false);
         setAdminSession(null);
         setIsAdminPanelOpen(false);
@@ -550,24 +585,34 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Save to LocalStorage as instant local cache
+  // Save to LocalStorage as instant per-user local cache (never when logged out)
   useEffect(() => {
-    saveCustomers(customers);
-  }, [customers]);
+    const uid = getStoredUser()?.id;
+    if (isLoggedIn && uid) {
+      saveCustomers(customers, uid);
+    }
+  }, [customers, isLoggedIn]);
 
   useEffect(() => {
-    saveTransactions(transactions);
-  }, [transactions]);
+    const uid = getStoredUser()?.id;
+    if (isLoggedIn && uid) {
+      saveTransactions(transactions, uid);
+    }
+  }, [transactions, isLoggedIn]);
 
   useEffect(() => {
-    if (isLoggedIn) {
-      saveStoreProfile(store);
+    const uid = getStoredUser()?.id;
+    if (isLoggedIn && uid) {
+      saveStoreProfile(store, uid);
     }
   }, [store, isLoggedIn]);
 
   useEffect(() => {
-    saveDailyExpenses(expenses);
-  }, [expenses]);
+    const uid = getStoredUser()?.id;
+    if (isLoggedIn && uid) {
+      saveDailyExpenses(expenses, uid);
+    }
+  }, [expenses, isLoggedIn]);
 
   // Real-time Firebase Firestore Backend Subscriptions (Scoped to Authenticated User)
   useEffect(() => {
@@ -630,11 +675,11 @@ export const App: React.FC = () => {
     };
   }, [isLoggedIn]);
 
-  const currentUserId = store.id || getStoredUser()?.id || 'usr_1';
+  const currentUserId = getStoredUser()?.id || '';
 
   // Support messages, announcements, app update and notification polling
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || !currentUserId) return;
     const unsubSupport = subscribeToUserSupportMessages(currentUserId, (msgs) => {
       setUserSupportMessages(msgs);
     });
@@ -646,6 +691,7 @@ export const App: React.FC = () => {
     });
 
     const fetchNotifs = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const notifs = await notificationApi.getNotifications();
         if (Array.isArray(notifs)) {
@@ -656,7 +702,7 @@ export const App: React.FC = () => {
       }
     };
     fetchNotifs();
-    const notifInterval = setInterval(fetchNotifs, 8000);
+    const notifInterval = setInterval(fetchNotifs, 60000);
 
     return () => {
       unsubSupport();
@@ -762,12 +808,20 @@ export const App: React.FC = () => {
     setIsLoggedIn(false);
     localStorage.removeItem('ibrahim_is_logged_in');
     localStorage.removeItem('ibrahim_user_role');
+    localStorage.removeItem('twing_impersonator_backup');
+    localStorage.removeItem('admin_impersonator_backup');
+    setIsImpersonating(false);
     setCustomers([]);
     setTransactions({});
     setExpenses([]);
     setProducts([]);
     setStore(DEFAULT_STORE);
     setActiveCustomerId(null);
+    setSearchQuery('');
+    setUserNotifications([]);
+    setUserSupportMessages([]);
+    setUserSmsBalance(0);
+    setPendingSmsPurchaseInfo({ hasPending: false });
     setIsAdminPanelOpen(false);
     setAdminSession(null);
     setIsSettingsModalOpen(false);
@@ -1080,7 +1134,7 @@ export const App: React.FC = () => {
     );
   };
 
-  // Dedicated NGO / Somity Workspace Transaction Handler
+  // Dedicated NGO / Somity Workspace Transaction Handler (supports deposit & withdrawal)
   const handleSomityTransaction = async (params: {
     customerId: string;
     type: 'sale' | 'payment';
@@ -1095,8 +1149,8 @@ export const App: React.FC = () => {
 
     const currentBal = Number(member.balance || 0);
     const newBal = params.type === 'sale' ? currentBal + params.amount : currentBal - params.amount;
-    const addedSavings = params.type === 'payment' ? Math.max(0, Number(params.savingsAmount || 0)) : 0;
-    const newSavings = Number(member.savingsBalance || 0) + addedSavings;
+    const savingsDelta = params.type === 'payment' ? Number(params.savingsAmount || 0) : 0;
+    const newSavings = Math.max(0, Number(member.savingsBalance || 0) + savingsDelta);
     const now = Date.now();
 
     const newTx: Transaction = {
@@ -1110,7 +1164,7 @@ export const App: React.FC = () => {
       balanceAfter: newBal,
       paymentMethod: params.paymentMethod || 'cash',
       receiptNo: `SM-${now.toString().slice(-6)}`,
-      ...(addedSavings > 0 ? { savingsAmount: addedSavings } : {}),
+      ...(savingsDelta !== 0 ? { savingsAmount: savingsDelta } : {}),
       ...(params.installmentNo ? { installmentNo: params.installmentNo } : {}),
       createdAt: now,
     };
@@ -1118,7 +1172,7 @@ export const App: React.FC = () => {
     const updatedMember: Customer = {
       ...member,
       balance: newBal,
-      ...(addedSavings > 0 ? { savingsBalance: newSavings } : {}),
+      ...(savingsDelta !== 0 ? { savingsBalance: newSavings } : {}),
       updatedAt: now,
     };
 
@@ -1142,7 +1196,9 @@ export const App: React.FC = () => {
     ]);
 
     showToast(
-      params.type === 'payment'
+      savingsDelta < 0
+        ? `✅ ${member.name}-এর সঞ্চয় উত্তোলন সম্পন্ন হয়েছে!`
+        : params.type === 'payment'
         ? `✅ ${member.name}-এর কিস্তি ও সঞ্চয় জমা সম্পন্ন হয়েছে!`
         : `✅ ${member.name}-এর নামে নতুন ঋণ বিতরণ যুক্ত হয়েছে!`
     );
@@ -1176,7 +1232,7 @@ export const App: React.FC = () => {
         const updatedCustomer: Customer = {
           ...targetCustomer,
           balance: newBal,
-          ...(oldSavings > 0 ? { savingsBalance: newSavings } : {}),
+          ...(oldSavings !== 0 ? { savingsBalance: newSavings } : {}),
           updatedAt: Date.now(),
         };
 
@@ -1189,11 +1245,38 @@ export const App: React.FC = () => {
           [targetCustId]: (prev[targetCustId] || []).filter((t) => t.id !== txId),
         }));
 
+        // Restore inventory stock if this was a POS itemized sale
+        const restoredProducts: Product[] = [];
+        if (targetTx.type === 'sale' && Array.isArray(targetTx.items) && targetTx.items.length > 0 && products.length > 0) {
+          const nextProds = products.map((p) => {
+            const matchedQty = targetTx.items!.reduce((qSum, it) => {
+              const idMatch = (it.productId && it.productId === p.id) || it.id === p.id;
+              const nameMatch = it.name.trim().toLowerCase() === p.name.trim().toLowerCase();
+              return idMatch || nameMatch ? qSum + Number(it.quantity || 0) : qSum;
+            }, 0);
+            if (matchedQty > 0) {
+              const updatedP: Product = {
+                ...p,
+                stock: Number(p.stock || 0) + matchedQty,
+                updatedAt: Date.now(),
+              };
+              restoredProducts.push(updatedP);
+              return updatedP;
+            }
+            return p;
+          });
+          if (restoredProducts.length > 0) {
+            setProducts(nextProds);
+            saveProducts(nextProds, currentUser?.id);
+          }
+        }
+
         setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
 
         await Promise.all([
           deleteTransactionFromCloud(txId),
           saveCustomerToCloud(updatedCustomer),
+          ...restoredProducts.map((p) => saveProductToCloud(p)),
         ]);
 
         showToast('লেনদেন সফলভাবে মুছে ফেলা হয়েছে!');
@@ -1479,6 +1562,36 @@ export const App: React.FC = () => {
       }
     }
 
+    // Auto-deduct inventory stock for sold POS items matching inventory products
+    if (Array.isArray(params.items) && params.items.length > 0 && products.length > 0) {
+      const updatedProductsToSync: Product[] = [];
+      const nextProducts = products.map((p) => {
+        const soldQty = params.items.reduce((sum, it) => {
+          const idMatch = (it.productId && it.productId === p.id) || it.id === p.id;
+          const nameMatch = it.name.trim().toLowerCase() === p.name.trim().toLowerCase();
+          return idMatch || nameMatch ? sum + Number(it.quantity || 0) : sum;
+        }, 0);
+        if (soldQty > 0) {
+          const updatedProd: Product = {
+            ...p,
+            stock: Math.max(0, Number(p.stock || 0) - soldQty),
+            updatedAt: now,
+          };
+          updatedProductsToSync.push(updatedProd);
+          return updatedProd;
+        }
+        return p;
+      });
+
+      if (updatedProductsToSync.length > 0) {
+        setProducts(nextProducts);
+        saveProducts(nextProducts, currentUser?.id);
+        Promise.all(updatedProductsToSync.map((p) => saveProductToCloud(p))).catch((e) =>
+          console.warn('POS stock deduction sync warning:', e)
+        );
+      }
+    }
+
     if (store.enableSoundEffects) {
       if (params.paidAmount >= params.netAmount && params.netAmount > 0) {
         playPaymentChime();
@@ -1495,6 +1608,13 @@ export const App: React.FC = () => {
       amount: params.netAmount,
       subtitle: `মোট ${params.items.length}টি পণ্যের বিক্রি ও ক্যাশ মেমো প্রস্তুত`,
     });
+  };
+
+  const handleUpdateStoreSuppliers = async (suppliers: SupplierAccount[]) => {
+    const updatedStore: StoreProfile = { ...store, suppliers };
+    setStore(updatedStore);
+    saveStoreProfile(updatedStore);
+    await saveStoreProfileToCloud(updatedStore);
   };
 
   // Restore backup and push to Cloud
@@ -1717,6 +1837,7 @@ export const App: React.FC = () => {
                           expenses={expenses}
                           products={products}
                           onOpenSms={() => handleOpenSms()}
+                          onOpenSuppliers={() => setIsSupplierModalOpen(true)}
                           smsBalance={userSmsBalance}
                           pendingSmsPurchaseInfo={pendingSmsPurchaseInfo}
                           onRefreshSmsStatus={handleRefreshSmsStatus}
@@ -1955,16 +2076,20 @@ export const App: React.FC = () => {
         onShowToast={showToast}
       />
 
-      {/* Backup Modal */}
-      <BackupModal
-        isOpen={isBackupModalOpen}
-        customers={customers}
-        transactions={transactions}
-        store={store}
-        onClose={() => setIsBackupModalOpen(false)}
-        onRestoreData={handleRestoreData}
-        onShowToast={showToast}
-      />
+      {/* Backup Modal (Lazy) */}
+      <Suspense fallback={null}>
+        {isBackupModalOpen && (
+          <BackupModal
+            isOpen={isBackupModalOpen}
+            customers={customers}
+            transactions={transactions}
+            store={store}
+            onClose={() => setIsBackupModalOpen(false)}
+            onRestoreData={handleRestoreData}
+            onShowToast={showToast}
+          />
+        )}
+      </Suspense>
 
       {/* Comprehensive Settings Modal */}
       <SettingsModal
@@ -2009,15 +2134,34 @@ export const App: React.FC = () => {
         onShowToast={showToast}
       />
 
-      {/* Version 2.0: Interactive Financial Analytics Dashboard */}
-      <AnalyticsModal
-        isOpen={isAnalyticsModalOpen}
-        customers={customers}
-        transactions={transactions}
-        expenses={expenses}
-        store={store}
-        onClose={() => setIsAnalyticsModalOpen(false)}
-      />
+      {/* Version 2.0: Interactive Financial Analytics Dashboard (Lazy) */}
+      <Suspense fallback={null}>
+        {isAnalyticsModalOpen && (
+          <AnalyticsModal
+            isOpen={isAnalyticsModalOpen}
+            customers={customers}
+            transactions={transactions}
+            expenses={expenses}
+            products={products}
+            store={store}
+            onClose={() => setIsAnalyticsModalOpen(false)}
+          />
+        )}
+      </Suspense>
+
+      {/* Supplier & Purchase Ledger Modal (Lazy) */}
+      <Suspense fallback={null}>
+        {isSupplierModalOpen && (
+          <SupplierLedgerModal
+            isOpen={isSupplierModalOpen}
+            store={store}
+            onClose={() => setIsSupplierModalOpen(false)}
+            onUpdateStoreSuppliers={handleUpdateStoreSuppliers}
+            onRecordCashExpense={handleAddExpense}
+            onShowToast={showToast}
+          />
+        )}
+      </Suspense>
 
       {/* Version 2.0: Daily Cashbook & Store Expense Drawer */}
       <DailyCashbookModal
@@ -2121,38 +2265,46 @@ export const App: React.FC = () => {
         onShowToast={showToast}
       />
 
-      {/* QR Code Generator Modal (Products, Payments, Customers) */}
-      <QrGeneratorModal
-        isOpen={isQrModalOpen}
-        onClose={() => {
-          setIsQrModalOpen(false);
-          setQrProduct(null);
-          setQrCustomer(null);
-          setQrPaymentAmount(undefined);
-        }}
-        store={store}
-        products={products}
-        customers={customers}
-        initialProduct={qrProduct}
-        initialCustomer={qrCustomer}
-        onShowToast={showToast}
-      />
+      {/* QR Code Generator Modal (Lazy) */}
+      <Suspense fallback={null}>
+        {isQrModalOpen && (
+          <QrGeneratorModal
+            isOpen={isQrModalOpen}
+            onClose={() => {
+              setIsQrModalOpen(false);
+              setQrProduct(null);
+              setQrCustomer(null);
+              setQrPaymentAmount(undefined);
+            }}
+            store={store}
+            products={products}
+            customers={customers}
+            initialProduct={qrProduct}
+            initialCustomer={qrCustomer}
+            onShowToast={showToast}
+          />
+        )}
+      </Suspense>
 
-      {/* Product Barcode & QR Scanner Modal */}
-      <ProductScannerModal
-        isOpen={isScannerModalOpen}
-        onClose={() => setIsScannerModalOpen(false)}
-        products={products}
-        mode={scannerMode}
-        onProductScanned={handleProductScanned}
-        onAddNewProductWithSku={(sku) => {
-          setInitialSkuForInventory(sku);
-          setActiveTab('inventory');
-          setIsScannerModalOpen(false);
-          showToast(`নতুন পণ্যের জন্য SKU '${sku}' সেট করা হয়েছে। বিবরণ লিখে সেভ করুন।`);
-        }}
-        onShowToast={showToast}
-      />
+      {/* Product Barcode & QR Scanner Modal (Lazy) */}
+      <Suspense fallback={null}>
+        {isScannerModalOpen && (
+          <ProductScannerModal
+            isOpen={isScannerModalOpen}
+            onClose={() => setIsScannerModalOpen(false)}
+            products={products}
+            mode={scannerMode}
+            onProductScanned={handleProductScanned}
+            onAddNewProductWithSku={(sku) => {
+              setInitialSkuForInventory(sku);
+              setActiveTab('inventory');
+              setIsScannerModalOpen(false);
+              showToast(`নতুন পণ্যের জন্য SKU '${sku}' সেট করা হয়েছে। বিবরণ লিখে সেভ করুন।`);
+            }}
+            onShowToast={showToast}
+          />
+        )}
+      </Suspense>
 
       {/* App Permissions & Google Privacy Policy Modal */}
       <AppPermissionsModal
@@ -2165,43 +2317,45 @@ export const App: React.FC = () => {
         isFirstInstall={isFirstInstallPrompt}
       />
 
-      {/* Complete Admin / Staff Management Console */}
-      {isAdminPanelOpen &&
-        (adminSession !== null ||
-          getStoredUser()?.role === 'staff' ||
-          getStoredUser()?.role === 'manager' ||
-          isSuperAdminUser(getStoredUser())) && (
-          <AdminPanel
-            onClose={() => {
-              const currentUser = getStoredUser();
-              if (
-                adminSession?.role === 'staff' ||
-                adminSession?.role === 'super_admin' ||
-                currentUser?.role === 'staff' ||
-                currentUser?.role === 'manager' ||
-                isSuperAdminUser(currentUser)
-              ) {
-                // If staff or super admin exits the panel, trigger clean logout
-                triggerLogoutConfirm();
-              } else {
-                setIsAdminPanelOpen(false);
-                setAdminSession(null);
+      {/* Complete Admin / Staff Management Console (Lazy) */}
+      <Suspense fallback={null}>
+        {isAdminPanelOpen &&
+          (adminSession !== null ||
+            getStoredUser()?.role === 'staff' ||
+            getStoredUser()?.role === 'manager' ||
+            isSuperAdminUser(getStoredUser())) && (
+            <AdminPanel
+              onClose={() => {
+                const currentUser = getStoredUser();
+                if (
+                  adminSession?.role === 'staff' ||
+                  adminSession?.role === 'super_admin' ||
+                  currentUser?.role === 'staff' ||
+                  currentUser?.role === 'manager' ||
+                  isSuperAdminUser(currentUser)
+                ) {
+                  // If staff or super admin exits the panel, trigger clean logout
+                  triggerLogoutConfirm();
+                } else {
+                  setIsAdminPanelOpen(false);
+                  setAdminSession(null);
+                }
+              }}
+              onLogout={triggerLogoutConfirm}
+              currentUserEmail={adminSession?.email || getStoredUser()?.email || undefined}
+              adminSession={
+                adminSession ||
+                (getStoredUser()?.role === 'staff' || getStoredUser()?.role === 'manager'
+                  ? {
+                      role: 'staff',
+                      email: getStoredUser()?.email || '',
+                      staffData: getStoredUser(),
+                    }
+                  : undefined)
               }
-            }}
-            onLogout={triggerLogoutConfirm}
-            currentUserEmail={adminSession?.email || getStoredUser()?.email || undefined}
-            adminSession={
-              adminSession ||
-              (getStoredUser()?.role === 'staff' || getStoredUser()?.role === 'manager'
-                ? {
-                    role: 'staff',
-                    email: getStoredUser()?.email || '',
-                    staffData: getStoredUser(),
-                  }
-                : undefined)
-            }
-          />
-        )}
+            />
+          )}
+      </Suspense>
 
       {/* Confirmation Modal (Highest Level Overlay) */}
       <ConfirmModal

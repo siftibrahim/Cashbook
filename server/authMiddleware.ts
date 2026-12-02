@@ -1,8 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { StaffPermission } from '../src/types/adminTypes';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'twing_pos_super_secure_jwt_secret_2026';
+const JWT_SECRET = process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('[SECURITY] JWT_SECRET env var is not set; using ephemeral runtime key.');
+}
 
 export interface AuthUserPayload {
   userId: string;

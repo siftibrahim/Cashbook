@@ -338,10 +338,16 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 /**
- * POST /api/sms/test - Send live test SMS to any mobile number
+ * POST /api/sms/test - Send live test SMS to any mobile number (Admin / Staff only)
  */
-router.post('/test', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/test', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userRole = req.user?.role;
+    const isAdmin = isUserSuperAdmin(req.user) || userRole === 'super_admin' || userRole === 'admin' || userRole === 'staff' || userRole === 'manager';
+    if (!isAdmin) {
+      return res.status(403).json({ error: 'শুধুমাত্র অ্যাডমিন বা অনুমোদিত স্টাফদের জন্য প্রযোজ্য' });
+    }
+
     const { phone, message } = req.body;
     if (!phone) {
       return res.status(400).json({ error: 'মোবাইল নম্বর প্রদান করুন' });

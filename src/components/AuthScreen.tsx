@@ -5,14 +5,12 @@ import { BUSINESS_CATEGORIES, getBusinessProfile } from '../utils/businessProfil
 import {
   Store,
   Lock,
-  Mail,
   Eye,
   EyeOff,
   LogIn,
   ShieldCheck,
   Loader2,
   AlertCircle,
-  Key,
   UserPlus,
   User,
   Phone,
@@ -66,7 +64,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [twoFaMaskedPhone, setTwoFaMaskedPhone] = useState('');
   const [twoFaSessionToken, setTwoFaSessionToken] = useState('');
   const [twoFaOtp, setTwoFaOtp] = useState('');
-  const [twoFaSimulatedOtp, setTwoFaSimulatedOtp] = useState('');
   const [twoFaCountdown, setTwoFaCountdown] = useState(0);
 
   // Shop registration state (11-digit Phone, PIN, Shop Name, Owner Name, Business Category & SMS OTP)
@@ -78,7 +75,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showRegPin, setShowRegPin] = useState(false);
   const [regStep, setRegStep] = useState<'form' | 'otp'>('form');
   const [regOtp, setRegOtp] = useState('');
-  const [regSimulatedOtp, setRegSimulatedOtp] = useState('');
   const [regSessionToken, setRegSessionToken] = useState('');
   const [regMaskedPhone, setRegMaskedPhone] = useState('');
   const [regCountdown, setRegCountdown] = useState(0);
@@ -101,19 +97,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  // OTP Password Reset State (User & Super Admin)
+  // OTP Password Reset State (Regular Shop Owner & Staff only; Super Admin is strictly OTP-only)
   const [resetStep, setResetStep] = useState<'phone' | 'otp' | 'new_password' | 'success'>('phone');
   const [resetTarget, setResetTarget] = useState('');
   const [resetResolvedPhone, setResetResolvedPhone] = useState('');
   const [resetMaskedPhone, setResetMaskedPhone] = useState('');
   const [resetOtp, setResetOtp] = useState('');
-  const [resetSimulatedOtp, setResetSimulatedOtp] = useState('');
+  const [resetSessionToken, setResetSessionToken] = useState('');
+  const [resetVerifiedToken, setResetVerifiedToken] = useState('');
   const [resetNewPass, setResetNewPass] = useState('');
   const [resetConfirmPass, setResetConfirmPass] = useState('');
   const [showResetNewPass, setShowResetNewPass] = useState(false);
   const [showResetConfirmPass, setShowResetConfirmPass] = useState(false);
   const [resetCountdown, setResetCountdown] = useState(0);
-  const [isResetForAdmin, setIsResetForAdmin] = useState(false);
 
   // Super Admin Direct Mobile OTP Login (Fixed: 01306908115, No Password Required)
   const [isSuperAdminDirectOtpMode, setIsSuperAdminDirectOtpMode] = useState(false);
@@ -163,15 +159,43 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     return () => clearInterval(timer);
   }, [twoFaCountdown]);
 
+  // Helper for Bengali to English digits
+  const toEnglishDigits = (str: string) => {
+    const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+    return (str || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)));
+  };
+
+  const isSuperAdminIdentifier = (rawIdent: string): boolean => {
+    const lower = toEnglishDigits(rawIdent || '').trim().toLowerCase();
+    const digits = lower.replace(/\D/g, '');
+    return (
+      digits === '01306908115' ||
+      digits === '01619665875' ||
+      lower === 'admin' ||
+      [
+        'admin@twing.com',
+        'siftibrahim@gmail.com',
+        'siftraihan@gmail.com',
+        'siftibrahim75@gmail.com',
+        'twinginfobd@gmail.com',
+        'twinginfobd@mail.com',
+      ].includes(lower)
+    );
+  };
+
   const handleStartSuperAdminOtpLogin = async () => {
     setErrorMsg('');
     setSuccessMsg('');
     setLoading(true);
     try {
-      const res = await authApi.sendSuperAdminLoginOtp('01306908115');
+      const targetIdent = toEnglishDigits(identifier.trim()) || '01306908115';
+      const res = await authApi.sendSuperAdminLoginOtp(targetIdent);
+      if (!res.sessionToken) {
+        throw new Error('সার্ভার থেকে ভেরিফিকেশন সেশন পাওয়া যায়নি। আবার চেষ্টা করুন।');
+      }
       setIsSuperAdminDirectOtpMode(true);
       setShow2FA(false);
-      setSuperAdminSessionToken(res.sessionToken || '');
+      setSuperAdminSessionToken(res.sessionToken);
       setSuperAdminMaskedPhone(res.maskedPhone || '013****8115');
       setSuperAdminOtp('');
       setSuperAdminCountdown(60);
@@ -188,27 +212,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setErrorMsg('');
     setSuccessMsg('');
     const cleanOtp = toEnglishDigits(superAdminOtp.trim()).replace(/\D/g, '');
-    if (!cleanOtp || cleanOtp.length < 6) {
+    if (cleanOtp.length !== 6) {
       setErrorMsg('অনুগ্রহ করে মোবাইলে প্রাপ্ত ৬-সংখ্যার OTP কোড দিন');
+      return;
+    }
+    if (!superAdminSessionToken) {
+      setErrorMsg('OTP সেশন পাওয়া যায়নি। অনুগ্রহ করে পুনরায় OTP পাঠান।');
       return;
     }
     setLoading(true);
     try {
+      const targetIdent = toEnglishDigits(identifier.trim()) || '01306908115';
       const res = await authApi.verifySuperAdminLoginOtp({
-        phone: '01306908115',
+        phone: targetIdent,
         otp: cleanOtp,
         sessionToken: superAdminSessionToken,
       });
       setSuccessMsg('🎉 সুপার অ্যাডমিন লগইন সফল হয়েছে! ড্যাশবোর্ডে প্রবেশ করা হচ্ছে...');
+      const adminEmail = res.user?.email || ADMIN_EMAIL;
       setTimeout(() => {
-        onLoginSuccess(res.user?.email || 'siftibrahim@gmail.com', 'super_admin', res.user);
         if (onAdminLoginSuccess) {
-          onAdminLoginSuccess(res.user?.email || 'siftibrahim@gmail.com', {
+          onAdminLoginSuccess(adminEmail, {
             role: 'super_admin',
-            email: res.user?.email || 'siftibrahim@gmail.com',
+            email: adminEmail,
           });
+        } else {
+          onLoginSuccess(adminEmail, 'super_admin', res.user);
         }
-      }, 400);
+      }, 350);
     } catch (err: any) {
       setErrorMsg(err.message || 'ভুল বা মেয়াদোত্তীর্ণ OTP কোড। সঠিক ওটিপি দিন।');
     } finally {
@@ -222,14 +253,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }, 150);
   };
 
-  // Helper for Bengali to English digits
-  const toEnglishDigits = (str: string) => {
-    const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-    return (str || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)));
-  };
-
   // -------------------------------------------------------------
-  // 1. UNIFIED LOGIN HANDLER (User, Super Admin, Staff)
+  // 1. UNIFIED LOGIN HANDLER (Shop User & Staff Password; Super Admin strictly OTP-only)
   // -------------------------------------------------------------
   const handleUnifiedLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,11 +262,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessMsg('');
 
     const cleanIdentifier = toEnglishDigits(identifier.trim());
-    const cleanPassword = toEnglishDigits(password.trim());
     if (!cleanIdentifier) {
-      setErrorMsg('অনুগ্রহ করে মোবাইল নম্বর, ইমেইল বা ইউজারনেম দিন');
+      setErrorMsg('অনুগ্রহ করে মোবাইল নম্বর বা ইমেইল দিন');
       return;
     }
+
+    // Enforce passwordless OTP-only flow for Super Admin
+    if (isSuperAdminIdentifier(cleanIdentifier)) {
+      await handleStartSuperAdminOtpLogin();
+      return;
+    }
+
+    const cleanPassword = toEnglishDigits(password.trim());
     if (!cleanPassword) {
       setErrorMsg('অনুগ্রহ করে গোপন পাসওয়ার্ড অথবা পিন লিখুন');
       return;
@@ -258,7 +290,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       const res = await authApi.login(cleanIdentifier, cleanPassword);
 
-      // Check if 2FA OTP is required (Super Admin or Staff)
+      // Check if 2FA OTP is required (Staff)
       if (res.requires2FA) {
         clearLoginAttempts(cleanIdentifier.toLowerCase());
         clearLoginAttempts(identifier.trim().toLowerCase());
@@ -275,12 +307,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
 
-      // Successful Direct Login (Super Admin or Store Owner)
       clearLoginAttempts(cleanIdentifier.toLowerCase());
       clearLoginAttempts(identifier.trim().toLowerCase());
 
       if (res.role === 'super_admin' || res.user?.role === 'super_admin') {
-        const adminMail = res.user?.email || 'siftraihan@gmail.com';
+        const adminMail = res.user?.email || ADMIN_EMAIL;
         setSuccessMsg('✅ সুপার অ্যাডমিন ড্যাশবোর্ডে সফলভাবে প্রবেশ করা হয়েছে!');
         setTimeout(() => {
           if (onAdminLoginSuccess) {
@@ -294,10 +325,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       setSuccessMsg('✅ দোকানে সফলভাবে প্রবেশ করা হয়েছে!');
       setTimeout(() => {
-        onLoginSuccess(res.user?.email || cleanIdentifier, 'দোকানদার', res.user);
+        onLoginSuccess(res.user?.phone || res.user?.email || cleanIdentifier, 'দোকানদার', res.user);
       }, 300);
     } catch (err: any) {
       console.warn('Unified Auth Error:', err);
+
+      // If backend flags this identifier as Super Admin (OTP-only), seamlessly switch to OTP flow
+      if (err?.requiresOtpOnly || err?.data?.requiresOtpOnly) {
+        setLoading(false);
+        await handleStartSuperAdminOtpLogin();
+        return;
+      }
 
       const attempt = recordFailedLoginAttempt(cleanIdentifier.toLowerCase());
       if (attempt.isLockedNow) {
@@ -315,15 +353,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   // -------------------------------------------------------------
-  // 2. 2FA OTP VERIFICATION HANDLER (Super Admin & Staff)
+  // 2. 2FA OTP VERIFICATION HANDLER (Staff)
   // -------------------------------------------------------------
   const handleVerify2FASubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
-    const cleanOtp = twoFaOtp.trim();
-    if (!cleanOtp) {
+    const cleanOtp = toEnglishDigits(twoFaOtp.trim()).replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
       setErrorMsg('অনুগ্রহ করে মোবাইলে প্রাপ্ত ৬-সংখ্যার OTP কোড লিখুন');
       return;
     }
@@ -345,17 +383,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
 
       if (twoFaRole === 'staff' || res.role === 'staff') {
-        const staffEmail = res.staff?.email || identifier || 'staff@twing.com';
+        const staffIdent = res.staff?.phone || res.staff?.email || identifier;
         setSuccessMsg(`✅ ২FA যাচাইকরণ সফল! স্বাগতম ${res.staff?.name || twoFaStaffName || 'স্টাফ মেম্বার'}!`);
         setTimeout(() => {
           if (onAdminLoginSuccess) {
-            onAdminLoginSuccess(staffEmail, {
+            onAdminLoginSuccess(staffIdent, {
               role: 'staff',
-              email: staffEmail,
+              email: staffIdent,
               staffData: res.staff,
             });
           } else {
-            onLoginSuccess(staffEmail, 'staff', res.staff);
+            onLoginSuccess(staffIdent, 'staff', res.staff);
           }
         }, 400);
       } else {
@@ -385,8 +423,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessMsg('');
     setLoading(true);
     try {
-      const cleanIdentifier = identifier.trim();
-      const res = await authApi.login(cleanIdentifier, password);
+      const cleanIdentifier = toEnglishDigits(identifier.trim());
+      const cleanPassword = toEnglishDigits(password.trim());
+      const res = await authApi.login(cleanIdentifier, cleanPassword);
       if (res.twoFaSessionToken) {
         setTwoFaSessionToken(res.twoFaSessionToken);
       }
@@ -400,7 +439,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   // -------------------------------------------------------------
-  // 3. NEW SHOP REGISTRATION HANDLERS (11-digit Mobile, PIN & SMS OTP)
+  // 3. NEW SHOP REGISTRATION HANDLERS (11-digit Mobile, PIN & Mandatory SMS OTP)
   // -------------------------------------------------------------
   const handleSendRegOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,7 +449,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     const cleanShop = regShopName.trim();
     const cleanOwner = regOwnerName.trim();
     const cleanPhone = toEnglishDigits(regPhone.trim()).replace(/\D/g, '');
-    const cleanPin = regPin.trim();
+    const cleanPin = toEnglishDigits(regPin.trim());
 
     if (!cleanShop) {
       setErrorMsg('অনুগ্রহ করে দোকানের নাম লিখুন');
@@ -434,8 +473,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         phone: cleanPhone,
       });
 
+      if (!res.sessionToken || res.isSimulated) {
+        throw new Error('SMS OTP সার্ভিস চালু না থাকায় এই মুহূর্তে নতুন অ্যাকাউন্ট খোলা যাচ্ছে না।');
+      }
+
       setRegPhone(cleanPhone);
-      setRegSessionToken(res.sessionToken || '');
+      setRegSessionToken(res.sessionToken);
       setRegMaskedPhone(res.maskedPhone || cleanPhone);
       setRegStep('otp');
       setRegOtp('');
@@ -455,8 +498,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessMsg('');
 
     const cleanOtp = toEnglishDigits(regOtp.trim()).replace(/\D/g, '');
-    if (!cleanOtp) {
+    if (cleanOtp.length !== 6) {
       setErrorMsg('অনুগ্রহ করে মোবাইলে প্রাপ্ত ৬-সংখ্যার OTP কোড লিখুন');
+      return;
+    }
+    if (!regSessionToken) {
+      setErrorMsg('ভেরিফিকেশন সেশন পাওয়া যায়নি। অনুগ্রহ করে আবার OTP পাঠান।');
       return;
     }
 
@@ -466,7 +513,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       const cleanPhone = toEnglishDigits(regPhone.trim()).replace(/\D/g, '');
       const cleanShop = regShopName.trim();
       const cleanOwner = regOwnerName.trim() || cleanShop;
-      const cleanPin = regPin.trim();
+      const cleanPin = toEnglishDigits(regPin.trim());
 
       const res = await authApi.register({
         shopName: cleanShop,
@@ -505,9 +552,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         name: cleanOwner,
         phone: cleanPhone,
       });
-      if (res.sessionToken) {
-        setRegSessionToken(res.sessionToken);
+      if (!res.sessionToken || res.isSimulated) {
+        throw new Error('SMS OTP সার্ভিস চালু না থাকায় কোড পাঠানো যায়নি।');
       }
+      setRegSessionToken(res.sessionToken);
       setRegCountdown(60);
       setSuccessMsg('✅ নতুন ভেরিফিকেশন ওটিপি কোড পাঠানো হয়েছে!');
     } catch (err: any) {
@@ -518,7 +566,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   // -------------------------------------------------------------
-  // 4. MOBILE SMS OTP PASSWORD RESET HANDLERS
+  // 4. MOBILE SMS OTP PASSWORD RESET HANDLERS (Regular Shop Owners & Staff)
   // -------------------------------------------------------------
   const handleSendResetOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -530,6 +578,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
+    if (isSuperAdminIdentifier(target)) {
+      setErrorMsg('👑 সুপার অ্যাডমিনের কোনো পাসওয়ার্ড নেই! লগইন ট্যাব থেকে সরাসরি মোবাইল OTP দিয়ে প্রবেশ করুন।');
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await authApi.sendResetOtp({ phone: target, identifier: target });
@@ -537,7 +590,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (res.phone) {
         setResetResolvedPhone(res.phone);
       }
-      setIsResetForAdmin(!!res.isSuperAdmin);
+      setResetSessionToken(res.sessionToken || res.otpId || '');
+      setResetVerifiedToken('');
       setSuccessMsg(res.message || '✅ আপনার মোবাইলে ৬-সংখ্যার OTP কোড পাঠানো হয়েছে!');
       setResetStep('otp');
       setResetOtp('');
@@ -554,19 +608,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
-    const cleanOtp = toEnglishDigits(resetOtp.trim());
-    if (!cleanOtp) {
+    const cleanOtp = toEnglishDigits(resetOtp.trim()).replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
       setErrorMsg('অনুগ্রহ করে ৬-সংখ্যার OTP কোড লিখুন');
+      return;
+    }
+    if (!resetSessionToken) {
+      setErrorMsg('OTP সেশন পাওয়া যায়নি। অনুগ্রহ করে আবার কোড পাঠান।');
       return;
     }
 
     setLoading(true);
     try {
       const target = resetResolvedPhone || toEnglishDigits(resetTarget.trim());
-      const res = await authApi.verifyResetOtp(target, cleanOtp);
+      const res = await authApi.verifyResetOtp(target, cleanOtp, resetSessionToken);
       if (res.phone) {
         setResetResolvedPhone(res.phone);
       }
+      setResetVerifiedToken(res.resetSessionToken || '');
       setSuccessMsg(res.message || '✅ OTP সফলভাবে যাচাই হয়েছে!');
       setResetStep('new_password');
     } catch (err: any) {
@@ -597,11 +656,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setLoading(true);
     try {
       const target = resetResolvedPhone || toEnglishDigits(resetTarget.trim());
-      const cleanOtp = toEnglishDigits(resetOtp.trim());
+      const cleanOtp = toEnglishDigits(resetOtp.trim()).replace(/\D/g, '');
       const res = await authApi.resetPasswordWithOtp({
         phone: target,
         otp: cleanOtp,
         newPassword: cleanNewPass,
+        sessionToken: resetSessionToken,
+        resetSessionToken: resetVerifiedToken,
       });
       setSuccessMsg(res.message || '🎉 পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে!');
       setResetStep('success');
@@ -612,6 +673,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setLoading(false);
     }
   };
+
+  const isSuperAdminIdent = isSuperAdminIdentifier(identifier);
 
   return (
     <div className="flex-1 w-full min-h-[100dvh] overflow-y-auto smooth-scroll-container flex flex-col justify-start lg:justify-center items-center p-3.5 sm:p-6 lg:p-8 py-6 bg-[#030712] text-slate-100 selection:bg-emerald-500 selection:text-white">
@@ -800,7 +863,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           autoFocus
                           value={superAdminOtp}
                           onFocus={handleInputFocus}
-                          onChange={(e) => setSuperAdminOtp(e.target.value.replace(/\D/g, ''))}
+                          onChange={(e) => setSuperAdminOtp(toEnglishDigits(e.target.value).replace(/\D/g, ''))}
                           placeholder="••••••"
                           className="w-full pl-10 pr-4 py-3 bg-slate-900 border border-amber-500/60 rounded-2xl text-center text-xl tracking-[0.4em] font-mono font-black text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
                         />
@@ -924,7 +987,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           autoFocus
                           value={twoFaOtp}
                           onFocus={handleInputFocus}
-                          onChange={(e) => setTwoFaOtp(e.target.value.replace(/\D/g, ''))}
+                          onChange={(e) => setTwoFaOtp(toEnglishDigits(e.target.value).replace(/\D/g, ''))}
                           placeholder="••••••"
                           className={`w-full pl-10 pr-4 py-3 bg-slate-900 border rounded-2xl text-center text-xl tracking-[0.4em] font-mono font-black focus:outline-none focus:ring-2 ${
                             twoFaRole === 'super_admin'
@@ -1016,83 +1079,99 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </div>
                   </div>
 
-                  {toEnglishDigits(identifier).replace(/\D/g, '') === '01306908115' && (
-                    <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-yellow-500/20 to-amber-600/15 border border-amber-500/40 animate-in fade-in space-y-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base">👑</span>
+                  {isSuperAdminIdent ? (
+                    <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-yellow-500/20 to-amber-600/15 border border-amber-500/40 animate-in fade-in space-y-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-lg">👑</span>
                         <div>
-                          <p className="text-xs font-black text-amber-300">সুপার অ্যাডমিনের নির্দিষ্ট নম্বর (01306908115)</p>
-                          <p className="text-[11px] text-amber-200/80">পাসওয়ার্ডের প্রয়োজন নেই — সরাসরি মোবাইলে OTP দিয়ে প্রবেশ করতে পারেন</p>
+                          <p className="text-xs font-black text-amber-300">সুপার অ্যাডমিন (শুধুমাত্র OTP লগইন)</p>
+                          <p className="text-[11px] text-amber-200/85 leading-relaxed">
+                            সুপার অ্যাডমিনের কোনো পাসওয়ার্ড বা পিন নেই — নিরাপত্তার জন্য শুধুমাত্র নিবন্ধিত মোবাইলে ৬-সংখ্যার OTP দিয়ে প্রবেশ করুন।
+                          </p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={handleStartSuperAdminOtpLogin}
                         disabled={loading}
-                        className="w-full py-2.5 px-4 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-slate-950 font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                        className="w-full py-3 px-4 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 disabled:opacity-50 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer active:scale-95"
                       >
-                        <Smartphone className="w-4 h-4" />
-                        <span>📲 ওটিপি পাঠান ও সরাসরি লগইন করুন</span>
+                        {loading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+                            <span>OTP পাঠানো হচ্ছে...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Smartphone className="w-4 h-4" />
+                            <span>📲 মোবাইলে OTP পাঠান ও লগইন করুন</span>
+                          </>
+                        )}
                       </button>
                     </div>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="flex justify-between items-center mb-1.5">
+                          <label className="block text-xs font-bold text-slate-300">
+                            গোপন পিন (PIN) <span className="text-emerald-400">*</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('reset');
+                              setResetTarget(identifier);
+                              setResetStep('phone');
+                              setResetSessionToken('');
+                              setResetVerifiedToken('');
+                              setErrorMsg('');
+                              setSuccessMsg('');
+                            }}
+                            className="text-[11px] text-emerald-400 hover:underline font-bold cursor-pointer"
+                          >
+                            পিন ভুলে গেছেন?
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            value={password}
+                            onFocus={handleInputFocus}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="গোপন পিন লিখুন"
+                            className="w-full pl-10 pr-11 py-3 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-white placeholder-slate-500 tracking-wider transition"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] disabled:opacity-50 text-slate-950 font-black rounded-2xl shadow-lg shadow-emerald-950/40 transition flex items-center justify-center gap-2 text-sm cursor-pointer mt-2"
+                      >
+                        {loading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+                            <span>যাচাই করা হচ্ছে...</span>
+                          </>
+                        ) : (
+                          <>
+                            <LogIn className="w-4 h-4 text-slate-950" />
+                            <span>লগইন করুন / ড্যাশবোর্ডে প্রবেশ</span>
+                          </>
+                        )}
+                      </button>
+                    </>
                   )}
-
-                  <div>
-                    <div className="flex justify-between items-center mb-1.5">
-                      <label className="block text-xs font-bold text-slate-300">
-                        গোপন পিন (PIN) <span className="text-emerald-400">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveTab('reset');
-                          setResetTarget(identifier);
-                          setErrorMsg('');
-                          setSuccessMsg('');
-                        }}
-                        className="text-[11px] text-emerald-400 hover:underline font-bold cursor-pointer"
-                      >
-                        পিন ভুলে গেছেন?
-                      </button>
-                    </div>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        value={password}
-                        onFocus={handleInputFocus}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="গোপন পিন লিখুন"
-                        className="w-full pl-10 pr-11 py-3 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-white placeholder-slate-500 tracking-wider transition"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] disabled:opacity-50 text-slate-950 font-black rounded-2xl shadow-lg shadow-emerald-950/40 transition flex items-center justify-center gap-2 text-sm cursor-pointer mt-2"
-                  >
-                    {loading ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                        <span>যাচাই করা হচ্ছে...</span>
-                      </>
-                    ) : (
-                      <>
-                        <LogIn className="w-4 h-4 text-slate-950" />
-                        <span>লগইন করুন / ড্যাশবোর্ডে প্রবেশ</span>
-                      </>
-                    )}
-                  </button>
                 </form>
               )}
             </div>
@@ -1298,7 +1377,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         autoFocus
                         value={regOtp}
                         onFocus={handleInputFocus}
-                        onChange={(e) => setRegOtp(e.target.value)}
+                        onChange={(e) => setRegOtp(toEnglishDigits(e.target.value).replace(/\D/g, ''))}
                         placeholder="••••••"
                         className="w-full pl-10 pr-4 py-3 bg-slate-900 border border-emerald-500/50 rounded-2xl text-center text-xl tracking-[0.4em] font-mono font-black text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
@@ -1370,7 +1449,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   মোবাইল SMS ওটিপি দিয়ে পিন রিসেট
                 </h3>
                 <p className="text-xs text-slate-400 mt-1 font-medium leading-relaxed">
-                  সুপার অ্যাডমিন, স্টাফ ও সাধারণ ইউজার তাদের রেজিস্টার্ড নম্বরে SMS OTP কোড পাবেন
+                  দোকানদার ও স্টাফ ইউজার তাদের রেজিস্টার্ড নম্বরে SMS OTP কোড পাবেন (সুপার অ্যাডমিনের কোনো পাসওয়ার্ড নেই)
                 </p>
               </div>
 
@@ -1471,7 +1550,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         autoFocus
                         value={resetOtp}
                         onFocus={handleInputFocus}
-                        onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
+                        onChange={(e) => setResetOtp(toEnglishDigits(e.target.value).replace(/\D/g, ''))}
                         placeholder="••••••"
                         className="w-full pl-10 pr-4 py-3 bg-slate-900 border border-emerald-500/50 rounded-2xl text-center text-xl tracking-[0.4em] font-mono font-black text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
@@ -1629,6 +1708,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       setShow2FA(false);
                       setResetStep('phone');
                       setResetOtp('');
+                      setResetSessionToken('');
+                      setResetVerifiedToken('');
                       setResetNewPass('');
                       setResetConfirmPass('');
                       setErrorMsg('');

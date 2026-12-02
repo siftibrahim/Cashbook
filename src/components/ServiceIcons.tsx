@@ -236,4 +236,19 @@ export const ShopSettingsIcon: React.FC<{ className?: string }> = ({ className =
   </svg>
 );
 
+// 13. মহাজন ও ক্রয় খাতা (Supplier Ledger) - Teal-orange delivery & ledger icon
+export const SupplierLedgerIcon: React.FC<{ className?: string }> = ({ className = 'w-11 h-11' }) => (
+  <svg viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
+    <rect x="8" y="16" width="26" height="22" rx="4" fill="#0D9488" />
+    <path d="M34 22H42L47 28V38H34V22Z" fill="#F59E0B" />
+    <rect x="37" y="25" width="6" height="5" rx="1" fill="#FEF3C7" />
+    <circle cx="18" cy="40" r="5" fill="#1E293B" />
+    <circle cx="18" cy="40" r="2.2" fill="#E2E8F0" />
+    <circle cx="40" cy="40" r="5" fill="#1E293B" />
+    <circle cx="40" cy="40" r="2.2" fill="#E2E8F0" />
+    <rect x="13" y="21" width="16" height="2.5" rx="1.25" fill="#CCFBF1" />
+    <rect x="13" y="27" width="11" height="2.5" rx="1.25" fill="#CCFBF1" />
+  </svg>
+);
+
 

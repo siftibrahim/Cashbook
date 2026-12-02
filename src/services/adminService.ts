@@ -482,7 +482,33 @@ export async function deleteAppUser(userId: string): Promise<void> {
   }
 }
 
-export async function triggerUserPasswordReset(email: string, userName?: string): Promise<{ success: boolean; message: string }> {
+export async function resetUserPasswordWithSms(
+  userId: string,
+  newPassword?: string
+): Promise<{
+  success: boolean;
+  smsSent: boolean;
+  maskedPhone: string;
+  tempPin?: string;
+  message: string;
+}> {
+  try {
+    const res = await adminApi.resetUserPassword(userId, newPassword);
+    return res;
+  } catch (err: any) {
+    return {
+      success: false,
+      smsSent: false,
+      maskedPhone: '',
+      message: `❌ পাসওয়ার্ড রিসেট ও SMS পাঠানো ব্যর্থ হয়েছে: ${err?.message || 'অজানা ত্রুটি'}`,
+    };
+  }
+}
+
+export async function triggerUserPasswordReset(
+  email: string,
+  userName?: string
+): Promise<{ success: boolean; message: string }> {
   try {
     const res = await authApi.forgotPassword(email);
     return {

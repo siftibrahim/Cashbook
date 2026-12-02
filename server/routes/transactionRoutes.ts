@@ -98,7 +98,10 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const now = Date.now();
     const cleanAmount = parseFloat(amount) || 0;
     const cleanBalanceAfter = parseFloat(balanceAfter) || 0;
-    const cleanSavings = savingsAmount !== undefined && savingsAmount !== null ? Math.max(0, parseFloat(savingsAmount) || 0) : 0;
+    const cleanSavings =
+      savingsAmount !== undefined && savingsAmount !== null && !isNaN(parseFloat(savingsAmount))
+        ? parseFloat(savingsAmount)
+        : 0;
     const cleanInstallmentNo = installmentNo !== undefined && installmentNo !== null ? Number(installmentNo) : undefined;
     const cleanDate = date || new Date().toISOString().split('T')[0];
     const cleanTime = time || new Date().toLocaleTimeString();
@@ -120,6 +123,9 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       }
 
       const custSnap = await t.get(custRef);
+      if (custSnap.exists && custSnap.data()?.userId && custSnap.data()?.userId !== userId) {
+        throw new Error('অ্যাক্সেস অস্বীকৃত');
+      }
       if (!custSnap.exists) {
         t.set(custRef, {
           id: customerId,
@@ -135,16 +141,11 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           createdAt: now,
           updatedAt: now,
         });
-      } else if (custSnap.data()?.userId === userId) {
-        const custUpdates: Record<string, any> = {
+      } else {
+        t.update(custRef, {
           balance: cleanBalanceAfter,
           updatedAt: now,
-        };
-        if (cleanSavings > 0 && !existingTxSnap.exists) {
-          const prevSavings = Number(custSnap.data()?.savingsBalance) || 0;
-          custUpdates.savingsBalance = prevSavings + cleanSavings;
-        }
-        t.update(custRef, custUpdates);
+        });
       }
 
       const createdAt = existingTxSnap.exists ? Number(existingTxSnap.data()?.createdAt || now) : now;
@@ -169,7 +170,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           paidAmount: paidAmount !== undefined && paidAmount !== null ? Number(paidAmount) : null,
           dueAmount: dueAmount !== undefined && dueAmount !== null ? Number(dueAmount) : null,
           prevBalance: prevBalance !== undefined && prevBalance !== null ? Number(prevBalance) : null,
-          savingsAmount: cleanSavings > 0 ? cleanSavings : null,
+          savingsAmount: cleanSavings !== 0 ? cleanSavings : null,
           installmentNo: cleanInstallmentNo ?? null,
           createdAt,
         },
@@ -194,12 +195,15 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         paymentMethod: paymentMethod || 'cash',
         items: Array.isArray(items) ? items : [],
         receiptNo,
-        ...(cleanSavings > 0 ? { savingsAmount: cleanSavings } : {}),
+        ...(cleanSavings !== 0 ? { savingsAmount: cleanSavings } : {}),
         ...(cleanInstallmentNo !== undefined ? { installmentNo: cleanInstallmentNo } : {}),
         createdAt: now,
       },
     });
   } catch (err: any) {
+    if (err?.message === 'অ্যাক্সেস অস্বীকৃত') {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
+    }
     console.error('Error saving transaction:', err);
     return res.status(500).json({ error: err.message });
   }

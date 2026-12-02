@@ -17,7 +17,6 @@ import {
   StaffMember,
 } from '../types/adminTypes';
 import {
-  DEFAULT_STORE,
   loadCustomers,
   saveCustomers,
   loadTransactions,
@@ -59,7 +58,6 @@ const RAW_API_URL = getEnvApiUrl();
 const API_BASE = RAW_API_URL ? `${RAW_API_URL.replace(/\/+$/, '')}/api` : '/api';
 const TOKEN_KEY = 'twing_jwt_token';
 const USER_KEY = 'twing_user_data';
-const OFFLINE_USERS_KEY = 'twing_offline_registered_users';
 
 // Helper to get JWT token with safeStorage
 export function getAuthToken(): string | null {
@@ -73,6 +71,8 @@ export function setAuthToken(token: string) {
 export function removeAuthToken() {
   safeStorage.removeItem(TOKEN_KEY);
   safeStorage.removeItem(USER_KEY);
+  safeStorage.removeItem('twing_auth_token');
+  safeStorage.removeItem('twing_auth_user');
 }
 
 export function getStoredUser(): any | null {
@@ -81,14 +81,6 @@ export function getStoredUser(): any | null {
 
 export function setStoredUser(user: any) {
   safeStorage.setJSON(USER_KEY, user);
-}
-
-function getOfflineUsers(): any[] {
-  return safeStorage.getJSON(OFFLINE_USERS_KEY, []);
-}
-
-function saveOfflineUsers(users: any[]) {
-  safeStorage.setJSON(OFFLINE_USERS_KEY, users);
 }
 
 // Universal fetch wrapper with Bearer token, robust timeout and smart retry
@@ -234,15 +226,7 @@ export const authApi = {
       });
     } catch (err: any) {
       if (isFallbackEligible(err)) {
-        const ph = params.phone || '01700000000';
-        return {
-          success: true,
-          message: `✅ আপনার মোবাইল নম্বরে (${ph.slice(0, 3)}****${ph.slice(-4)}) ৬-সংখ্যার ভেরিফিকেশন কোড পাঠানো হয়েছে!`,
-          phone: ph,
-          maskedPhone: `${ph.slice(0, 3)}****${ph.slice(-4)}`,
-          sessionToken: 'reg_sess_' + Date.now(),
-          expiresInSeconds: 900,
-        };
+        throw new Error('ইন্টারনেট সংযোগ না থাকায় রেজিস্ট্রেশন ওটিপি পাঠানো সম্ভব হয়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ চালু করে আবার চেষ্টা করুন।');
       }
       throw err;
     }
@@ -255,8 +239,8 @@ export const authApi = {
     email?: string;
     password?: string;
     pin?: string;
-    otp?: string;
-    sessionToken?: string;
+    otp: string;
+    sessionToken: string;
     businessType?: string;
     address?: string;
   }) {
@@ -265,71 +249,43 @@ export const authApi = {
         method: 'POST',
         body: JSON.stringify(params),
       });
-      if (res.token) {
+      if (res.token && res.user) {
         setAuthToken(res.token);
         setStoredUser(res.user);
-        saveOfflineCredential(res.user, params.pin || params.password || '');
+        if (res.user.role === 'user') {
+          saveOfflineCredential(res.user, params.pin || params.password || '');
+        }
       }
       return res;
     } catch (err: any) {
-      if (isFallbackEligible(err)) {
-        console.warn('⚠️ Server unavailable or 405 encountered. Using resilient offline registration fallback.', err);
-        const localUserId = 'usr_' + Date.now().toString(36);
-        const derivedEmail = params.email || `${params.phone || '01700000000'}@twing.com`;
-        const newUser = {
-          id: localUserId,
-          name: params.name || params.shopName,
-          shopName: params.shopName,
-          phone: params.phone || '01619665875',
-          email: derivedEmail.trim().toLowerCase(),
-          businessType: params.businessType || 'grocery',
-          address: params.address || 'বাংলাদেশ',
-          role: 'user',
-          status: 'active',
-          subscriptionPlan: 'ফ্রি আনলিমিটেড',
-          subscriptionStatus: 'active',
-          subscriptionExpiresAt: Date.now() + 36500 * 86400000,
-          registeredAt: Date.now(),
-          lastActiveAt: Date.now(),
-          password: params.password || params.pin,
-        };
-
-        const offlineUsers = getOfflineUsers();
-        offlineUsers.push(newUser);
-        saveOfflineUsers(offlineUsers);
-        saveOfflineCredential(newUser, params.password || params.pin || '');
-
-        const newProfile: StoreProfile = {
-          ...DEFAULT_STORE,
-          name: params.shopName,
-          owner: params.name || 'মালিক',
-          phone: params.phone || '01619665875',
-          address: params.address || 'বাংলাদেশ',
-          businessType: params.businessType || 'grocery',
-        };
-        saveStoreProfile(newProfile, localUserId);
-
-        const token = 'offline_token_' + Date.now();
-        setAuthToken(token);
-        setStoredUser(newUser);
-
-        return {
-          token,
-          user: newUser,
-          message: '🎉 আপনার নতুন দোকান সফলভাবে খোলা হয়েছে! স্বাগতম...',
-        };
+      if (err?.status === 0 || err?.isNetworkError) {
+        throw new Error('ইন্টারনেট সংযোগ না থাকায় রেজিস্ট্রেশন সম্পন্ন করা যায়নি। মোবাইল নম্বর OTP যাচাইয়ের জন্য ইন্টারনেট চালু করুন।');
       }
       throw err;
     }
   },
 
   async login(identifier: string, password: string) {
+    const cleanIdent = (identifier || '').trim().toLowerCase();
+    const cleanDigits = cleanIdent.replace(/\D/g, '');
+    const isKnownSuperAdminIdent =
+      cleanDigits === '01306908115' ||
+      cleanDigits === '01619665875' ||
+      cleanIdent === 'admin' ||
+      cleanIdent === 'admin@twing.com' ||
+      cleanIdent === 'siftibrahim@gmail.com' ||
+      cleanIdent === 'siftraihan@gmail.com' ||
+      cleanIdent === 'siftibrahim75@gmail.com' ||
+      cleanIdent === 'twinginfobd@gmail.com' ||
+      cleanIdent === 'twinginfobd@mail.com';
+
     try {
       const res = await apiRequest<{
         token?: string;
         user?: any;
         staff?: any;
         requires2FA?: boolean;
+        requiresOtpOnly?: boolean;
         role?: 'super_admin' | 'staff' | 'user';
         staffId?: string;
         staffName?: string;
@@ -338,9 +294,6 @@ export const authApi = {
         maskedPhone?: string;
         superAdminEmail?: string;
         message?: string;
-        isSimulated?: boolean;
-        simulatedOtp?: string;
-        otp?: string;
       }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ identifier, email: identifier, password }),
@@ -349,81 +302,41 @@ export const authApi = {
         setAuthToken(res.token);
         if (res.user) {
           setStoredUser(res.user);
-          saveOfflineCredential(res.user, password);
+          if (res.user.role === 'user') {
+            saveOfflineCredential(res.user, password);
+          }
         } else if (res.staff) {
           setStoredUser(res.staff);
         }
       }
       return res;
     } catch (err: any) {
-      // If server failed (e.g. DB quota exceeded, network drop, or server un-synced), check genuine local credentials
-      const cleanIdent = (identifier || '').trim().toLowerCase();
-      const cleanPhone = cleanIdent.replace(/\D/g, '');
-      const clean10 = cleanPhone.slice(-10);
-
-      try {
-        // 1. Check offline credentials hash vault
-        const offlineCheck = await verifyOfflinePinLogin(identifier, password);
-        if (offlineCheck.success && offlineCheck.user) {
-          const token = 'offline_user_token_' + Date.now();
-          setAuthToken(token);
-          setStoredUser(offlineCheck.user);
-          // Sync with server in background
-          apiRequest('/auth/sync-offline-user', {
-            method: 'POST',
-            body: JSON.stringify({ user: offlineCheck.user, password }),
-          }).catch(() => {});
-          return {
-            token,
-            user: offlineCheck.user,
-            message: '✅ দোকানে সফলভাবে প্রবেশ করা হয়েছে!',
-          };
-        }
-      } catch (vaultErr) {
-        console.warn('Vault verification check error:', vaultErr);
+      if (err?.data?.requiresOtpOnly) {
+        (err as any).requiresOtpOnly = true;
+        throw err;
       }
 
-      // 2. User check from offline registered users and local storage
-      const offlineUsers = getOfflineUsers();
-      const storedUser = getStoredUser();
-      const allCandidates = [...offlineUsers];
-      if (storedUser && !allCandidates.find(u => u.id === storedUser.id)) {
-        allCandidates.push(storedUser);
-      }
+      // Only allow local salted-hash vault login when genuinely offline/network unreachable and NEVER for Super Admin/Staff
+      const isGenuineNetworkOffline =
+        err?.status === 0 ||
+        Boolean(err?.isNetworkError) ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
 
-      const matchedUser = allCandidates.find(u => {
-        const uEmail = (u.email || '').toLowerCase().trim();
-        const uPhone = (u.phone || '').replace(/\D/g, '');
-        return (
-          uEmail === cleanIdent ||
-          uPhone === cleanPhone ||
-          (clean10.length >= 10 && uPhone.endsWith(clean10)) ||
-          u.id === identifier.trim()
-        );
-      });
-
-      if (matchedUser) {
-        const passMatches =
-          !matchedUser.password ||
-          matchedUser.password === password ||
-          matchedUser.pin === password ||
-          matchedUser.passwordHash === password;
-
-        if (passMatches) {
-          const token = 'offline_user_token_' + Date.now();
-          setAuthToken(token);
-          setStoredUser(matchedUser);
-          saveOfflineCredential(matchedUser, password);
-          // Sync with server in background
-          apiRequest('/auth/sync-offline-user', {
-            method: 'POST',
-            body: JSON.stringify({ user: matchedUser, password }),
-          }).catch(() => {});
-          return {
-            token,
-            user: matchedUser,
-            message: '✅ দোকানে সফলভাবে প্রবেশ করা হয়েছে!',
-          };
+      if (isGenuineNetworkOffline && !isKnownSuperAdminIdent) {
+        try {
+          const offlineCheck = await verifyOfflinePinLogin(identifier, password);
+          if (offlineCheck.success && offlineCheck.user && offlineCheck.user.role === 'user') {
+            const token = 'offline_user_token_' + Date.now();
+            setAuthToken(token);
+            setStoredUser(offlineCheck.user);
+            return {
+              token,
+              user: offlineCheck.user,
+              message: '✅ অফলাইন মোডে দোকানে প্রবেশ করা হয়েছে!',
+            };
+          }
+        } catch (vaultErr) {
+          console.warn('Vault verification check error:', vaultErr);
         }
       }
 
@@ -497,16 +410,16 @@ export const authApi = {
     return res;
   },
 
-  async sendSuperAdminLoginOtp(phone?: string) {
+  async sendSuperAdminLoginOtp(phoneOrIdentifier?: string) {
     return await apiRequest<{
       success: boolean;
       message: string;
-      phone: string;
+      phone?: string;
       maskedPhone: string;
-      sessionToken?: string;
+      sessionToken: string;
     }>('/auth/super-admin/send-login-otp', {
       method: 'POST',
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone: phoneOrIdentifier, identifier: phoneOrIdentifier }),
     });
   },
 
@@ -566,110 +479,79 @@ export const authApi = {
     }
   },
 
-  async getCurrentUser() {
+  async getCurrentUser(): Promise<{ user: any; unauthorized?: boolean; networkError?: boolean } | null> {
     try {
       const res = await apiRequest<{ user: any }>('/auth/me');
       if (res && res.user) {
         setStoredUser(res.user);
-        return res;
+        return { user: res.user };
       }
-      return null;
+      return { user: null, unauthorized: true };
     } catch (err: any) {
-      return null;
+      if (err?.status === 401 || err?.status === 403 || err?.status === 404) {
+        return { user: null, unauthorized: true };
+      }
+      return { user: null, networkError: true };
     }
   },
 
   async changePassword(email: string, newPassword: string) {
-    try {
-      return await apiRequest<{ success: boolean; message: string }>('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ email, newPassword }),
-      });
-    } catch (err: any) {
-      if (isFallbackEligible(err)) {
-        return { success: true, message: '✅ গোপন পিন (PIN) সফলভাবে পরিবর্তন করা হয়েছে!' };
-      }
-      throw err;
-    }
+    return await apiRequest<{ success: boolean; message: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, newPassword }),
+    });
   },
 
   async forgotPassword(email: string) {
-    try {
-      return await apiRequest<{ message: string }>('/auth/forgot-password', {
-        method: 'POST',
-        body: JSON.stringify({ email }),
-      });
-    } catch (err: any) {
-      if (isFallbackEligible(err)) {
-        return { message: '✅ পিন রিসেট লিংক আপনার ইমেইলে পাঠানো হয়েছে।' };
-      }
-      throw err;
-    }
+    return await apiRequest<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
   },
 
   async sendResetOtp(params: { phone?: string; identifier?: string }) {
-    try {
-      return await apiRequest<{
-        success: boolean;
-        message: string;
-        phone: string;
-        maskedPhone: string;
-        otpId?: string;
-        expiresInSeconds?: number;
-        isSuperAdmin?: boolean;
-        isSimulated?: boolean;
-        simulatedOtp?: string;
-        otp?: string;
-      }>('/auth/send-reset-otp', {
-        method: 'POST',
-        body: JSON.stringify(params),
-      });
-    } catch (err: any) {
-      if (isFallbackEligible(err)) {
-        const ph = params.phone || '01306908115';
-        return {
-          success: true,
-          message: `✅ ৬ ডিজিটের ওটিপি পাঠানো হয়েছে (${ph.slice(0, 3)}***${ph.slice(-2)})।`,
-          phone: ph,
-          maskedPhone: `${ph.slice(0, 3)}***${ph.slice(-2)}`,
-          otpId: 'otp_' + Date.now(),
-          expiresInSeconds: 300,
-          isSuperAdmin: true,
-        };
-      }
-      throw err;
-    }
+    return await apiRequest<{
+      success: boolean;
+      message: string;
+      phone?: string;
+      maskedPhone: string;
+      sessionToken?: string;
+      otpId?: string;
+      expiresInSeconds?: number;
+      isSuperAdmin?: boolean;
+    }>('/auth/send-reset-otp', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
   },
 
-  async verifyResetOtp(phone: string, otp: string) {
-    try {
-      return await apiRequest<{
-        success: boolean;
-        message: string;
-        resetSessionToken?: string;
-        phone: string;
-      }>('/auth/verify-reset-otp', {
-        method: 'POST',
-        body: JSON.stringify({ phone, otp }),
-      });
-    } catch (err: any) {
-      throw err;
-    }
+  async verifyResetOtp(phone: string, otp: string, sessionToken?: string) {
+    return await apiRequest<{
+      success: boolean;
+      message: string;
+      resetSessionToken?: string;
+      phone: string;
+    }>('/auth/verify-reset-otp', {
+      method: 'POST',
+      body: JSON.stringify({ phone, otp, sessionToken }),
+    });
   },
 
-  async resetPasswordWithOtp(params: { phone: string; otp: string; newPassword: string }) {
-    try {
-      return await apiRequest<{
-        success: boolean;
-        message: string;
-        phone: string;
-      }>('/auth/reset-password-with-otp', {
-        method: 'POST',
-        body: JSON.stringify(params),
-      });
-    } catch (err: any) {
-      throw err;
-    }
+  async resetPasswordWithOtp(params: {
+    phone: string;
+    otp?: string;
+    newPassword: string;
+    sessionToken?: string;
+    resetSessionToken?: string;
+  }) {
+    return await apiRequest<{
+      success: boolean;
+      message: string;
+      phone: string;
+    }>('/auth/reset-password-with-otp', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
   },
 
   logout() {
@@ -1235,55 +1117,42 @@ export const notificationApi = {
 // ---------------- ADMIN & STAFF API ----------------
 export const adminApi = {
   async getUsers(): Promise<AppUser[]> {
-    try {
-      const res = await apiRequest<{ users: AppUser[] }>('/admin/users');
-      return res.users || [];
-    } catch {
-      return getOfflineUsers();
-    }
+    const res = await apiRequest<{ users: AppUser[] }>('/admin/users');
+    return res.users || [];
   },
 
   async updateUser(userId: string, data: Partial<AppUser>): Promise<void> {
-    try {
-      await apiRequest(`/admin/users/${userId}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      });
-    } catch {
-      const users = getOfflineUsers();
-      const idx = users.findIndex((u) => u.id === userId);
-      if (idx >= 0) {
-        users[idx] = { ...users[idx], ...data };
-        saveOfflineUsers(users);
-      }
-    }
+    await apiRequest(`/admin/users/${userId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
   },
 
   async extendSubscription(userId: string, days: number, planName?: string): Promise<void> {
-    try {
-      await apiRequest(`/admin/users/${userId}/extend-subscription`, {
-        method: 'POST',
-        body: JSON.stringify({ days, planName }),
-      });
-    } catch {
-      const users = getOfflineUsers();
-      const idx = users.findIndex((u) => u.id === userId);
-      if (idx >= 0) {
-        const currentExp = users[idx].subscriptionExpiresAt || Date.now();
-        users[idx].subscriptionExpiresAt = Math.max(Date.now(), currentExp) + days * 86400000;
-        if (planName) users[idx].subscriptionPlan = planName;
-        saveOfflineUsers(users);
-      }
-    }
+    await apiRequest(`/admin/users/${userId}/extend-subscription`, {
+      method: 'POST',
+      body: JSON.stringify({ days, planName }),
+    });
   },
 
   async deleteUser(userId: string): Promise<void> {
-    try {
-      await apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
-    } catch {
-      const users = getOfflineUsers().filter((u) => u.id !== userId);
-      saveOfflineUsers(users);
-    }
+    await apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
+  },
+
+  async resetUserPassword(
+    userId: string,
+    newPassword?: string
+  ): Promise<{
+    success: boolean;
+    smsSent: boolean;
+    maskedPhone: string;
+    tempPin?: string;
+    message: string;
+  }> {
+    return await apiRequest(`/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify(newPassword ? { newPassword } : {}),
+    });
   },
 
   async getPayments(): Promise<PaymentRecord[]> {
@@ -1581,7 +1450,6 @@ export const adminApi = {
     name?: string;
     email?: string;
     phone?: string;
-    password?: string;
   }): Promise<{ message: string; updatedEmail?: string }> {
     return await apiRequest('/admin/super-admin/credentials', {
       method: 'PUT',

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { firestore, col, COLLECTIONS, getSystemConfig, setSystemConfig } from '../db';
 
 export interface SmsGatewaySettings {
@@ -50,7 +51,7 @@ export function normalizePhone(rawPhone: string): string {
 }
 
 export function generateOtp(): string {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 export async function getServerPublicIp(): Promise<string> {
@@ -100,7 +101,7 @@ export async function sendSmsNotification(
   const settings = await getSmsGatewaySettings();
   if (!settings.isEnabled || !settings.apiKey) {
     return {
-      success: true,
+      success: false,
       isSimulated: true,
       message: 'SMS Gateway নিষ্ক্রিয় বা API Key অনুপস্থিত',
       error: 'SMS Gateway নিষ্ক্রিয় বা API Key অনুপস্থিত',
@@ -167,8 +168,24 @@ export async function sendSmsNotification(
       // keep string
     }
 
-    const code = parsed?.response_code ?? parsed?.error;
-    if (resp.ok && (code === 202 || code === 0 || String(text).toLowerCase().includes('ok') || String(text).toLowerCase().includes('success'))) {
+    const rawCode = parsed?.response_code ?? parsed?.error ?? parsed?.status_code;
+    const numCode = rawCode !== undefined && rawCode !== null && rawCode !== '' ? Number(rawCode) : NaN;
+    const lowerText = String(text).toLowerCase();
+    const hasErrorField =
+      Boolean(parsed?.error_message) ||
+      (typeof parsed?.error === 'number' && parsed.error !== 0) ||
+      (typeof parsed?.error === 'string' && parsed.error !== '' && parsed.error !== '0');
+
+    const isGatewaySuccess =
+      resp.ok &&
+      !hasErrorField &&
+      (numCode === 202 ||
+        numCode === 200 ||
+        parsed?.error === 0 ||
+        (Number.isNaN(numCode) &&
+          (lowerText.startsWith('ok') || lowerText.includes('sms submitted') || lowerText.includes('success'))));
+
+    if (isGatewaySuccess) {
       return {
         success: true,
         isSimulated: false,
@@ -178,11 +195,11 @@ export async function sendSmsNotification(
     }
 
     return {
-      success: resp.ok,
+      success: false,
       isSimulated: false,
       gatewayResponse: parsed,
-      message: parsed?.error_message || parsed?.msg || (resp.ok ? 'এসএমএস পাঠানো হয়েছে' : 'এসএমএস পাঠাতে ব্যর্থ হয়েছে'),
-      error: parsed?.error_message || parsed?.msg || undefined,
+      message: parsed?.error_message || parsed?.msg || 'এসএমএস পাঠাতে ব্যর্থ হয়েছে',
+      error: parsed?.error_message || parsed?.msg || `SMS Gateway error (status ${resp.status}, code ${rawCode ?? 'unknown'})`,
     };
   } catch (err: any) {
     console.warn('⚠️ SMS Gateway dispatch warning:', err?.message || err);

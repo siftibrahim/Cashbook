@@ -300,6 +300,7 @@ export function loadCustomers(userId?: string): Customer[] {
 export function saveCustomers(customers: Customer[], userId?: string): void {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return;
     const key = getUserStorageKey('customers', uid);
     localStorage.setItem(key, JSON.stringify(customers));
   } catch (e) {
@@ -310,6 +311,7 @@ export function saveCustomers(customers: Customer[], userId?: string): void {
 export function loadTransactions(userId?: string): Record<string, Transaction[]> {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return {};
     const key = getUserStorageKey('transactions', uid);
     const raw = localStorage.getItem(key);
     if (!raw) return {};
@@ -324,6 +326,7 @@ export function loadTransactions(userId?: string): Record<string, Transaction[]>
 export function saveTransactions(txs: Record<string, Transaction[]>, userId?: string): void {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return;
     const key = getUserStorageKey('transactions', uid);
     localStorage.setItem(key, JSON.stringify(txs));
   } catch (e) {
@@ -395,6 +398,7 @@ export function loadStoreProfile(userId?: string): StoreProfile {
 export function saveStoreProfile(profile: StoreProfile, userId?: string): void {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return;
     const key = getUserStorageKey('store', uid);
 
     // Guard: Prevent overwriting an established store profile with generic placeholder defaults
@@ -425,6 +429,7 @@ export function saveStoreProfile(profile: StoreProfile, userId?: string): void {
 export function loadDailyExpenses(userId?: string): DailyExpense[] {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return [];
     const key = getUserStorageKey('expenses', uid);
     const raw = localStorage.getItem(key);
     if (!raw) return [];
@@ -439,6 +444,7 @@ export function loadDailyExpenses(userId?: string): DailyExpense[] {
 export function saveDailyExpenses(expenses: DailyExpense[], userId?: string): void {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return;
     const key = getUserStorageKey('expenses', uid);
     localStorage.setItem(key, JSON.stringify(expenses));
   } catch (e) {
@@ -618,21 +624,23 @@ export const INITIAL_PRODUCTS: Product[] = [
 export function loadProducts(userId?: string): Product[] {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return [];
     const key = getUserStorageKey('products', uid);
     const raw = localStorage.getItem(key);
     if (!raw) return INITIAL_PRODUCTS;
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_PRODUCTS;
+    if (!Array.isArray(parsed)) return INITIAL_PRODUCTS;
     return parsed.map((p: Product) => ({ ...p, imageUrl: '' }));
   } catch (e) {
     console.error('Error loading products:', e);
-    return INITIAL_PRODUCTS;
+    return [];
   }
 }
 
 export function saveProducts(products: Product[], userId?: string): void {
   try {
     const uid = userId || getActiveUserId();
+    if (!uid || uid === 'guest') return;
     const key = getUserStorageKey('products', uid);
     localStorage.setItem(key, JSON.stringify(products));
   } catch (e) {

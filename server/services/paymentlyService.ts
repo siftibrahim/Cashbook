@@ -154,7 +154,7 @@ export class PaymentlyService {
           },
           body: JSON.stringify({
             full_name: params.userName || 'TwingHisabi Shop',
-            email: params.userEmail || `${params.userId}@twing.com`,
+            email: params.userEmail || 'noreply@twinghisabi.site',
             phone: params.userPhone || '01700000000',
             amount,
             currency: 'BDT',

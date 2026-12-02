@@ -1,11 +1,14 @@
 import { Router, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import {
   COLLECTIONS,
   ALL_COLLECTION_NAMES,
+  FieldValue,
   col,
   docToObject,
   stripSensitiveUserFields,
+  sanitizeAutoEmail,
   firestore,
   firebaseProjectId,
   firestoreDatabaseId,
@@ -54,9 +57,9 @@ function maskSensitiveRow(row: Record<string, any>): Record<string, any> {
 }
 
 /**
- * Live Test SMS endpoint (accessible with optionalAuth for testing from admin panel or dev)
+ * Live Test SMS endpoint (Admin / Staff only)
  */
-router.post('/sms-test', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/sms-test', requireAdminOrStaff, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { phone, message } = req.body;
     if (!phone) {
@@ -119,7 +122,7 @@ router.get('/users', async (_req: AuthenticatedRequest, res: Response) => {
         id: String(row.id || ''),
         name: row.name || 'ইউজার',
         phone: row.phone || '',
-        email: row.email || '',
+        email: sanitizeAutoEmail(row.email),
         shopName: row.shopName || row.shop_name || 'আমার দোকান',
         businessType: row.businessType || row.business_type || 'জেনারেল স্টোর',
         address: row.address || 'বাংলাদেশ',
@@ -192,24 +195,47 @@ router.get('/db-status', async (_req: AuthenticatedRequest, res: Response) => {
 router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    const { name, phone, shopName, status, role, subscriptionPlan, subscriptionStatus, subscriptionExpiresAt, notes } = req.body;
+    if (userId === 'usr_super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন প্রোফাইল এখান থেকে পরিবর্তন করা যাবে না' });
+    }
 
-    const updates: Record<string, any> = { updatedAt: Date.now() };
+    const { name, phone, email, shopName, businessType, status, role, subscriptionPlan, subscriptionStatus, subscriptionExpiresAt, notes } = req.body;
+    const now = Date.now();
+    const userRef = col(COLLECTIONS.USERS).doc(userId);
+    const existingSnap = await userRef.get();
+
+    const updates: Record<string, any> = { updatedAt: now };
     if (name !== undefined) updates.name = name;
-    if (phone !== undefined) updates.phone = phone;
+    if (phone !== undefined) updates.phone = normalizePhone(String(phone)) || String(phone).trim();
+    if (email !== undefined) updates.email = sanitizeAutoEmail(email);
     if (shopName !== undefined) updates.shopName = shopName;
+    if (businessType !== undefined) updates.businessType = businessType;
     if (status !== undefined) updates.status = status;
-    if (role !== undefined) updates.role = role;
+    if (role !== undefined) updates.role = role === 'super_admin' ? 'user' : role;
     if (subscriptionPlan !== undefined) updates.subscriptionPlan = subscriptionPlan;
     if (subscriptionStatus !== undefined) updates.subscriptionStatus = subscriptionStatus;
     if (subscriptionExpiresAt !== undefined) updates.subscriptionExpiresAt = Number(subscriptionExpiresAt);
     if (notes !== undefined) updates.notes = notes;
 
-    await col(COLLECTIONS.USERS).doc(userId).set(updates, { merge: true });
+    if (!existingSnap.exists) {
+      updates.id = userId;
+      updates.role = updates.role || 'user';
+      updates.status = updates.status || 'active';
+      updates.smsBalance = 10;
+      updates.registeredAt = now;
+      updates.lastActiveAt = now;
+      updates.email = updates.email ?? '';
+      updates.subscriptionPlan = updates.subscriptionPlan || 'ফ্রি আনলিমিটেড';
+      updates.subscriptionStatus = updates.subscriptionStatus || 'active';
+      updates.subscriptionExpiresAt = updates.subscriptionExpiresAt || now + 36500 * 86400000;
+    }
 
-    if (shopName || subscriptionPlan || subscriptionExpiresAt) {
-      const storeUpdates: Record<string, any> = { updatedAt: Date.now() };
+    await userRef.set(updates, { merge: true });
+
+    if (shopName || businessType || subscriptionPlan || subscriptionExpiresAt) {
+      const storeUpdates: Record<string, any> = { updatedAt: now };
       if (shopName) storeUpdates.name = shopName;
+      if (businessType) storeUpdates.businessType = businessType;
       if (subscriptionPlan) storeUpdates.subscriptionPlan = subscriptionPlan;
       if (subscriptionExpiresAt) storeUpdates.subscriptionExpiresAt = Number(subscriptionExpiresAt);
       await col(COLLECTIONS.STORE_PROFILES).doc(userId).set(storeUpdates, { merge: true }).catch(() => {});
@@ -229,6 +255,107 @@ router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
     return res.json({ message: '✅ ইউজারের তথ্য সফলভাবে আপডেট হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * 2.1 POST /api/admin/users/:id/reset-password - Super Admin resets user PIN/password & sends via SMS
+ */
+router.post('/users/:id/reset-password', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.params.id;
+    if (userId === 'usr_super_admin') {
+      return res.status(403).json({
+        error: '❌ সুপার অ্যাডমিন অ্যাকাউন্টের কোনো পাসওয়ার্ড নেই (OTP-only)।',
+      });
+    }
+
+    const userRef = col(COLLECTIONS.USERS).doc(userId);
+    const userSnap = await userRef.get();
+    if (!userSnap.exists) {
+      return res.status(404).json({ error: 'ইউজার অ্যাকাউন্ট খুঁজে পাওয়া যায়নি' });
+    }
+
+    const userData = docToObject(userSnap)!;
+    if (userData.role === 'super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্ট রিসেট করা যাবে না' });
+    }
+
+    const cleanPhone = normalizePhone(String(userData.phone || ''));
+    if (!cleanPhone || cleanPhone.length !== 11 || !cleanPhone.startsWith('01')) {
+      return res.status(400).json({
+        error: '❌ এই ইউজারের বৈধ ১১-সংখ্যার মোবাইল নম্বর নেই। তাই SMS-এ পাসওয়ার্ড পাঠানো সম্ভব নয়।',
+      });
+    }
+
+    const requestedPin = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+    if (requestedPin && requestedPin.length < 4) {
+      return res.status(400).json({ error: 'পাসওয়ার্ড বা পিন ন্যূনতম ৪ অক্ষরের হতে হবে' });
+    }
+
+    const finalPin = requestedPin || String(crypto.randomInt(100000, 1000000));
+    const shopLabel = String(userData.shopName || userData.name || 'Twing Hisabi');
+    const smsText = `Twing Hisabi: Your new login PIN for ${shopLabel} (${cleanPhone}) is ${finalPin}. Please login and change your PIN if needed.`;
+
+    const smsRes = await sendSmsNotification(cleanPhone, smsText);
+    if (!smsRes.success || smsRes.isSimulated) {
+      return res.status(503).json({
+        error: `⚠️ ইউজারের মোবাইলে (${cleanPhone}) SMS পাঠানো যায়নি। পাসওয়ার্ড পরিবর্তন বাতিল করা হয়েছে। (${smsRes.error || 'SMS Gateway ত্রুটি'})`,
+      });
+    }
+
+    const now = Date.now();
+    const newHash = await bcrypt.hash(finalPin, 10);
+    await userRef.set(
+      {
+        passwordHash: newHash,
+        password: FieldValue.delete(),
+        pin: FieldValue.delete(),
+        password_hash: FieldValue.delete(),
+        passwordResetAt: now,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+
+    const maskedPhone = cleanPhone.substring(0, 3) + '****' + cleanPhone.substring(cleanPhone.length - 4);
+    const notifId = `notif_pw_${now}`;
+    await col(COLLECTIONS.NOTIFICATIONS)
+      .doc(notifId)
+      .set({
+        id: notifId,
+        title: '🔑 পাসওয়ার্ড রিসেট করা হয়েছে',
+        message: `সুপার অ্যাডমিন আপনার অ্যাকাউন্টের পাসওয়ার্ড রিসেট করে নিবন্ধিত মোবাইল নম্বরে (${maskedPhone}) SMS-এর মাধ্যমে নতুন পিন পাঠিয়েছেন।`,
+        type: 'info',
+        target: 'specific',
+        targetUserId: userId,
+        targetUserName: userData.name || shopLabel,
+        priority: 'high',
+        isRead: false,
+        createdAt: now,
+      })
+      .catch(() => {});
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'RESET_USER_PASSWORD_SMS',
+      targetEntity: 'User',
+      targetId: userId,
+      targetName: `${shopLabel} (${maskedPhone})`,
+      details: `সুপার অ্যাডমিন ইউজারের পাসওয়ার্ড রিসেট করে মোবাইলে (${maskedPhone}) SMS পাঠিয়েছেন`,
+      timestamp: now,
+    });
+
+    return res.json({
+      success: true,
+      smsSent: true,
+      maskedPhone,
+      tempPin: finalPin,
+      message: `✅ ইউজারের পাসওয়ার্ড রিসেট করে (${maskedPhone}) নম্বরে SMS পাঠানো হয়েছে!`,
+    });
+  } catch (err: any) {
+    console.error('Admin SMS password reset error:', err);
+    return res.status(500).json({ error: err.message || 'পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে' });
   }
 });
 
@@ -253,9 +380,12 @@ router.post('/users/:id/extend-subscription', async (req: AuthenticatedRequest, 
 /**
  * 4. DELETE /api/admin/users/:id - Delete User Account
  */
-router.delete('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
+router.delete('/users/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
+    if (userId === 'usr_super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্ট মুছে ফেলা যাবে না' });
+    }
     await col(COLLECTIONS.USERS).doc(userId).delete();
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'admin',
@@ -744,15 +874,15 @@ router.get('/super-admin/profile', requireSuperAdmin, async (req: AuthenticatedR
 
 router.put('/super-admin/credentials', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { name, email, phone, password } = req.body;
-    let passwordHash: string | undefined = undefined;
-    if (password && password.trim().length >= 6) {
-      passwordHash = await bcrypt.hash(password.trim(), 10);
-    }
+    const { name, email, phone } = req.body;
 
-    const cleanEmail = email ? email.trim().toLowerCase() : undefined;
-    const cleanPhone = phone ? phone.trim() : undefined;
-    const cleanName = name ? name.trim() : undefined;
+    const cleanEmail = email ? String(email).trim().toLowerCase() : undefined;
+    const rawPhone = phone ? String(phone).trim() : undefined;
+    const cleanPhone = rawPhone ? normalizePhone(rawPhone) : undefined;
+    if (cleanPhone && (cleanPhone.length !== 11 || !cleanPhone.startsWith('01'))) {
+      return res.status(400).json({ error: 'সঠিক ১১-সংখ্যার OTP মোবাইল নম্বর লিখুন (যেমন: 013XXXXXXXX)' });
+    }
+    const cleanName = name ? String(name).trim() : undefined;
     const now = Date.now();
 
     const ref = col(COLLECTIONS.USERS).doc('usr_super_admin');
@@ -761,17 +891,20 @@ router.put('/super-admin/credentials', requireSuperAdmin, async (req: Authentica
       id: 'usr_super_admin',
       role: 'super_admin',
       status: 'active',
+      passwordHash: '',
+      password: FieldValue.delete(),
+      pin: FieldValue.delete(),
+      password_hash: FieldValue.delete(),
       lastActiveAt: now,
     };
     if (cleanName) payload.name = cleanName;
     if (cleanEmail) payload.email = cleanEmail;
     if (cleanPhone) payload.phone = cleanPhone;
-    if (passwordHash) payload.passwordHash = passwordHash;
 
     if (!existing.exists) {
       payload.name = cleanName || 'সুপার অ্যাডমিন';
       payload.phone = cleanPhone || '01306908115';
-      payload.email = cleanEmail || 'admin@twing.com';
+      payload.email = cleanEmail || 'siftraihan@gmail.com';
       payload.shopName = 'সুপার অ্যাডমিন ড্যাশবোর্ড';
       payload.businessType = 'জেনারেল স্টোর';
       payload.address = 'বাংলাদেশ';
@@ -779,15 +912,13 @@ router.put('/super-admin/credentials', requireSuperAdmin, async (req: Authentica
       payload.subscriptionStatus = 'active';
       payload.subscriptionExpiresAt = 9999999999999;
       payload.registeredAt = now;
-      if (!passwordHash) {
-        payload.passwordHash = await bcrypt.hash(Math.random().toString(36) + Date.now().toString(36), 10);
-      }
     }
 
     await ref.set(payload, { merge: true });
 
     const existingSec = (await getSystemConfig<any>('super_admin_security')) || {};
-    const secData: any = { ...existingSec, updatedAt: now };
+    const { passwordHash: _ph, password_hash: _phs, password: _pw, ...cleanExistingSec } = existingSec;
+    const secData: any = { ...cleanExistingSec, updatedAt: now };
     if (cleanEmail) secData.email = cleanEmail;
     if (cleanPhone) secData.phone = cleanPhone;
     if (cleanName) secData.name = cleanName;
@@ -799,12 +930,13 @@ router.put('/super-admin/credentials', requireSuperAdmin, async (req: Authentica
       targetEntity: 'Security',
       targetId: 'usr_super_admin',
       targetName: cleanEmail || cleanName || 'সুপার অ্যাডমিন',
-      details: `সুপার অ্যাডমিন সিকিউরিটি প্রোফাইল ও লগইন ক্রেডেনশিয়াল আপডেট করা হয়েছে (${cleanEmail || 'updated'})`,
+      details: `সুপার অ্যাডমিন প্রোফাইল ও OTP মোবাইল নম্বর আপডেট করা হয়েছে (${cleanPhone || cleanEmail || 'updated'})`,
     });
 
     return res.json({
-      message: '✅ সুপার অ্যাডমিন ইমেইল ও পাসওয়ার্ড ডাটাবেজে সফলভাবে সংরক্ষিত হয়েছে!',
+      message: '✅ সুপার অ্যাডমিন নাম, ইমেইল ও OTP মোবাইল নম্বর ডাটাবেজে সফলভাবে সংরক্ষিত হয়েছে!',
       updatedEmail: cleanEmail,
+      updatedPhone: cleanPhone,
     });
   } catch (err: any) {
     console.error('Error updating super admin credentials:', err);
@@ -1180,9 +1312,12 @@ router.post('/users/:id/reset-subscription', async (req: AuthenticatedRequest, r
 /**
  * 14. POST /api/admin/impersonate/:userId
  */
-router.post('/impersonate/:userId', async (req: AuthenticatedRequest, res: Response) => {
+router.post('/impersonate/:userId', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const targetUserId = req.params.userId;
+    if (targetUserId === 'usr_super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্টে ইম্পারসোনেট করা যাবে না' });
+    }
     const [uSnap, sSnap] = await Promise.all([
       col(COLLECTIONS.USERS).doc(targetUserId).get(),
       col(COLLECTIONS.STORE_PROFILES).doc(targetUserId).get(),
@@ -1193,7 +1328,11 @@ router.post('/impersonate/:userId', async (req: AuthenticatedRequest, res: Respo
     }
 
     const rawUser = docToObject(uSnap)!;
+    if (rawUser.role === 'super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্টে ইম্পারসোনেট করা যাবে না' });
+    }
     const targetUser = stripSensitiveUserFields(rawUser)!;
+    targetUser.email = sanitizeAutoEmail(targetUser.email);
     const targetStore = sSnap.exists ? docToObject(sSnap) : null;
 
     const token = generateToken({

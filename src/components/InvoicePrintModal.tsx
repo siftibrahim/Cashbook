@@ -14,6 +14,7 @@ import {
   FileDown,
   FileText,
   Image as ImageIcon,
+  MessageCircle,
 } from 'lucide-react';
 
 interface InvoicePrintModalProps {
@@ -90,20 +91,38 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
     setIsImgDownloading(false);
   };
 
-  const handleShare = () => {
+  const buildReceiptSummaryText = () => {
     let text = `*${store.name}*\nরসিদ নং: ${voucherNo}\n${biz.terms.customerSingular}: ${customer.name}${customer.memberNo ? ` (#${customer.memberNo})` : ''}\n`;
-    
+
+    if (transaction.items && transaction.items.length > 0) {
+      text += `\nপণ্য:\n${transaction.items
+        .map((it) => `• ${it.name} (${it.quantity} ${it.unit}) = ${currency}${formatMoney(it.total)}`)
+        .join('\n')}\n\n`;
+    }
+
     if (isFullyPaid && !isPayment) {
-      text += `মেমো ধরন: নগদ পরিশোধিত মেমো (PAID CASH MEMO)\nমোট বিল: ${currency} ${formatMoney(netBill)}\nপরিশোধ: ${currency} ${formatMoney(paidAmount || netBill)}\nঅবশিষ্ট বাকি: ${currency} 0 (পরিশোধিত)\n`;
+      text += `মেমো ধরন: নগদ পরিশোধিত মেমো\nমোট বিল: ${currency} ${formatMoney(netBill)}\nপরিশোধ: ${currency} ${formatMoney(paidAmount || netBill)}\nঅবশিষ্ট বাকি: ${currency} 0 (পরিশোধিত)\n`;
     } else if (isPartialPaid) {
-      text += `মেমো ধরন: আংশিক বাকি বিক্রয় মেমো (PARTIAL)\nমোট বিল: ${currency} ${formatMoney(netBill)}\nনগদ জমা: ${currency} ${formatMoney(paidAmount)}\nএই মেমোর বাকি: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `মেমো ধরন: আংশিক বাকি বিক্রয় মেমো\nমোট বিল: ${currency} ${formatMoney(netBill)}\nনগদ জমা: ${currency} ${formatMoney(paidAmount)}\nএই মেমোর বাকি: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
     } else if (isFullyDue) {
-      text += `মেমো ধরন: বাকি বিক্রয় মেমো (DUE MEMO)\nবাকির পরিমাণ: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `মেমো ধরন: বাকি বিক্রয় মেমো\nবাকির পরিমাণ: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
     } else {
-      text += `লেনদেন: ${biz.features.isNgoSomity ? 'কিস্তি ও সঞ্চয় রসিদ' : 'টাকা জমা রসিদ (MONEY RECEIPT)'}\nজমা পরিমাণ: ${currency} ${formatMoney(transaction.amount)}\n${savingsAmt > 0 ? `সঞ্চয় জমা: ${currency} ${formatMoney(savingsAmt)}\n` : ''}অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `লেনদেন: ${biz.features.isNgoSomity ? 'কিস্তি ও সঞ্চয় রসিদ' : 'টাকা জমা রসিদ'}\nজমা পরিমাণ: ${currency} ${formatMoney(transaction.amount)}\n${savingsAmt > 0 ? `সঞ্চয় জমা: ${currency} ${formatMoney(savingsAmt)}\n` : ''}${savingsAmt < 0 ? `সঞ্চয় উত্তোলন: ${currency} ${formatMoney(Math.abs(savingsAmt))}\n` : ''}অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(customer.balance)}\n`;
     }
 
     text += `তারিখ: ${formatBanglaDate(transaction.date)} (${transaction.time})\n\n${store.footerNote || 'ধন্যবাদ!'}`;
+    return text;
+  };
+
+  const whatsappHref = (() => {
+    const rawDigits = (customer.phone || '').replace(/\D/g, '');
+    const waPhone = rawDigits.length === 11 && rawDigits.startsWith('01') ? `88${rawDigits}` : rawDigits;
+    const msg = encodeURIComponent(buildReceiptSummaryText());
+    return waPhone ? `https://wa.me/${waPhone}?text=${msg}` : `https://wa.me/?text=${msg}`;
+  })();
+
+  const handleShare = () => {
+    const text = buildReceiptSummaryText();
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -444,14 +463,26 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
 
         {/* Modal Action Bar - Screen Only */}
         <div className="bg-slate-50 px-3 sm:px-6 py-3 border-t border-slate-300 flex flex-col sm:flex-row justify-between items-center gap-2.5 no-print">
-          <button
-            type="button"
-            onClick={handleShare}
-            className="w-full sm:w-auto px-3.5 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span>{copied ? 'কপি হয়েছে!' : 'মেসেজ কপি'}</span>
-          </button>
+          <div className="flex w-full sm:w-auto gap-2">
+            <button
+              type="button"
+              onClick={handleShare}
+              className="flex-1 sm:flex-none px-3.5 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+              <span>{copied ? 'কপি হয়েছে!' : 'কপি'}</span>
+            </button>
+
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 sm:flex-none px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>WhatsApp</span>
+            </a>
+          </div>
 
           <div className="flex w-full sm:w-auto gap-2">
             <button

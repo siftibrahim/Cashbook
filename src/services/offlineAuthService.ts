@@ -81,11 +81,14 @@ export function getOfflineCredentialsList(): OfflineCredentialRecord[] {
  * Stores or updates a user's offline credential hash upon online login/registration
  */
 export async function saveOfflineCredential(user: any, rawPin: string): Promise<void> {
-  if (!user || !user.id || !rawPin) return;
+  if (!user || !user.id || !rawPin || rawPin.trim().length < 4) return;
+  if (user.role === 'super_admin' || user.role === 'staff' || user.id === 'usr_super_admin') return;
 
   try {
     const cleanPhone = (user.phone || '').trim();
     const normPhone = normalizePhoneNumber(cleanPhone);
+    const rawEmail = (user.email || '').trim().toLowerCase();
+    const cleanEmail = /^(\d{10,13}|usr_[a-z0-9_]+)@twing\.com$/i.test(rawEmail) ? '' : rawEmail;
     const salt = generateSalt();
     const pinHash = await hashPinWithSalt(rawPin, salt);
 
@@ -93,22 +96,23 @@ export async function saveOfflineCredential(user: any, rawPin: string): Promise<
       userId: user.id,
       phone: cleanPhone,
       normalizedPhone: normPhone,
-      email: (user.email || '').trim().toLowerCase(),
+      email: cleanEmail,
       shopName: user.shopName || user.shop_name || 'আমার দোকান',
       name: user.name || 'দোকানদার',
-      role: user.role || 'user',
+      role: 'user',
       salt,
       pinHash,
       userData: {
         id: user.id,
         name: user.name,
         phone: cleanPhone,
-        email: user.email,
+        email: cleanEmail,
         shopName: user.shopName || user.shop_name,
-        role: user.role || 'user',
-        subscriptionPlan: user.subscriptionPlan || 'ফ্রি ট্রায়াল (১৪ দিন)',
-        subscriptionStatus: user.subscriptionStatus || 'trial',
-        subscriptionExpiresAt: user.subscriptionExpiresAt || Date.now() + 14 * 86400000,
+        businessType: user.businessType || 'grocery',
+        role: 'user',
+        subscriptionPlan: user.subscriptionPlan || 'ফ্রি আনলিমিটেড',
+        subscriptionStatus: user.subscriptionStatus || 'active',
+        subscriptionExpiresAt: user.subscriptionExpiresAt || 0,
       },
       lastLoginAt: Date.now(),
     };
@@ -117,8 +121,8 @@ export async function saveOfflineCredential(user: any, rawPin: string): Promise<
     const existingIndex = list.findIndex(
       (c) =>
         c.userId === user.id ||
-        (normPhone && c.normalizedPhone && normPhone === c.normalizedPhone) ||
-        (user.email && c.email === user.email.toLowerCase())
+        (normPhone && c.normalizedPhone && normPhone.length >= 10 && c.normalizedPhone === normPhone) ||
+        (cleanEmail && c.email === cleanEmail)
     );
 
     if (existingIndex >= 0) {
@@ -143,8 +147,8 @@ export async function verifyOfflinePinLogin(
   const cleanIdent = identifier.trim().toLowerCase();
   const normPhone = normalizePhoneNumber(cleanIdent);
 
-  if (!cleanIdent || !rawPin) {
-    return { success: false, error: 'মোবাইল নম্বর ও গোপন পিন দিন' };
+  if (!cleanIdent || !rawPin || rawPin.trim().length < 4) {
+    return { success: false, error: 'মোবাইল নম্বর ও সঠিক গোপন পিন দিন' };
   }
 
   const list = getOfflineCredentialsList();
@@ -156,7 +160,16 @@ export async function verifyOfflinePinLogin(
   }
 
   const matchedRecord = list.find((c) => {
-    if (normPhone && c.normalizedPhone && normPhone.length >= 6 && c.normalizedPhone.endsWith(normPhone.slice(-10))) {
+    if (c.role === 'super_admin' || c.role === 'staff' || c.userId === 'usr_super_admin') {
+      return false;
+    }
+    if (
+      normPhone &&
+      c.normalizedPhone &&
+      normPhone.length >= 10 &&
+      c.normalizedPhone.length >= 10 &&
+      c.normalizedPhone.slice(-10) === normPhone.slice(-10)
+    ) {
       return true;
     }
     if (c.email && c.email.toLowerCase() === cleanIdent) {

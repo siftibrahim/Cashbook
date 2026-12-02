@@ -1,19 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import {
-  ShieldAlert,
-  KeyRound,
   Mail,
   Phone,
   User,
-  Lock,
-  Eye,
-  EyeOff,
   Save,
-  CheckCircle2,
-  AlertTriangle,
   RefreshCw,
-  Sparkles,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 import { adminApi } from '../../services/apiService';
 
@@ -31,9 +24,6 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
   const [name, setName] = useState('সুপার অ্যাডমিন');
   const [email, setEmail] = useState(currentUserEmail || 'siftibrahim@gmail.com');
   const [phone, setPhone] = useState('01306908115');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -65,31 +55,22 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
       return;
     }
 
-    if (password && password.length < 6) {
-      onShowToast('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
-      return;
-    }
-
-    if (password && password !== confirmPassword) {
-      onShowToast('পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড মেলেনি');
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    if (cleanPhone.length !== 11 || !cleanPhone.startsWith('01')) {
+      onShowToast('অনুগ্রহ করে সঠিক ১১ ডিজিটের OTP মোবাইল নম্বর লিখুন (যেমন: 01306908115)');
       return;
     }
 
     setIsSaving(true);
     try {
-      const payload: any = {
+      const payload = {
         name: name.trim(),
         email: email.trim().toLowerCase(),
-        phone: phone.trim(),
+        phone: cleanPhone,
       };
-      if (password.trim()) {
-        payload.password = password.trim();
-      }
 
       const res = await adminApi.updateSuperAdminCredentials(payload);
-      onShowToast(res.message || '✅ সুপার অ্যাডমিন জিমেইল ও ক্রেডেনশিয়ালস সফলভাবে আপডেট হয়েছে!');
-      setPassword('');
-      setConfirmPassword('');
+      onShowToast(res.message || '✅ সুপার অ্যাডমিন প্রোফাইল ও OTP নম্বর সফলভাবে আপডেট হয়েছে!');
       if (onUpdateEmailSuccess && res.updatedEmail) {
         onUpdateEmailSuccess(res.updatedEmail);
       }
@@ -119,13 +100,13 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-              <span>সুপার অ্যাডমিন সিকিউরিটি ও জিমেইল সেটিংস</span>
+              <span>সুপার অ্যাডমিন OTP-Only সিকিউরিটি সেটিংস</span>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-black border border-amber-500/40">
-                Master Credentials
+                Passwordless OTP
               </span>
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              সুপার অ্যাডমিন ইমেইল (Gmail), লগইন পাসওয়ার্ড ও মাস্টার পিন পরিবর্তন করুন
+              সুপার অ্যাডমিন প্রোফাইল এবং লগইন OTP গ্রহণ করার নিবন্ধিত মোবাইল নম্বর পরিচালনা করুন
             </p>
           </div>
         </div>
@@ -133,6 +114,21 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold shrink-0">
           <ShieldCheck className="w-4 h-4 text-amber-400" />
           <span>রোল: Super Admin</span>
+        </div>
+      </div>
+
+      {/* Passwordless Security Info */}
+      <div className="p-4 sm:p-5 rounded-3xl bg-emerald-950/30 border border-emerald-500/30 flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30">
+          <Smartphone className="w-5 h-5" />
+        </div>
+        <div>
+          <h3 className="text-xs sm:text-sm font-black text-emerald-300">
+            🔐 সম্পূর্ণ পাসওয়ার্ডবিহীন (Passwordless OTP-Only) নিরাপত্তা সক্রিয়
+          </h3>
+          <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+            সর্বোচ্চ নিরাপত্তার জন্য সুপার অ্যাডমিন অ্যাকাউন্টের কোনো পাসওয়ার্ড সংরক্ষিত থাকে না। শুধুমাত্র নিচের নিবন্ধিত মোবাইল নম্বরে তাৎক্ষণিক SMS OTP কোড যাচাই করেই প্যানেলে প্রবেশ করা যাবে। ভুল OTP বা পাসওয়ার্ড দিয়ে প্রবেশ সম্পূর্ণ নিষিদ্ধ।
+          </p>
         </div>
       </div>
 
@@ -157,7 +153,7 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <Mail className="w-3.5 h-3.5 text-indigo-400" />
-              <span>অ্যাডমিন জিমেইল / ইমেইল (লগইন ইউজারনেম) *</span>
+              <span>অ্যাডমিন জিমেইল / ইমেইল *</span>
             </label>
             <input
               type="email"
@@ -168,64 +164,27 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
               className="w-full bg-slate-900 border border-indigo-500/50 rounded-xl px-3.5 py-2.5 text-xs text-indigo-200 font-bold focus:outline-none focus:border-indigo-400"
             />
             <p className="text-[10px] text-slate-400">
-              এই জিমেইলটি দিয়েই আপনি অ্যাডমিন প্যানেলে লগইন করবেন।
+              সুপার অ্যাডমিন প্রোফাইল ও অ্যাক্টিভিটি লগে এই ইমেইল প্রদর্শিত হয়।
             </p>
           </div>
 
           {/* Phone */}
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <Phone className="w-3.5 h-3.5 text-indigo-400" />
-              <span>ফোন নম্বর</span>
+              <Phone className="w-3.5 h-3.5 text-amber-400" />
+              <span>লগইন OTP গ্রহণ করার নিবন্ধিত মোবাইল নম্বর (১১ ডিজিট) *</span>
             </label>
             <input
               type="text"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01306908115"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono"
+              required
+              className="w-full bg-slate-900 border border-amber-500/40 rounded-xl px-3.5 py-2.5 text-xs text-amber-200 focus:outline-none focus:border-amber-400 font-mono font-bold"
             />
-          </div>
-
-          {/* New Password */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-indigo-400" />
-                <span>নতুন মাস্টার পাসওয়ার্ড (ঐচ্ছিক)</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium cursor-pointer"
-              >
-                {showPassword ? 'লুকান' : 'দেখান'}
-              </button>
-            </div>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="পাসওয়ার্ড পরিবর্তন না করতে চাইলে খালি রাখুন"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-          </div>
-
-          {/* Confirm Password */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-indigo-400" />
-              <span>পাসওয়ার্ড নিশ্চিত করুন</span>
-            </label>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"
-            />
+            <p className="text-[10px] text-amber-300/80">
+              ⚠️ সতর্কতা: প্রতিবার সুপার অ্যাডমিন লগইনের সময় এই মোবাইল নম্বরে ৬-সংখ্যার SMS OTP পাঠানো হবে।
+            </p>
           </div>
         </div>
 

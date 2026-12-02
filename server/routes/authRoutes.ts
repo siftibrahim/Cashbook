@@ -3,11 +3,12 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import {
   COLLECTIONS,
+  FieldValue,
   col,
   docToObject,
   stripSensitiveUserFields,
+  sanitizeAutoEmail,
   getSystemConfig,
-  setSystemConfig,
   deleteDocsByQuery,
 } from '../db';
 import { generateToken, AuthenticatedRequest, authenticateUser, SUPER_ADMIN_EMAILS } from '../authMiddleware';
@@ -71,6 +72,15 @@ function checkRateLimit(
   windowMs: number = 15 * 60 * 1000
 ): { isBlocked: boolean; remainingAttempts: number; retryAfterSec: number } {
   const now = Date.now();
+
+  if (authRateLimitMap.size > 500) {
+    for (const [k, rec] of authRateLimitMap.entries()) {
+      if (now - rec.firstAttempt > windowMs && (!rec.lockedUntil || rec.lockedUntil <= now)) {
+        authRateLimitMap.delete(k);
+      }
+    }
+  }
+
   const record = authRateLimitMap.get(key);
 
   if (!record) {
@@ -104,18 +114,221 @@ function checkRateLimit(
   return { isBlocked: false, remainingAttempts: maxAttempts - record.count, retryAfterSec: 0 };
 }
 
+function safeCompareOtp(candidate: string, expected: string): boolean {
+  const a = Buffer.from(String(candidate || '').trim(), 'utf8');
+  const b = Buffer.from(String(expected || '').trim(), 'utf8');
+  if (!a.length || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function isRateLimited(
+  key: string,
+  maxAttempts: number = 10,
+  windowMs: number = 15 * 60 * 1000
+): { isBlocked: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const record = authRateLimitMap.get(key);
+  if (!record) return { isBlocked: false, retryAfterSec: 0 };
+  if (record.lockedUntil && record.lockedUntil > now) {
+    return { isBlocked: true, retryAfterSec: Math.ceil((record.lockedUntil - now) / 1000) };
+  }
+  if (now - record.firstAttempt > windowMs) {
+    authRateLimitMap.delete(key);
+    return { isBlocked: false, retryAfterSec: 0 };
+  }
+  if (record.count >= maxAttempts) {
+    record.lockedUntil = now + windowMs;
+    return { isBlocked: true, retryAfterSec: Math.ceil(windowMs / 1000) };
+  }
+  return { isBlocked: false, retryAfterSec: 0 };
+}
+
+function recordRateFailure(
+  key: string,
+  maxAttempts: number = 10,
+  windowMs: number = 15 * 60 * 1000
+): { isBlocked: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const record = authRateLimitMap.get(key);
+  if (!record || now - record.firstAttempt > windowMs) {
+    authRateLimitMap.set(key, { count: 1, firstAttempt: now });
+    return { isBlocked: false, retryAfterSec: 0 };
+  }
+  record.count += 1;
+  if (record.count >= maxAttempts) {
+    record.lockedUntil = now + windowMs;
+    return { isBlocked: true, retryAfterSec: Math.ceil(windowMs / 1000) };
+  }
+  return { isBlocked: false, retryAfterSec: 0 };
+}
+
 function clearRateLimit(key: string) {
   authRateLimitMap.delete(key);
 }
 
-async function findAllUsers(): Promise<any[]> {
-  const snap = await col(COLLECTIONS.USERS).get();
-  return snap.docs.map((d) => docToObject(d)!);
+async function getDynamicSuperAdminConfig(): Promise<{ phone: string; email: string; name: string }> {
+  const [adminSnap, secCfg] = await Promise.all([
+    col(COLLECTIONS.USERS).doc('usr_super_admin').get(),
+    getSystemConfig<any>('super_admin_security'),
+  ]);
+  const row = adminSnap.exists ? adminSnap.data() || {} : {};
+  const phone = normalizePhone(String(row.phone || secCfg?.phone || '01306908115')) || '01306908115';
+  const email = String(row.email || secCfg?.email || DEFAULT_ADMIN_EMAIL || 'siftraihan@gmail.com')
+    .trim()
+    .toLowerCase();
+  const name = String(row.name || secCfg?.name || 'সুপার অ্যাডমিন').trim();
+  return { phone, email, name };
 }
 
-async function findAllStaff(): Promise<any[]> {
-  const snap = await col(COLLECTIONS.STAFF).get();
-  return snap.docs.map((d) => docToObject(d)!);
+function isDynamicSuperAdminIdentifier(identifier: string, saCfg?: { phone: string; email: string }): boolean {
+  if (isSuperAdminIdentifierOrPhone(identifier)) return true;
+  if (!identifier || !saCfg) return false;
+  const raw = identifier.trim().toLowerCase();
+  const digits = normalizePhone(raw);
+  const clean10 = digits.length >= 10 ? digits.slice(-10) : '';
+  if (saCfg.email && raw === saCfg.email.toLowerCase()) return true;
+  if (saCfg.phone && (digits === saCfg.phone || (clean10 && saCfg.phone.endsWith(clean10)))) return true;
+  return false;
+}
+
+function mergeDocsById(snaps: FirebaseFirestore.QuerySnapshot[]): any[] {
+  const map = new Map<string, any>();
+  for (const snap of snaps) {
+    for (const d of snap.docs) {
+      const obj = docToObject(d);
+      if (obj && obj.id) map.set(obj.id, obj);
+    }
+  }
+  return Array.from(map.values());
+}
+
+async function queryUserCandidates(params: {
+  rawIdentifier?: string;
+  cleanEmail?: string;
+  cleanPhone?: string;
+  clean10?: string;
+  phoneDerivedEmail?: string;
+}): Promise<any[]> {
+  const { rawIdentifier = '', cleanEmail = '', cleanPhone = '', clean10 = '', phoneDerivedEmail = '' } = params;
+  const phoneVariants = Array.from(
+    new Set(
+      [
+        cleanPhone,
+        rawIdentifier.trim(),
+        clean10,
+        clean10 ? `0${clean10}` : '',
+        cleanPhone ? `88${cleanPhone}` : '',
+        cleanPhone ? `+88${cleanPhone}` : '',
+      ].filter((v) => v && v.length >= 6)
+    )
+  ).slice(0, 10);
+
+  const emailVariants = Array.from(new Set([cleanEmail, phoneDerivedEmail].filter(Boolean))).slice(0, 10);
+  const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+
+  if (phoneVariants.length === 1) {
+    queries.push(col(COLLECTIONS.USERS).where('phone', '==', phoneVariants[0]).get());
+  } else if (phoneVariants.length > 1) {
+    queries.push(col(COLLECTIONS.USERS).where('phone', 'in', phoneVariants).get());
+  }
+
+  if (emailVariants.length === 1) {
+    queries.push(col(COLLECTIONS.USERS).where('email', '==', emailVariants[0]).get());
+  } else if (emailVariants.length > 1) {
+    queries.push(col(COLLECTIONS.USERS).where('email', 'in', emailVariants).get());
+  }
+
+  const trimmedRaw = rawIdentifier.trim();
+  if (trimmedRaw.length > 2 && !trimmedRaw.includes('@') && !cleanPhone) {
+    queries.push(col(COLLECTIONS.USERS).where('name', '==', trimmedRaw).limit(5).get());
+  }
+
+  const results = await Promise.all(queries);
+  const merged = mergeDocsById(results);
+
+  if (trimmedRaw && !trimmedRaw.includes('/') && trimmedRaw.length <= 64) {
+    const byId = await col(COLLECTIONS.USERS).doc(trimmedRaw).get();
+    if (byId.exists) {
+      const obj = docToObject(byId);
+      if (obj && !merged.some((u) => u.id === obj.id)) merged.push(obj);
+    }
+  }
+
+  return merged;
+}
+
+async function queryStaffCandidates(params: {
+  cleanEmail?: string;
+  cleanPhone?: string;
+  rawIdentifier?: string;
+}): Promise<any[]> {
+  const { cleanEmail = '', cleanPhone = '', rawIdentifier = '' } = params;
+  const phoneVariants = Array.from(
+    new Set(
+      [
+        cleanPhone,
+        rawIdentifier.trim(),
+        cleanPhone ? `88${cleanPhone}` : '',
+        cleanPhone ? `+88${cleanPhone}` : '',
+      ].filter((v) => v && v.length >= 6)
+    )
+  ).slice(0, 10);
+
+  const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+  if (phoneVariants.length === 1) {
+    queries.push(col(COLLECTIONS.STAFF).where('phone', '==', phoneVariants[0]).get());
+  } else if (phoneVariants.length > 1) {
+    queries.push(col(COLLECTIONS.STAFF).where('phone', 'in', phoneVariants).get());
+  }
+  if (cleanEmail) {
+    queries.push(col(COLLECTIONS.STAFF).where('email', '==', cleanEmail).get());
+  }
+
+  const results = await Promise.all(queries);
+  const merged = mergeDocsById(results);
+
+  const trimmedRaw = rawIdentifier.trim();
+  if (trimmedRaw && !trimmedRaw.includes('/') && trimmedRaw.length <= 64) {
+    const byId = await col(COLLECTIONS.STAFF).doc(trimmedRaw).get();
+    if (byId.exists) {
+      const obj = docToObject(byId);
+      if (obj && !merged.some((s) => s.id === obj.id)) merged.push(obj);
+    }
+  }
+
+  return merged;
+}
+
+async function queryOtpCandidates(params: {
+  cleanPhone: string;
+  rawTarget: string;
+  isSuperAdmin: boolean;
+}): Promise<any[]> {
+  const { cleanPhone, rawTarget, isSuperAdmin } = params;
+  const phoneVariants = Array.from(
+    new Set(
+      [
+        cleanPhone,
+        rawTarget.trim(),
+        isSuperAdmin ? '01306908115' : '',
+        cleanPhone ? `88${cleanPhone}` : '',
+        cleanPhone ? `+88${cleanPhone}` : '',
+      ].filter(Boolean)
+    )
+  ).slice(0, 10);
+
+  const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+  if (phoneVariants.length === 1) {
+    queries.push(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', phoneVariants[0]).get());
+  } else if (phoneVariants.length > 1) {
+    queries.push(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', 'in', phoneVariants).get());
+  }
+  if (isSuperAdmin) {
+    queries.push(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin').get());
+  }
+
+  const results = await Promise.all(queries);
+  return mergeDocsById(results);
 }
 
 function matchesUserByIdentifier(u: any, rawIdentifier: string, cleanEmail: string, cleanPhone: string, clean10: string, phoneDerivedEmail: string): boolean {
@@ -176,7 +389,8 @@ router.post('/send-registration-otp', async (req, res) => {
       });
     }
 
-    if (cleanPhone === '01306908115') {
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(cleanPhone, saCfg)) {
       return res.status(400).json({
         error: '❌ এই নম্বরটি সুপার অ্যাডমিন অ্যাকাউন্ট হিসেবে সংরক্ষিত। সুপার অ্যাডমিন প্যানেল থেকে লগইন করুন।',
       });
@@ -190,13 +404,19 @@ router.post('/send-registration-otp', async (req, res) => {
       });
     }
 
-    const cleanEmail = `${cleanPhone}@twing.com`;
+    const legacyDerivedEmail = `${cleanPhone}@twing.com`;
     const clean10 = cleanPhone.slice(-10);
-    const allUsers = await findAllUsers();
-    const exists = allUsers.find((u) => {
+    const candidateUsers = await queryUserCandidates({
+      rawIdentifier: rawPhone,
+      cleanEmail: legacyDerivedEmail,
+      cleanPhone,
+      clean10,
+      phoneDerivedEmail: legacyDerivedEmail,
+    });
+    const exists = candidateUsers.find((u) => {
       const uPhone = normalizePhone(u.phone || '');
       const uEmail = (u.email || '').toLowerCase().trim();
-      return uPhone === cleanPhone || (clean10 && uPhone.endsWith(clean10)) || uEmail === cleanEmail;
+      return uPhone === cleanPhone || (clean10 && uPhone.endsWith(clean10)) || uEmail === legacyDerivedEmail;
     });
 
     if (exists) {
@@ -208,7 +428,7 @@ router.post('/send-registration-otp', async (req, res) => {
     const otpCode = generateOtp();
     const now = Date.now();
     const expiresAt = now + 15 * 60 * 1000;
-    const sessionToken = 'reg_sess_' + now.toString(36) + Math.random().toString(36).substring(2, 8);
+    const sessionToken = 'reg_sess_' + now.toString(36) + crypto.randomBytes(4).toString('hex');
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', cleanPhone));
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'reg_' + cleanPhone));
@@ -216,14 +436,23 @@ router.post('/send-registration-otp', async (req, res) => {
       id: sessionToken,
       phone: cleanPhone,
       userId: 'reg_' + cleanPhone,
+      purpose: 'registration',
       otp: otpCode,
       expiresAt,
       verified: false,
+      attempts: 0,
+      maxAttempts: 5,
       createdAt: now,
     });
 
     const smsText = `Your Twing Hisabi verification OTP is ${otpCode}. Valid for 15 minutes. Do not share this OTP with anyone.`;
-    await sendSmsNotification(cleanPhone, smsText).catch((e) => console.warn('SMS dispatch error:', e));
+    const smsRes = await sendSmsNotification(cleanPhone, smsText);
+    if (!smsRes.success || smsRes.isSimulated) {
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(sessionToken).delete().catch(() => {});
+      return res.status(503).json({
+        error: '⚠️ আপনার মোবাইল নম্বরে SMS OTP পাঠানো সম্ভব হয়নি। SMS গেটওয়ে সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।',
+      });
+    }
 
     const maskedPhone = cleanPhone.substring(0, 3) + '****' + cleanPhone.substring(cleanPhone.length - 4);
 
@@ -266,9 +495,10 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    if (cleanPhone === '01306908115') {
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(cleanPhone, saCfg) || (email && isDynamicSuperAdminIdentifier(String(email), saCfg))) {
       return res.status(400).json({
-        error: '❌ এই নম্বরটি সুপার অ্যাডমিন অ্যাকাউন্ট হিসেবে সংরক্ষিত।',
+        error: '❌ এই তথ্যটি সুপার অ্যাডমিন অ্যাকাউন্ট হিসেবে সংরক্ষিত।',
       });
     }
 
@@ -277,40 +507,74 @@ router.post('/register', async (req, res) => {
     }
 
     const cleanOtp = normalizeBanglaDigits((otp || '').trim());
-    const now = Date.now();
-    let isOtpValid = false;
-
-    if (cleanOtp) {
-      const otpSnap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', cleanPhone).get();
-      const candidates = otpSnap.docs.map((d) => docToObject(d)!);
-      if (sessionToken) {
-        const bySess = await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(sessionToken).get();
-        if (bySess.exists) candidates.push(docToObject(bySess)!);
-      }
-
-      const validOtp = candidates.find(
-        (o) =>
-          (o.phone === cleanPhone || o.userId === 'reg_' + cleanPhone || o.id === sessionToken) &&
-          (o.otp === cleanOtp || o.verified === true) &&
-          Number(o.expiresAt || 0) > now - 30 * 60 * 1000
-      );
-      if (validOtp) isOtpValid = true;
-    }
-
-    if (!isOtpValid) {
+    const cleanSessionToken = String(sessionToken || '').trim();
+    if (!/^\d{6}$/.test(cleanOtp) || !cleanSessionToken) {
       return res.status(400).json({
-        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ ওটিপি কোড! মোবাইলে প্রাপ্ত সঠিক ৬-সংখ্যার কোডটি দিন।',
+        error: '❌ মোবাইল নম্বর ভেরিফিকেশনের জন্য SMS-এ প্রাপ্ত ৬-সংখ্যার OTP কোড আবশ্যক।',
       });
     }
 
-    const cleanEmail = email && email.includes('@') ? email.trim().toLowerCase() : `${cleanPhone}@twing.com`;
-    const allUsers = await findAllUsers();
-    const exists = allUsers.find(
-      (u) => normalizePhone(u.phone || '') === cleanPhone || (cleanEmail && (u.email || '').toLowerCase() === cleanEmail)
+    const now = Date.now();
+    const otpRef = col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(cleanSessionToken);
+    const otpSnap = await otpRef.get();
+    if (!otpSnap.exists) {
+      return res.status(400).json({
+        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ ওটিপি সেশন! অনুগ্রহ করে পুনরায় OTP পাঠান।',
+      });
+    }
+
+    const otpDoc = docToObject(otpSnap)!;
+    const otpAttempts = Number(otpDoc.attempts || 0);
+    if (
+      otpDoc.purpose !== 'registration' ||
+      otpDoc.phone !== cleanPhone ||
+      otpDoc.verified === true ||
+      Number(otpDoc.expiresAt || 0) <= now
+    ) {
+      return res.status(400).json({
+        error: '❌ ওটিপি কোডের মেয়াদ শেষ হয়েছে অথবা নম্বর মেলেনি। পুনরায় OTP পাঠান।',
+      });
+    }
+    if (otpAttempts >= Number(otpDoc.maxAttempts || 5)) {
+      await otpRef.delete().catch(() => {});
+      return res.status(429).json({
+        error: '⚠️ অতিরিক্ত ভুল OTP চেষ্টার কারণে এই কোডটি বাতিল করা হয়েছে। অনুগ্রহ করে নতুন OTP পাঠান।',
+      });
+    }
+
+    if (!safeCompareOtp(cleanOtp, String(otpDoc.otp || ''))) {
+      const nextAttempts = otpAttempts + 1;
+      if (nextAttempts >= Number(otpDoc.maxAttempts || 5)) {
+        await otpRef.delete().catch(() => {});
+        return res.status(429).json({
+          error: '⚠️ অতিরিক্ত ভুল OTP চেষ্টার কারণে এই কোডটি বাতিল করা হয়েছে। অনুগ্রহ করে নতুন OTP পাঠান।',
+        });
+      }
+      await otpRef.set({ attempts: nextAttempts }, { merge: true });
+      return res.status(400).json({
+        error: '❌ ভুল ওটিপি কোড! মোবাইলে প্রাপ্ত সঠিক ৬-সংখ্যার কোডটি দিন।',
+      });
+    }
+
+    const cleanEmail = email && String(email).includes('@') ? sanitizeAutoEmail(email) : '';
+    const legacyDerivedEmail = `${cleanPhone}@twing.com`;
+    const candidateUsers = await queryUserCandidates({
+      rawIdentifier: rawPhone,
+      cleanEmail,
+      cleanPhone,
+      clean10: cleanPhone.slice(-10),
+      phoneDerivedEmail: legacyDerivedEmail,
+    });
+    const exists = candidateUsers.find(
+      (u) =>
+        normalizePhone(u.phone || '') === cleanPhone ||
+        (cleanEmail && (u.email || '').toLowerCase().trim() === cleanEmail)
     );
     if (exists) {
-      return res.status(400).json({ error: 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। দয়া করে লগইন করুন।' });
+      return res.status(400).json({ error: 'এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। দয়া করে লগইন করুন।' });
     }
+
+    await otpRef.delete().catch(() => {});
 
     const passwordHash = await bcrypt.hash(rawPass, 10);
     const userId = 'usr_' + now.toString(36) + Math.random().toString(36).substring(2, 6);
@@ -325,6 +589,7 @@ router.post('/register', async (req, res) => {
       name: cleanName,
       phone: cleanPhone,
       email: cleanEmail,
+      phoneVerified: true,
       passwordHash,
       shopName: cleanShop,
       businessType: resolvedBusinessType,
@@ -420,102 +685,62 @@ router.post('/login', async (req, res) => {
     const rawPassword = (req.body.password || req.body.pin || '').trim();
     const normalizedPassword = normalizeBanglaDigits(rawPassword);
 
-    if (!rawIdentifier || !rawPassword) {
+    if (!rawIdentifier) {
+      return res.status(400).json({ error: 'মোবাইল নম্বর/ইমেইল আবশ্যক' });
+    }
+
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(rawIdentifier, saCfg)) {
+      return res.status(403).json({
+        requiresOtpOnly: true,
+        role: 'super_admin',
+        error: '🔐 সুপার অ্যাডমিনের কোনো পাসওয়ার্ড নেই! শুধুমাত্র মোবাইল OTP ব্যবহার করে প্রবেশ করুন।',
+      });
+    }
+
+    if (!rawPassword) {
       return res.status(400).json({ error: 'মোবাইল নম্বর/ইমেইল এবং পাসওয়ার্ড/পিন আবশ্যক' });
     }
 
     const cleanEmail = rawIdentifier.toLowerCase();
     const cleanPhone = normalizePhone(rawIdentifier);
     const rateLimitKey = `login_${cleanEmail || cleanPhone}_${req.ip}`;
-    const rateLimit = checkRateLimit(rateLimitKey, 30, 2 * 60 * 1000);
+    const rateState = isRateLimited(rateLimitKey, 10, 15 * 60 * 1000);
 
-    if (rateLimit.isBlocked) {
+    if (rateState.isBlocked) {
       return res.status(429).json({
-        error: `⚠️ অতিরিক্ত ভুল চেষ্টার কারণে লগইন সাময়িকভাবে লক করা হয়েছে। অনুগ্রহ করে ${Math.ceil(rateLimit.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
+        error: `⚠️ অতিরিক্ত ভুল চেষ্টার কারণে লগইন সাময়িকভাবে লক করা হয়েছে। অনুগ্রহ করে ${Math.ceil(rateState.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
       });
     }
 
     const now = Date.now();
 
-    // CHECK 1: SUPER ADMIN IDENTIFIER & AUTHENTICATION
-    const superAdminSnap = await col(COLLECTIONS.USERS).doc('usr_super_admin').get();
-    const superAdminDoc = superAdminSnap.exists ? superAdminSnap.data() || {} : {};
-    const secCfg = await getSystemConfig<any>('super_admin_security');
-
-    const superAdminPhone = String(superAdminDoc.phone || secCfg?.phone || '01306908115');
-    const superAdminHash = String(
-      superAdminDoc.passwordHash || superAdminDoc.password_hash || secCfg?.password_hash || secCfg?.passwordHash || ''
-    );
-
-    const isSuperAdminIdentifier =
-      SUPER_ADMIN_EMAILS.includes(cleanEmail) ||
-      cleanEmail === 'siftraihan@gmail.com' ||
-      cleanEmail === 'siftibrahim@gmail.com' ||
-      cleanPhone === '01306908115' ||
-      cleanPhone === '01619665875' ||
-      rawIdentifier.trim().toLowerCase() === 'admin';
-
-    if (isSuperAdminIdentifier) {
-      let isSuperValid = false;
-      if (superAdminHash) {
-        isSuperValid =
-          (await compareAnyPasswordFormat(rawPassword, superAdminHash)) ||
-          (await compareAnyPasswordFormat(normalizedPassword, superAdminHash));
-      }
-
-      if (!isSuperValid) {
-        return res.status(401).json({ error: '❌ সুপার অ্যাডমিন পাসওয়ার্ড সঠিক নয়।' });
-      }
-
-      clearRateLimit(rateLimitKey);
-
-      const cleanAdminPhone = normalizePhone(superAdminPhone) || '01306908115';
-      const otpCode = generateOtp();
-      const expiresAt = now + 15 * 60 * 1000;
-      const tempAuthSession = '2fa_' + now.toString(36) + Math.random().toString(36).substring(2, 8);
-
-      await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin'));
-      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).set({
-        id: tempAuthSession,
-        phone: cleanAdminPhone,
-        userId: 'usr_super_admin',
-        otp: otpCode,
-        expiresAt,
-        verified: false,
-        createdAt: now,
-      });
-
-      const smsText = `Your Twing Hisabi Super Admin OTP is ${otpCode}. Valid for 15 minutes. Do not share this OTP with anyone.`;
-      await sendSmsNotification(cleanAdminPhone, smsText);
-
-      const maskedPhone =
-        cleanAdminPhone.length >= 11
-          ? cleanAdminPhone.substring(0, 3) + '****' + cleanAdminPhone.substring(cleanAdminPhone.length - 4)
-          : cleanAdminPhone;
-
-      return res.json({
-        requires2FA: true,
-        role: 'super_admin',
-        message: `🔐 সুপার অ্যাডমিন সিকিউরিটি 2FA: ড্যাশবোর্ডে প্রবেশের জন্য নিবন্ধিত মোবাইল নম্বরে (${maskedPhone}) ৬-সংখ্যার ওটিপি কোড পাঠানো হয়েছে।`,
-        twoFaSessionToken: tempAuthSession,
-        maskedPhone,
-        phone: cleanAdminPhone,
-      });
-    }
-
-    // CHECK 2: REGULAR SHOP USER AUTHENTICATION
+    // CHECK 2: REGULAR SHOP USER AUTHENTICATION (Super Admin strictly excluded)
     const clean10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : '';
     const phoneDerivedEmail = cleanPhone ? `${cleanPhone}@twing.com` : '';
-    const allUsers = await findAllUsers();
-    const matchingUsers = allUsers
-      .filter((u) => matchesUserByIdentifier(u, rawIdentifier, cleanEmail, cleanPhone, clean10, phoneDerivedEmail))
+    const candidateUsers = await queryUserCandidates({
+      rawIdentifier,
+      cleanEmail,
+      cleanPhone,
+      clean10,
+      phoneDerivedEmail,
+    });
+    const matchingUsers = candidateUsers
+      .filter(
+        (u) =>
+          u.id !== 'usr_super_admin' &&
+          u.role !== 'super_admin' &&
+          !isDynamicSuperAdminIdentifier(u.phone || '', saCfg) &&
+          !isDynamicSuperAdminIdentifier(u.email || '', saCfg) &&
+          matchesUserByIdentifier(u, rawIdentifier, cleanEmail, cleanPhone, clean10, phoneDerivedEmail)
+      )
       .sort((a, b) => Number(b.registeredAt || 0) - Number(a.registeredAt || 0));
 
     const user = matchingUsers[0] || null;
     let isUserMatch = false;
 
     if (user) {
-      const storedHash = user.passwordHash || user.password_hash || user.password || user.pin;
+      const storedHash = String(user.passwordHash || user.password_hash || user.password || user.pin || '').trim();
       if (storedHash) {
         isUserMatch =
           (await compareAnyPasswordFormat(rawPassword, storedHash)) ||
@@ -523,24 +748,15 @@ router.post('/login', async (req, res) => {
       }
       if (
         !isUserMatch &&
-        (user.password === rawPassword ||
-          user.pin === rawPassword ||
-          user.password === normalizedPassword ||
-          user.pin === normalizedPassword)
+        ((typeof user.password === 'string' && user.password.trim() !== '' && (user.password === rawPassword || user.password === normalizedPassword)) ||
+          (typeof user.pin === 'string' && user.pin.trim() !== '' && (user.pin === rawPassword || user.pin === normalizedPassword)))
       ) {
         isUserMatch = true;
       }
     }
 
     if (user && isUserMatch) {
-      authRateLimitMap.delete(rateLimitKey);
-      const isActualAdminAccount =
-        user.id === 'usr_super_admin' ||
-        SUPER_ADMIN_EMAILS.includes(cleanEmail) ||
-        (user.email && SUPER_ADMIN_EMAILS.includes(String(user.email).toLowerCase().trim())) ||
-        cleanPhone === '01306908115' ||
-        cleanPhone === '01619665875';
-      const userRole = isActualAdminAccount ? 'super_admin' : 'user';
+      clearRateLimit(rateLimitKey);
 
       if (user.status === 'suspended') {
         return res.status(403).json({
@@ -548,20 +764,24 @@ router.post('/login', async (req, res) => {
         });
       }
 
-      await col(COLLECTIONS.USERS)
-        .doc(user.id)
-        .set({ lastActiveAt: now, role: userRole }, { merge: true })
-        .catch(() => {});
+      const cleanUserEmail = sanitizeAutoEmail(user.email);
+      const userUpdate: Record<string, any> = { lastActiveAt: now, role: 'user' };
+      if (!user.passwordHash && (user.password || user.pin || user.password_hash)) {
+        userUpdate.passwordHash = await bcrypt.hash(rawPassword, 10);
+        userUpdate.password = FieldValue.delete();
+        userUpdate.pin = FieldValue.delete();
+        userUpdate.password_hash = FieldValue.delete();
+      }
+      await col(COLLECTIONS.USERS).doc(user.id).set(userUpdate, { merge: true }).catch(() => {});
 
       const syncedSub = await SubscriptionEngine.recalculateAndSyncUserSubscription(user.id);
-      clearRateLimit(rateLimitKey);
 
       const token = generateToken({
         userId: user.id,
-        email: user.email,
+        email: cleanUserEmail,
         phone: user.phone,
         name: user.name,
-        role: userRole,
+        role: 'user',
         shopName: user.shopName || user.shop_name,
       });
 
@@ -572,10 +792,10 @@ router.post('/login', async (req, res) => {
           id: user.id,
           name: user.name,
           phone: user.phone,
-          email: user.email,
+          email: cleanUserEmail,
           shopName: user.shopName || user.shop_name,
           businessType: user.businessType || 'grocery',
-          role: userRole,
+          role: 'user',
           status: user.status,
           subscriptionPlan: syncedSub.subscriptionPlan,
           subscriptionStatus: syncedSub.subscriptionStatus,
@@ -585,8 +805,12 @@ router.post('/login', async (req, res) => {
     }
 
     // CHECK 3: STAFF MEMBER AUTHENTICATION
-    const allStaff = await findAllStaff();
-    const staff = allStaff.find(
+    const candidateStaff = await queryStaffCandidates({
+      cleanEmail,
+      cleanPhone,
+      rawIdentifier,
+    });
+    const staff = candidateStaff.find(
       (s) =>
         (String(s.email || '').toLowerCase().trim() === cleanEmail ||
           normalizePhone(s.phone || '') === cleanPhone ||
@@ -596,43 +820,49 @@ router.post('/login', async (req, res) => {
 
     if (staff) {
       let isStaffMatch = false;
-      const staffHash = staff.passwordHash || staff.password_hash || staff.password;
+      const staffHash = String(staff.passwordHash || staff.password_hash || staff.password || '').trim();
       if (staffHash) {
         isStaffMatch = await compareAnyPasswordFormat(rawPassword, staffHash);
       }
 
       if (isStaffMatch) {
         clearRateLimit(rateLimitKey);
-        const targetStaffPhone = normalizePhone(staff.phone) || '01619665875';
+        const targetStaffPhone = normalizePhone(staff.phone);
+        if (!targetStaffPhone || targetStaffPhone.length < 11) {
+          return res.status(400).json({ error: 'স্টাফের বৈধ ১১-সংখ্যার মোবাইল নম্বর কনফিগার করা নেই' });
+        }
         const otpCode = generateOtp();
         const expiresAt = now + 15 * 60 * 1000;
-        const tempAuthSession = '2fa_staff_' + now.toString(36) + Math.random().toString(36).substring(2, 8);
+        const tempAuthSession = '2fa_staff_' + now.toString(36) + crypto.randomBytes(4).toString('hex');
 
         await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', staff.id));
         await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).set({
           id: tempAuthSession,
           phone: targetStaffPhone,
           userId: staff.id,
+          purpose: 'staff_2fa',
           otp: otpCode,
           expiresAt,
           verified: false,
+          attempts: 0,
+          maxAttempts: 5,
           createdAt: now,
         });
 
         const smsText = `Your Twing Hisabi OTP is ${otpCode}. Valid for 15 minutes. Do not share this OTP with anyone.`;
-        await sendSmsNotification(targetStaffPhone, smsText);
+        const smsRes = await sendSmsNotification(targetStaffPhone, smsText);
+        if (!smsRes.success || smsRes.isSimulated) {
+          await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).delete().catch(() => {});
+          return res.status(503).json({ error: '⚠️ স্টাফ 2FA OTP এসএমএস পাঠানো যায়নি। SMS গেটওয়ে পরীক্ষা করুন।' });
+        }
 
-        const maskedPhone =
-          targetStaffPhone.length >= 11
-            ? targetStaffPhone.substring(0, 3) + '****' + targetStaffPhone.substring(targetStaffPhone.length - 4)
-            : targetStaffPhone;
+        const maskedPhone = targetStaffPhone.substring(0, 3) + '****' + targetStaffPhone.substring(targetStaffPhone.length - 4);
 
         return res.json({
           requires2FA: true,
           role: 'staff',
           staffId: staff.id,
           staffName: staff.name,
-          phone: targetStaffPhone,
           maskedPhone,
           message: `🔐 স্টাফ সিকিউরিটি 2FA: প্যানেলে প্রবেশের জন্য আপনার মোবাইলে (${maskedPhone}) ওটিপি কোড পাঠানো হয়েছে।`,
           twoFaSessionToken: tempAuthSession,
@@ -640,6 +870,7 @@ router.post('/login', async (req, res) => {
       }
     }
 
+    recordRateFailure(rateLimitKey, 10, 15 * 60 * 1000);
     return res.status(401).json({ error: '❌ মোবাইল নম্বর অথবা গোপন পিন সঠিক নয়!' });
   } catch (err: any) {
     console.error('Login Error:', err);
@@ -648,98 +879,61 @@ router.post('/login', async (req, res) => {
 });
 
 /**
- * 3. Super Admin Login (Single Master Password + Mandatory 2FA OTP)
+ * 3. Super Admin Login (Strictly Passwordless OTP-Only)
  */
 router.post('/admin-login', async (req, res) => {
   try {
-    const { email, password, identifier, phone } = req.body;
+    const { email, password, identifier, phone } = req.body || {};
 
-    let superAdminEmail = DEFAULT_ADMIN_EMAIL;
-    let superAdminPhone = '01306908115';
-    let superAdminHash = '';
-
-    const adminSnap = await col(COLLECTIONS.USERS).doc('usr_super_admin').get();
-    if (adminSnap.exists) {
-      const row = adminSnap.data() || {};
-      if (row.email) superAdminEmail = String(row.email).toLowerCase();
-      if (row.phone) superAdminPhone = String(row.phone);
-      if (row.passwordHash || row.password_hash) superAdminHash = String(row.passwordHash || row.password_hash);
-    }
-
-    const secCfg = await getSystemConfig<any>('super_admin_security');
-    if (secCfg) {
-      if (secCfg.email && !adminSnap.exists) superAdminEmail = String(secCfg.email).toLowerCase();
-      if (secCfg.phone && !adminSnap.exists) superAdminPhone = String(secCfg.phone);
-      if (!superAdminHash && (secCfg.passwordHash || secCfg.password_hash)) {
-        superAdminHash = String(secCfg.passwordHash || secCfg.password_hash);
-      }
-    }
-
-    const rateLimitKey = `admin_login_${superAdminEmail}_${req.ip}`;
-    const rateLimit = checkRateLimit(rateLimitKey, 5, 15 * 60 * 1000);
-    if (rateLimit.isBlocked) {
-      return res.status(429).json({
-        error: `⚠️ অতিরিক্ত ভুল চেষ্টার কারণে অ্যাডমিন লগইন সাময়িকভাবে লক করা হয়েছে। অনুগ্রহ করে ${Math.ceil(rateLimit.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
+    if (password && String(password).trim() !== '') {
+      return res.status(403).json({
+        requiresOtpOnly: true,
+        error: '🔐 সুপার অ্যাডমিনের কোনো পাসওয়ার্ড নেই! শুধুমাত্র মোবাইল OTP ব্যবহার করে প্রবেশ করুন।',
       });
     }
 
-    const rawId = (identifier || email || phone || '').trim();
-    const cleanId = rawId.toLowerCase();
-    const cleanPhone = normalizePhone(rawId);
-    const cleanPassword = (password || '').trim();
-
-    if (!cleanPassword) {
-      return res.status(400).json({ error: 'সুপার অ্যাডমিন পাসওয়ার্ড প্রদান করুন' });
-    }
-
-    const isIdentifierMatch =
-      !rawId ||
-      cleanId === superAdminEmail.toLowerCase() ||
-      cleanId === 'siftraihan@gmail.com' ||
-      cleanId === 'siftibrahim@gmail.com' ||
-      cleanId === DEFAULT_ADMIN_EMAIL.toLowerCase() ||
-      cleanId === 'admin' ||
-      cleanPhone === '01306908115' ||
-      cleanPhone === normalizePhone(superAdminPhone) ||
-      cleanPhone === '01619665875';
-
-    if (!isIdentifierMatch) {
+    const saCfg = await getDynamicSuperAdminConfig();
+    const rawId = String(identifier || email || phone || '').trim();
+    if (rawId && !isDynamicSuperAdminIdentifier(rawId, saCfg)) {
       return res.status(401).json({ error: '❌ ভুল সুপার অ্যাডমিন মোবাইল নম্বর বা ইমেইল!' });
     }
 
-    const normalizedAdminPass = normalizeBanglaDigits(cleanPassword);
-    let isCredentialValid = false;
-    if (superAdminHash) {
-      isCredentialValid =
-        (await compareAnyPasswordFormat(cleanPassword, superAdminHash)) ||
-        (await compareAnyPasswordFormat(normalizedAdminPass, superAdminHash));
+    const rateLimitKey = `sa_send_otp_${req.ip}`;
+    const rateLimit = checkRateLimit(rateLimitKey, 4, 10 * 60 * 1000);
+    if (rateLimit.isBlocked) {
+      return res.status(429).json({
+        error: `⚠️ অতিরিক্ত OTP অনুরোধের কারণে সাময়িক বিরতি দেওয়া হয়েছে। অনুগ্রহ করে ${Math.ceil(rateLimit.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
+      });
     }
 
-    if (!isCredentialValid) {
-      return res.status(401).json({ error: '❌ সুপার অ্যাডমিন পাসওয়ার্ড সঠিক নয়।' });
-    }
-
-    clearRateLimit(rateLimitKey);
-
-    const cleanAdminPhone = normalizePhone(superAdminPhone) || '01306908115';
+    const cleanAdminPhone = saCfg.phone;
     const otpCode = generateOtp();
     const now = Date.now();
     const expiresAt = now + 15 * 60 * 1000;
-    const tempAuthSession = '2fa_' + now.toString(36) + Math.random().toString(36).substring(2, 8);
+    const tempAuthSession = 'sa_otp_' + now.toString(36) + crypto.randomBytes(4).toString('hex');
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin'));
     await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).set({
       id: tempAuthSession,
       phone: cleanAdminPhone,
       userId: 'usr_super_admin',
+      purpose: 'super_admin_login',
       otp: otpCode,
       expiresAt,
       verified: false,
+      attempts: 0,
+      maxAttempts: 5,
       createdAt: now,
     });
 
-    const smsText = `Your Twing Hisabi OTP is ${otpCode}. Valid for 15 minutes. Do not share this OTP with anyone.`;
+    const smsText = `Your Twing Hisabi Super Admin OTP is ${otpCode}. Valid for 15 minutes. Do not share this OTP with anyone.`;
     const smsRes = await sendSmsNotification(cleanAdminPhone, smsText);
+    if (!smsRes.success || smsRes.isSimulated) {
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).delete().catch(() => {});
+      return res.status(503).json({
+        error: '⚠️ সুপার অ্যাডমিন মোবাইলে OTP এসএমএস পাঠানো সম্ভব হয়নি। SMS গেটওয়ে ও ব্যালেন্স যাচাই করুন।',
+      });
+    }
 
     const maskedPhone =
       cleanAdminPhone.length >= 11
@@ -748,11 +942,11 @@ router.post('/admin-login', async (req, res) => {
 
     return res.json({
       requires2FA: true,
-      message: `🔐 সুপার অ্যাডমিন সিকিউরিটি 2FA: ড্যাশবোর্ডে প্রবেশের জন্য আপনার নিবন্ধিত মোবাইল নম্বরে (${maskedPhone}) একটি ওটিপি কোড পাঠানো হয়েছে।`,
+      requiresOtpOnly: true,
+      message: `🔐 সুপার অ্যাডমিন ওটিপি: ড্যাশবোর্ডে প্রবেশের জন্য আপনার নিবন্ধিত মোবাইল নম্বরে (${maskedPhone}) ৬-সংখ্যার ওটিপি কোড পাঠানো হয়েছে।`,
       twoFaSessionToken: tempAuthSession,
+      sessionToken: tempAuthSession,
       maskedPhone,
-      superAdminEmail,
-      gatewayResponse: smsRes.gatewayResponse,
     });
   } catch (err: any) {
     console.error('Admin Login Error:', err);
@@ -761,56 +955,89 @@ router.post('/admin-login', async (req, res) => {
 });
 
 /**
- * 3.1 2FA OTP Verification & Dashboard Token Issuance (Super Admin & Staff)
+ * 3.1 2FA OTP Verification & Dashboard Token Issuance (Staff 2FA & Session-bound Super Admin OTP)
  */
 router.post('/admin-verify-2fa', async (req, res) => {
   try {
-    const { otp, twoFaSessionToken, role, staffId, phone, trustDevice, deviceFingerprint, deviceName } = req.body;
+    const { otp, twoFaSessionToken, role, staffId, trustDevice, deviceFingerprint, deviceName } = req.body;
     const cleanOtp = normalizeBanglaDigits((otp || '').trim());
+    const cleanSessionToken = String(twoFaSessionToken || '').trim();
 
-    if (!cleanOtp) {
-      return res.status(400).json({ error: 'অনুগ্রহ করে ৬-সংখ্যার OTP কোড লিখুন' });
+    if (!/^\d{6}$/.test(cleanOtp) || !cleanSessionToken) {
+      return res.status(400).json({ error: 'অনুগ্রহ করে সঠিক ৬-সংখ্যার OTP কোড ও সেশন প্রদান করুন' });
     }
 
-    const now = Date.now();
-    const isStaff = role === 'staff' || Boolean(staffId);
-    const cleanPhone = normalizePhone(phone) || (isStaff ? '' : '01306908115');
-    const otpDocsSnap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).get();
-    const matchedOtpDoc = otpDocsSnap.docs
-      .map((d) => docToObject(d)!)
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .find(
-        (o) =>
-          (o.id === twoFaSessionToken ||
-            o.userId === (staffId || (isStaff ? 'staff' : 'usr_super_admin')) ||
-            (cleanPhone && o.phone === cleanPhone)) &&
-          o.otp === cleanOtp &&
-          Number(o.expiresAt || 0) > now
-      );
-
-    if (!matchedOtpDoc) {
-      return res.status(400).json({
-        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ 2FA OTP কোড! মোবাইলে আসা সঠিক কোডটি লিখুন।',
+    const verifyRateKey = `admin_2fa_verify_${cleanSessionToken}_${req.ip}`;
+    const rateState = isRateLimited(verifyRateKey, 10, 15 * 60 * 1000);
+    if (rateState.isBlocked) {
+      return res.status(429).json({
+        error: `⚠️ অতিরিক্ত ভুল OTP চেষ্টার কারণে সাময়িক বিরতি দেওয়া হয়েছে। ${Math.ceil(rateState.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
       });
     }
 
-    await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(matchedOtpDoc.id).set({ verified: true }, { merge: true });
+    const now = Date.now();
+    const otpRef = col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(cleanSessionToken);
+    const otpSnap = await otpRef.get();
+    if (!otpSnap.exists) {
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      return res.status(401).json({
+        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ 2FA OTP কোড! অনুগ্রহ করে নতুন OTP পাঠান।',
+      });
+    }
+
+    const matchedOtpDoc = docToObject(otpSnap)!;
+    const isStaff = role === 'staff' || Boolean(staffId) || String(matchedOtpDoc.userId || '').startsWith('stf_');
+    const attempts = Number(matchedOtpDoc.attempts || 0);
+
+    if (matchedOtpDoc.verified === true || Number(matchedOtpDoc.expiresAt || 0) <= now) {
+      return res.status(401).json({
+        error: '❌ এই OTP কোডের মেয়াদ শেষ হয়ে গেছে! অনুগ্রহ করে নতুন OTP পাঠান।',
+      });
+    }
+
+    if (attempts >= Number(matchedOtpDoc.maxAttempts || 5)) {
+      await otpRef.delete().catch(() => {});
+      return res.status(429).json({
+        error: '⚠️ অতিরিক্ত ভুল OTP চেষ্টার কারণে এই সেশন বাতিল করা হয়েছে। নতুন OTP পাঠান।',
+      });
+    }
+
+    if (isStaff && staffId && matchedOtpDoc.userId !== staffId) {
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      return res.status(401).json({ error: '❌ স্টাফ সেশন মিলছে না!' });
+    }
+    if (!isStaff && matchedOtpDoc.userId !== 'usr_super_admin') {
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      return res.status(401).json({ error: '❌ অবৈধ অ্যাডমিন OTP সেশন!' });
+    }
+
+    if (!safeCompareOtp(cleanOtp, String(matchedOtpDoc.otp || ''))) {
+      const nextAttempts = attempts + 1;
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      if (nextAttempts >= Number(matchedOtpDoc.maxAttempts || 5)) {
+        await otpRef.delete().catch(() => {});
+        return res.status(429).json({
+          error: '⚠️ ৫ বার ভুল OTP দেওয়ায় কোডটি বাতিল করা হয়েছে। অনুগ্রহ করে নতুন OTP পাঠান।',
+        });
+      }
+      await otpRef.set({ attempts: nextAttempts }, { merge: true });
+      return res.status(401).json({
+        error: '❌ ভুল 2FA OTP কোড! মোবাইলে আসা সঠিক ৬-সংখ্যার কোডটি লিখুন।',
+      });
+    }
+
+    await otpRef.delete().catch(() => {});
+    clearRateLimit(verifyRateKey);
 
     if (isStaff) {
-      let staffData: any = null;
-      if (staffId) {
-        const sSnap = await col(COLLECTIONS.STAFF).doc(staffId).get();
-        if (sSnap.exists) staffData = docToObject(sSnap);
+      const resolvedStaffId = String(staffId || matchedOtpDoc.userId || '').trim();
+      const sSnap = resolvedStaffId ? await col(COLLECTIONS.STAFF).doc(resolvedStaffId).get() : null;
+      if (!sSnap || !sSnap.exists) {
+        return res.status(401).json({ error: '❌ স্টাফ অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' });
       }
-      if (!staffData) {
-        staffData = {
-          id: staffId || 'staff_1',
-          name: 'স্টাফ মেম্বার',
-          email: 'staff@twing.com',
-          phone: cleanPhone || '01619665875',
-          role: 'staff',
-          permissions: ['canManageUsers', 'canManageSupport', 'canViewAuditLogs'],
-        };
+      const staffData = docToObject(sSnap)!;
+      if (staffData.status && staffData.status !== 'active') {
+        return res.status(403).json({ error: '⚠️ এই স্টাফ অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।' });
       }
 
       const permissions =
@@ -819,7 +1046,7 @@ router.post('/admin-verify-2fa', async (req, res) => {
           : staffData.permissions || [];
       const token = generateToken({
         userId: staffData.id,
-        email: staffData.email,
+        email: staffData.email || '',
         role: 'staff',
         permissions,
         shopName: 'স্টাফ প্যানেল',
@@ -841,10 +1068,11 @@ router.post('/admin-verify-2fa', async (req, res) => {
       });
     }
 
-    const fingerprint = (deviceFingerprint || '').trim() || 'fp_' + Math.random().toString(36).substring(2, 10);
+    const saCfg = await getDynamicSuperAdminConfig();
+    const fingerprint = (deviceFingerprint || '').trim() || 'fp_' + crypto.randomBytes(6).toString('hex');
     if (trustDevice && fingerprint) {
       const trustedUntil = now + 90 * 86400000;
-      const devId = 'dev_' + now.toString(36) + Math.random().toString(36).substring(2, 6);
+      const devId = 'dev_' + now.toString(36) + crypto.randomBytes(3).toString('hex');
       const userAgent = (req.headers['user-agent'] || '').slice(0, 200);
       const ipAddress = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().slice(0, 50);
 
@@ -866,21 +1094,22 @@ router.post('/admin-verify-2fa', async (req, res) => {
 
     const token = generateToken({
       userId: 'usr_super_admin',
-      email: DEFAULT_ADMIN_EMAIL,
+      email: saCfg.email,
       role: 'super_admin',
       shopName: 'সুপার অ্যাডমিন ড্যাশবোর্ড',
+      permissions: ['*'],
     });
 
     return res.json({
       success: true,
-      message: '✅ 2FA ভেরিফিকেশন সফল! সুপার অ্যাডমিন ড্যাশবোর্ডে প্রবেশ করছেন...',
+      message: '✅ OTP ভেরিফিকেশন সফল! সুপার অ্যাডমিন ড্যাশবোর্ডে প্রবেশ করছেন...',
       token,
       role: 'super_admin',
       deviceFingerprint: fingerprint,
       user: {
         id: 'usr_super_admin',
-        name: 'সুপার অ্যাডমিন',
-        email: DEFAULT_ADMIN_EMAIL,
+        name: saCfg.name,
+        email: saCfg.email,
         role: 'super_admin',
       },
     });
@@ -891,38 +1120,65 @@ router.post('/admin-verify-2fa', async (req, res) => {
 });
 
 /**
- * 3.2 Super Admin Direct Mobile OTP Login (Fixed Phone: 01306908115)
+ * 3.2 Super Admin Passwordless Mobile OTP Login (Send OTP)
  */
-router.post('/super-admin/send-login-otp', async (_req, res) => {
+router.post('/super-admin/send-login-otp', async (req, res) => {
   try {
-    const fixedPhone = '01306908115';
+    const saCfg = await getDynamicSuperAdminConfig();
+    const requestedTarget = String(req.body?.identifier || req.body?.phone || req.body?.email || '').trim();
+    if (requestedTarget && !isDynamicSuperAdminIdentifier(requestedTarget, saCfg)) {
+      return res.status(403).json({
+        error: '❌ অনুমোদিত সুপার অ্যাডমিন তথ্য নয়।',
+      });
+    }
+
+    const sendRateKey = `sa_send_otp_${req.ip}`;
+    const rateLimit = checkRateLimit(sendRateKey, 4, 10 * 60 * 1000);
+    if (rateLimit.isBlocked) {
+      return res.status(429).json({
+        error: `⚠️ অতিরিক্ত OTP অনুরোধের কারণে সাময়িক বিরতি দেওয়া হয়েছে। দয়া করে ${Math.ceil(rateLimit.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
+      });
+    }
+
+    const targetPhone = saCfg.phone;
     const otpCode = generateOtp();
     const now = Date.now();
     const expiresAt = now + 15 * 60 * 1000;
-    const sessionToken = 'sa_otp_' + now.toString(36) + Math.random().toString(36).substring(2, 8);
+    const sessionToken = 'sa_otp_' + now.toString(36) + crypto.randomBytes(4).toString('hex');
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin'));
     await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(sessionToken).set({
       id: sessionToken,
-      phone: fixedPhone,
+      phone: targetPhone,
       userId: 'usr_super_admin',
+      purpose: 'super_admin_login',
       otp: otpCode,
       expiresAt,
       verified: false,
+      attempts: 0,
+      maxAttempts: 5,
       createdAt: now,
     });
 
     const smsMessage = `Your Twing Hisabi Super Admin login OTP is ${otpCode}. Valid for 15 minutes. Do not share this code.`;
-    await sendSmsNotification(fixedPhone, smsMessage);
+    const smsRes = await sendSmsNotification(targetPhone, smsMessage);
+    if (!smsRes.success || smsRes.isSimulated) {
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(sessionToken).delete().catch(() => {});
+      return res.status(503).json({
+        error: '⚠️ সুপার অ্যাডমিন মোবাইলে OTP এসএমএস পাঠানো যায়নি। SMS গেটওয়ে ও ব্যালেন্স পরীক্ষা করুন।',
+      });
+    }
 
-    const maskedPhone = fixedPhone.substring(0, 3) + '****' + fixedPhone.substring(fixedPhone.length - 4);
+    const maskedPhone =
+      targetPhone.length >= 11
+        ? targetPhone.substring(0, 3) + '****' + targetPhone.substring(targetPhone.length - 4)
+        : targetPhone;
 
     return res.json({
       success: true,
-      phone: fixedPhone,
       maskedPhone,
       sessionToken,
-      message: `✅ সুপার অ্যাডমিনের নির্দিষ্ট মোবাইল নম্বরে (${maskedPhone}) ৬ ডিজিটের লগইন OTP পাঠানো হয়েছে!`,
+      message: `✅ সুপার অ্যাডমিনের নিবন্ধিত মোবাইল নম্বরে (${maskedPhone}) ৬ ডিজিটের লগইন OTP পাঠানো হয়েছে!`,
     });
   } catch (err: any) {
     console.error('Super Admin Send Login OTP Error:', err);
@@ -931,42 +1187,80 @@ router.post('/super-admin/send-login-otp', async (_req, res) => {
 });
 
 /**
- * 3.3 Super Admin Verify Mobile OTP & Direct Login
+ * 3.3 Super Admin Verify Mobile OTP & Passwordless Login
  */
 router.post('/super-admin/verify-login-otp', async (req, res) => {
   try {
     const { otp, sessionToken, deviceFingerprint, deviceName, trustDevice } = req.body;
     const cleanOtp = normalizeBanglaDigits((otp || '').trim());
-    const fixedPhone = '01306908115';
+    const cleanSessionToken = String(sessionToken || '').trim();
 
-    if (!cleanOtp) {
-      return res.status(400).json({ error: 'অনুগ্রহ করে মোবাইলে আসা ৬-সংখ্যার OTP কোড লিখুন' });
+    if (!/^\d{6}$/.test(cleanOtp) || !cleanSessionToken) {
+      return res.status(400).json({ error: 'অনুগ্রহ করে মোবাইলে আসা সঠিক ৬-সংখ্যার OTP কোড ও সেশন দিন' });
     }
 
-    const now = Date.now();
-    const otpSnap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin').get();
-    const matched = otpSnap.docs
-      .map((d) => docToObject(d)!)
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .find(
-        (o) =>
-          (o.id === sessionToken || o.userId === 'usr_super_admin' || o.phone === fixedPhone) &&
-          o.otp === cleanOtp &&
-          Number(o.expiresAt || 0) > now
-      );
-
-    if (!matched) {
-      return res.status(400).json({
-        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ OTP কোড! মোবাইলে আসা সঠিক ৬ ডিজিটের কোডটি লিখুন।',
+    const verifyRateKey = `sa_verify_otp_${req.ip}`;
+    const rateState = isRateLimited(verifyRateKey, 10, 15 * 60 * 1000);
+    if (rateState.isBlocked) {
+      return res.status(429).json({
+        error: `⚠️ অতিরিক্ত ভুল OTP চেষ্টার কারণে সাময়িক বিরতি দেওয়া হয়েছে। ${Math.ceil(rateState.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
       });
     }
 
-    await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin')).catch(() => {});
+    const now = Date.now();
+    const otpRef = col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(cleanSessionToken);
+    const otpSnap = await otpRef.get();
 
-    const fingerprint = (deviceFingerprint || '').trim() || 'fp_' + Math.random().toString(36).substring(2, 10);
+    if (!otpSnap.exists) {
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      return res.status(401).json({
+        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ OTP সেশন! অনুগ্রহ করে নতুন OTP পাঠান।',
+      });
+    }
+
+    const otpDoc = docToObject(otpSnap)!;
+    const attempts = Number(otpDoc.attempts || 0);
+
+    if (
+      otpDoc.userId !== 'usr_super_admin' ||
+      otpDoc.verified === true ||
+      Number(otpDoc.expiresAt || 0) <= now
+    ) {
+      return res.status(401).json({
+        error: '❌ এই OTP কোডের মেয়াদ শেষ হয়েছে! অনুগ্রহ করে নতুন OTP পাঠান।',
+      });
+    }
+
+    if (attempts >= Number(otpDoc.maxAttempts || 5)) {
+      await otpRef.delete().catch(() => {});
+      return res.status(429).json({
+        error: '⚠️ অতিরিক্ত ভুল OTP চেষ্টার কারণে এই কোডটি বাতিল করা হয়েছে। অনুগ্রহ করে নতুন OTP পাঠান।',
+      });
+    }
+
+    if (!safeCompareOtp(cleanOtp, String(otpDoc.otp || ''))) {
+      const nextAttempts = attempts + 1;
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      if (nextAttempts >= Number(otpDoc.maxAttempts || 5)) {
+        await otpRef.delete().catch(() => {});
+        return res.status(429).json({
+          error: '⚠️ ৫ বার ভুল OTP দেওয়ায় কোডটি বাতিল করা হয়েছে। অনুগ্রহ করে নতুন OTP পাঠান।',
+        });
+      }
+      await otpRef.set({ attempts: nextAttempts }, { merge: true });
+      return res.status(401).json({
+        error: '❌ ভুল OTP কোড! মোবাইলে আসা সঠিক ৬ ডিজিটের কোডটি লিখুন।',
+      });
+    }
+
+    // Consume OTP before issuing JWT
+    await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin')).catch(() => {});
+    clearRateLimit(verifyRateKey);
+
+    const fingerprint = (deviceFingerprint || '').trim() || 'fp_' + crypto.randomBytes(6).toString('hex');
     if (trustDevice && fingerprint) {
       const trustedUntil = now + 90 * 86400000;
-      const devId = 'dev_' + now.toString(36);
+      const devId = 'dev_' + now.toString(36) + crypto.randomBytes(3).toString('hex');
       await col(COLLECTIONS.TRUSTED_DEVICES)
         .doc(devId)
         .set({
@@ -983,13 +1277,11 @@ router.post('/super-admin/verify-login-otp', async (req, res) => {
         .catch(() => {});
     }
 
-    const adminSnap = await col(COLLECTIONS.USERS).doc('usr_super_admin').get();
-    const adminUser = adminSnap.exists ? adminSnap.data() || {} : {};
-    const adminEmail = adminUser.email || 'siftraihan@gmail.com';
+    const saCfg = await getDynamicSuperAdminConfig();
 
     const token = generateToken({
       userId: 'usr_super_admin',
-      email: adminEmail,
+      email: saCfg.email,
       role: 'super_admin',
       shopName: 'সুপার অ্যাডমিন ড্যাশবোর্ড',
       permissions: ['*'],
@@ -1003,9 +1295,9 @@ router.post('/super-admin/verify-login-otp', async (req, res) => {
       deviceFingerprint: fingerprint,
       user: {
         id: 'usr_super_admin',
-        name: adminUser.name || 'সুপার অ্যাডমিন',
-        email: adminEmail,
-        phone: fixedPhone,
+        name: saCfg.name,
+        email: saCfg.email,
+        phone: saCfg.phone,
         role: 'super_admin',
       },
     });
@@ -1027,10 +1319,22 @@ router.post('/staff-login', async (req, res) => {
 
     const cleanIdentifier = identifier.trim().toLowerCase();
     const cleanPhone = normalizePhone(identifier);
+    const rateLimitKey = `staff_login_${cleanIdentifier || cleanPhone}_${req.ip}`;
+    const rateState = isRateLimited(rateLimitKey, 10, 15 * 60 * 1000);
+    if (rateState.isBlocked) {
+      return res.status(429).json({
+        error: `⚠️ অতিরিক্ত ভুল চেষ্টার কারণে লগইন সাময়িকভাবে লক করা হয়েছে। ${Math.ceil(rateState.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
+      });
+    }
+
     const now = Date.now();
 
-    const allStaff = await findAllStaff();
-    const staff = allStaff.find(
+    const candidateStaff = await queryStaffCandidates({
+      cleanEmail: cleanIdentifier,
+      cleanPhone,
+      rawIdentifier: identifier,
+    });
+    const staff = candidateStaff.find(
       (s) =>
         (String(s.email || '').toLowerCase().trim() === cleanIdentifier ||
           normalizePhone(s.phone || '') === cleanPhone ||
@@ -1039,50 +1343,61 @@ router.post('/staff-login', async (req, res) => {
     );
 
     if (!staff) {
+      recordRateFailure(rateLimitKey, 10, 15 * 60 * 1000);
       return res.status(401).json({ error: '❌ স্টাফ অ্যাকাউন্ট খুঁজে পাওয়া যায়নি অথবা অ্যাকাউন্টটি নিষ্ক্রিয়।' });
     }
 
-    const staffHash = staff.passwordHash || staff.password_hash || staff.password;
+    const staffHash = String(staff.passwordHash || staff.password_hash || staff.password || '').trim();
     const isMatch = staffHash ? await compareAnyPasswordFormat(password, staffHash) : false;
 
     if (!isMatch) {
+      recordRateFailure(rateLimitKey, 10, 15 * 60 * 1000);
       return res.status(401).json({ error: '❌ ভুল স্টাফ পাসওয়ার্ড!' });
     }
 
-    const targetStaffPhone = normalizePhone(staff.phone) || '01619665875';
+    clearRateLimit(rateLimitKey);
+    const targetStaffPhone = normalizePhone(staff.phone);
+    if (!targetStaffPhone || targetStaffPhone.length < 11) {
+      return res.status(400).json({ error: 'স্টাফের বৈধ ১১-সংখ্যার মোবাইল নম্বর কনফিগার করা নেই' });
+    }
+
     const otpCode = generateOtp();
     const expiresAt = now + 15 * 60 * 1000;
-    const tempAuthSession = '2fa_staff_' + now.toString(36) + Math.random().toString(36).substring(2, 8);
+    const tempAuthSession = '2fa_staff_' + now.toString(36) + crypto.randomBytes(4).toString('hex');
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', staff.id));
     await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).set({
       id: tempAuthSession,
       phone: targetStaffPhone,
       userId: staff.id,
+      purpose: 'staff_2fa',
       otp: otpCode,
       expiresAt,
       verified: false,
+      attempts: 0,
+      maxAttempts: 5,
       createdAt: now,
     });
 
     const smsText = `Your Twing Hisabi OTP is ${otpCode}. Valid for 15 minutes. Do not share this OTP with anyone.`;
     const smsRes = await sendSmsNotification(targetStaffPhone, smsText);
+    if (!smsRes.success || smsRes.isSimulated) {
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(tempAuthSession).delete().catch(() => {});
+      return res.status(503).json({
+        error: '⚠️ স্টাফ 2FA OTP এসএমএস পাঠানো যায়নি। SMS গেটওয়ে ও ব্যালেন্স পরীক্ষা করুন।',
+      });
+    }
 
-    const maskedPhone =
-      targetStaffPhone.length >= 11
-        ? targetStaffPhone.substring(0, 3) + '****' + targetStaffPhone.substring(targetStaffPhone.length - 4)
-        : targetStaffPhone;
+    const maskedPhone = targetStaffPhone.substring(0, 3) + '****' + targetStaffPhone.substring(targetStaffPhone.length - 4);
 
     return res.json({
       requires2FA: true,
       role: 'staff',
       staffId: staff.id,
       staffName: staff.name,
-      phone: targetStaffPhone,
       maskedPhone,
       message: `🔐 স্টাফ সিকিউরিটি 2FA: প্যানেলে প্রবেশের জন্য আপনার মোবাইলে (${maskedPhone}) ওটিপি কোড পাঠানো হয়েছে।`,
       twoFaSessionToken: tempAuthSession,
-      isSimulated: smsRes.isSimulated,
     });
   } catch (err: any) {
     console.error('Staff Login Error:', err);
@@ -1103,6 +1418,9 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
       const staffSnap = await col(COLLECTIONS.STAFF).doc(userId).get();
       if (staffSnap.exists) {
         const s = staffSnap.data() || {};
+        if (s.status && s.status !== 'active') {
+          return res.status(403).json({ error: 'স্টাফ অ্যাকাউন্ট নিষ্ক্রিয় রয়েছে' });
+        }
         const permissions = typeof s.permissions === 'string' ? JSON.parse(s.permissions) : s.permissions || [];
         return res.json({
           user: {
@@ -1117,23 +1435,25 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
           },
         });
       }
+      return res.status(401).json({ error: 'স্টাফ অ্যাকাউন্ট পাওয়া যায়নি' });
     }
 
     const userSnap = await col(COLLECTIONS.USERS).doc(userId).get();
     if (userSnap.exists) {
       const u = docToObject(userSnap)!;
+      const saCfg = await getDynamicSuperAdminConfig();
       const isSuperAdminAccount =
         u.id === 'usr_super_admin' ||
-        (u.email && (u.email.toLowerCase() === 'siftibrahim@gmail.com' || u.email.toLowerCase() === 'admin@twing.com')) ||
-        (u.phone &&
-          (u.phone === '01306908115' ||
-            String(u.phone).replace(/\D/g, '') === '01306908115' ||
-            u.phone === '01619665875' ||
-            String(u.phone).replace(/\D/g, '') === '01619665875'));
+        isDynamicSuperAdminIdentifier(String(u.email || ''), saCfg) ||
+        isDynamicSuperAdminIdentifier(String(u.phone || ''), saCfg);
 
       const effectiveRole = isSuperAdminAccount ? 'super_admin' : 'user';
       if (u.role !== effectiveRole) {
         col(COLLECTIONS.USERS).doc(u.id).set({ role: effectiveRole }, { merge: true }).catch(() => {});
+      }
+
+      if (!isSuperAdminAccount && u.status === 'suspended') {
+        return res.status(403).json({ error: 'অ্যাকাউন্টটি সাময়িক স্থগিত রয়েছে' });
       }
 
       let syncedSub = {
@@ -1151,7 +1471,7 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
           id: u.id,
           name: u.name,
           phone: u.phone,
-          email: u.email,
+          email: isSuperAdminAccount ? u.email : sanitizeAutoEmail(u.email),
           shopName: u.shopName,
           businessType: u.businessType,
           address: u.address,
@@ -1182,58 +1502,53 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
       });
     }
 
-    return res.json({ user: req.user });
+    return res.status(401).json({ error: 'ব্যবহারকারী অ্যাকাউন্ট পাওয়া যায়নি' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 });
 
 /**
- * 6. Change Password Directly (Authenticated or Admin)
+ * 6. Change Password Directly (Regular Shop User Only)
  */
 router.post('/change-password', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { email, newPassword, newPin, pin } = req.body;
     const targetSecret = (newPassword || newPin || pin || '').trim();
-    if (!email || !targetSecret) {
-      return res.status(400).json({ error: 'ইমেইল এবং নতুন গোপন পিন (PIN) আবশ্যক' });
+    if (!targetSecret) {
+      return res.status(400).json({ error: 'নতুন গোপন পিন (PIN) আবশ্যক' });
     }
     if (targetSecret.length < 4) {
       return res.status(400).json({ error: 'গোপন পিন কমপক্ষে ৪ সংখ্যার হতে হবে' });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const isSuperAdminTargetEmail = SUPER_ADMIN_EMAILS.includes(cleanEmail) || cleanEmail === 'admin@twing.com' || cleanEmail === 'siftibrahim@gmail.com';
-    const isCallerSuperAdmin = req.user?.role === 'super_admin' || req.user?.userId === 'usr_super_admin';
+    const saCfg = await getDynamicSuperAdminConfig();
+    const cleanEmail = String(email || req.user?.email || '').trim().toLowerCase();
+    const targetUserId = req.user?.userId || '';
 
-    if (!isCallerSuperAdmin && req.user?.email?.toLowerCase() !== cleanEmail) {
-      return res.status(403).json({ error: '❌ এই অ্যাকাউন্টের পিন পরিবর্তনের অনুমতি নেই' });
+    if (
+      targetUserId === 'usr_super_admin' ||
+      req.user?.role === 'super_admin' ||
+      isDynamicSuperAdminIdentifier(cleanEmail, saCfg)
+    ) {
+      return res.status(403).json({
+        error: '❌ সুপার অ্যাডমিন অ্যাকাউন্টের কোনো পাসওয়ার্ড নেই (শুধুমাত্র OTP দিয়ে লগইন)।',
+      });
     }
 
     const newHash = await bcrypt.hash(targetSecret, 10);
-    const allUsers = await findAllUsers();
-    const matchedUser = allUsers.find((u) => String(u.email || '').toLowerCase().trim() === cleanEmail);
-
-    if (matchedUser) {
-      if (matchedUser.id === 'usr_super_admin' && !isSuperAdminTargetEmail) {
-        return res.status(403).json({ error: '❌ এই অ্যাকাউন্টের পিন পরিবর্তনের অনুমতি নেই' });
-      }
-      await col(COLLECTIONS.USERS).doc(matchedUser.id).set({ passwordHash: newHash }, { merge: true });
-    } else if (isSuperAdminTargetEmail && isCallerSuperAdmin) {
-      await col(COLLECTIONS.USERS).doc('usr_super_admin').set(
+    await col(COLLECTIONS.USERS)
+      .doc(targetUserId)
+      .set(
         {
-          id: 'usr_super_admin',
-          name: 'ইব্রাহিম খলিল',
-          email: cleanEmail,
-          phone: '01306908115',
-          shopName: 'TWING হিসাবি',
           passwordHash: newHash,
-          role: 'super_admin',
-          status: 'active',
+          password: FieldValue.delete(),
+          pin: FieldValue.delete(),
+          password_hash: FieldValue.delete(),
+          lastActiveAt: Date.now(),
         },
         { merge: true }
       );
-    }
 
     return res.json({
       success: true,
@@ -1246,7 +1561,7 @@ router.post('/change-password', authenticateUser, async (req: AuthenticatedReque
 });
 
 /**
- * 7. Send Mobile SMS OTP for Password Reset (User & Super Admin)
+ * 7. Send Mobile SMS OTP for Password Reset (Regular Users & Staff Only)
  */
 router.post('/send-reset-otp', async (req, res) => {
   try {
@@ -1255,6 +1570,14 @@ router.post('/send-reset-otp', async (req, res) => {
 
     if (!rawTarget) {
       return res.status(400).json({ error: 'অনুগ্রহ করে আপনার রেজিস্টার্ড মোবাইল নম্বর বা ইমেইল লিখুন' });
+    }
+
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(rawTarget, saCfg)) {
+      return res.status(403).json({
+        requiresOtpOnly: true,
+        error: '🔐 সুপার অ্যাডমিনের কোনো পাসওয়ার্ড নেই! সরাসরি OTP লগইন ব্যবহার করুন।',
+      });
     }
 
     const cleanPhone = normalizePhone(rawTarget);
@@ -1268,49 +1591,45 @@ router.post('/send-reset-otp', async (req, res) => {
       });
     }
 
-    const isSuperAdmin = isSuperAdminIdentifierOrPhone(rawTarget);
-    let targetUser: any = null;
+    const clean10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
+    const phoneDerivedEmail = cleanPhone ? `${cleanPhone}@twing.com` : '';
+    const candidateUsers = await queryUserCandidates({
+      rawIdentifier: rawTarget,
+      cleanEmail,
+      cleanPhone,
+      clean10,
+      phoneDerivedEmail,
+    });
+    let targetUser: any = candidateUsers
+      .filter((u) => u.id !== 'usr_super_admin' && u.role !== 'super_admin')
+      .sort((a, b) => Number(b.registeredAt || 0) - Number(a.registeredAt || 0))
+      .find((u) => {
+        const uPhone = normalizePhone(u.phone || '');
+        const uEmail = (u.email || '').toLowerCase().trim();
+        return (
+          (cleanEmail && uEmail === cleanEmail) ||
+          (cleanPhone && uPhone === cleanPhone) ||
+          (clean10 && uPhone.endsWith(clean10)) ||
+          u.phone === rawTarget
+        );
+      });
 
-    if (isSuperAdmin) {
-      const adminSnap = await col(COLLECTIONS.USERS).doc('usr_super_admin').get();
-      const adminData = adminSnap.exists ? adminSnap.data() || {} : {};
-      targetUser = {
-        id: 'usr_super_admin',
-        name: adminData.name || 'সুপার অ্যাডমিন',
-        phone: adminData.phone || '01306908115',
-        email: cleanEmail.includes('@') ? cleanEmail : adminData.email || 'siftraihan@gmail.com',
-        role: 'super_admin',
-      };
-    } else {
-      const clean10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
-      const allUsers = await findAllUsers();
-      targetUser = allUsers
-        .filter((u) => u.id !== 'usr_super_admin')
-        .sort((a, b) => Number(b.registeredAt || 0) - Number(a.registeredAt || 0))
-        .find((u) => {
-          const uPhone = normalizePhone(u.phone || '');
-          const uEmail = (u.email || '').toLowerCase().trim();
-          return (
-            (cleanEmail && uEmail === cleanEmail) ||
-            (cleanPhone && uPhone === cleanPhone) ||
-            (clean10 && uPhone.endsWith(clean10)) ||
-            u.phone === rawTarget
-          );
-        });
-
-      if (!targetUser) {
-        const allStaff = await findAllStaff();
-        targetUser = allStaff.find((s) => {
-          const sPhone = normalizePhone(s.phone || '');
-          const sEmail = (s.email || '').toLowerCase().trim();
-          return (
-            (cleanEmail && sEmail === cleanEmail) ||
-            (cleanPhone && sPhone === cleanPhone) ||
-            (clean10 && sPhone.endsWith(clean10)) ||
-            s.phone === rawTarget
-          );
-        });
-      }
+    if (!targetUser) {
+      const candidateStaff = await queryStaffCandidates({
+        cleanEmail,
+        cleanPhone,
+        rawIdentifier: rawTarget,
+      });
+      targetUser = candidateStaff.find((s) => {
+        const sPhone = normalizePhone(s.phone || '');
+        const sEmail = (s.email || '').toLowerCase().trim();
+        return (
+          (cleanEmail && sEmail === cleanEmail) ||
+          (cleanPhone && sPhone === cleanPhone) ||
+          (clean10 && sPhone.endsWith(clean10)) ||
+          s.phone === rawTarget
+        );
+      });
     }
 
     if (!targetUser) {
@@ -1319,52 +1638,50 @@ router.post('/send-reset-otp', async (req, res) => {
       });
     }
 
-    let recipientPhone = normalizePhone(targetUser.phone) || cleanPhone;
-    if (recipientPhone.length === 10 && !recipientPhone.startsWith('0')) {
-      recipientPhone = '0' + recipientPhone;
-    }
-    if (isSuperAdmin) {
-      recipientPhone = targetUser.phone || '01306908115';
-    }
-    if (!recipientPhone || recipientPhone.length < 11) {
-      recipientPhone = isSuperAdmin ? '01306908115' : cleanPhone;
+    const recipientPhone = normalizePhone(targetUser.phone || cleanPhone);
+    if (!recipientPhone || recipientPhone.length !== 11 || !recipientPhone.startsWith('01')) {
+      return res.status(400).json({
+        error: '❌ এই অ্যাকাউন্টে সঠিক ১১-সংখ্যার মোবাইল নম্বর নেই। সুপার অ্যাডমিনের মাধ্যমে পাসওয়ার্ড রিসেট করুন।',
+      });
     }
 
     const otpCode = generateOtp();
     const now = Date.now();
     const expiresAt = now + 15 * 60 * 1000;
-    const otpId = 'otp_' + now.toString(36) + Math.random().toString(36).substring(2, 6);
+    const otpId = 'otp_' + now.toString(36) + crypto.randomBytes(4).toString('hex');
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', recipientPhone)).catch(() => {});
-    if (isSuperAdmin) {
-      await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin')).catch(() => {});
-    }
 
     await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpId).set({
       id: otpId,
       phone: recipientPhone,
-      userId: targetUser.id || (isSuperAdmin ? 'usr_super_admin' : 'unknown'),
+      userId: targetUser.id,
+      purpose: 'password_reset',
       otp: otpCode,
       expiresAt,
       verified: false,
+      attempts: 0,
+      maxAttempts: 5,
       createdAt: now,
     });
 
     const smsMessage = `Your Twing Hisabi password reset OTP is ${otpCode}. Valid for 15 minutes. Do not share with anyone.`;
-    await sendSmsNotification(recipientPhone, smsMessage);
+    const smsRes = await sendSmsNotification(recipientPhone, smsMessage);
+    if (!smsRes.success || smsRes.isSimulated) {
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpId).delete().catch(() => {});
+      return res.status(503).json({
+        error: '⚠️ আপনার মোবাইলে OTP এসএমএস পাঠানো যায়নি। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন অথবা সুপার অ্যাডমিনকে জানান।',
+      });
+    }
 
-    const maskedPhone =
-      recipientPhone.length >= 11
-        ? recipientPhone.substring(0, 3) + '****' + recipientPhone.substring(recipientPhone.length - 4)
-        : recipientPhone;
+    const maskedPhone = recipientPhone.substring(0, 3) + '****' + recipientPhone.substring(recipientPhone.length - 4);
 
     return res.json({
       success: true,
       message: `✅ আপনার নিবন্ধিত মোবাইল নম্বর (${maskedPhone})-এ ৬-সংখ্যার OTP কোড সফলভাবে পাঠানো হয়েছে!`,
       sessionToken: otpId,
       maskedPhone,
-      phone: recipientPhone,
-      isSuperAdmin,
+      isSuperAdmin: false,
     });
   } catch (err: any) {
     console.error('Send Reset OTP Error:', err);
@@ -1373,49 +1690,92 @@ router.post('/send-reset-otp', async (req, res) => {
 });
 
 /**
- * 8. Verify Mobile SMS OTP
+ * 8. Verify Mobile SMS OTP for Password Reset
  */
 router.post('/verify-reset-otp', async (req, res) => {
   try {
-    const { phone, identifier, otp } = req.body;
+    const { phone, identifier, otp, sessionToken } = req.body;
     const rawTarget = (phone || identifier || '').trim();
     const cleanPhone = normalizePhone(rawTarget);
     const cleanOtp = normalizeBanglaDigits((otp || '').trim());
+    const cleanSessionToken = String(sessionToken || '').trim();
 
-    if (!cleanOtp) {
-      return res.status(400).json({ error: '৬-সংখ্যার OTP কোড প্রদান করুন' });
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ error: '৬-সংখ্যার সঠিক OTP কোড প্রদান করুন' });
     }
 
-    const isSuperAdmin = isSuperAdminIdentifierOrPhone(rawTarget);
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(rawTarget, saCfg)) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিনের পাসওয়ার্ড রিসেট করা যায় না।' });
+    }
+
+    const verifyRateKey = `rst_verify_${cleanSessionToken || cleanPhone}_${req.ip}`;
+    const rateState = isRateLimited(verifyRateKey, 10, 15 * 60 * 1000);
+    if (rateState.isBlocked) {
+      return res.status(429).json({
+        error: `⚠️ অতিরিক্ত ভুল চেষ্টার কারণে সাময়িক বিরতি দেওয়া হয়েছে। ${Math.ceil(rateState.retryAfterSec / 60)} মিনিট পর চেষ্টা করুন।`,
+      });
+    }
+
     const now = Date.now();
-    const snap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).get();
-    const otpRecord = snap.docs
-      .map((d) => docToObject(d)!)
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .find((o) => {
-        const matchTarget =
-          (isSuperAdmin && (o.userId === 'usr_super_admin' || o.phone === '01306908115')) ||
-          o.phone === cleanPhone ||
-          o.phone === rawTarget ||
-          (cleanPhone.length >= 10 && normalizePhone(o.phone || '') === cleanPhone);
-        return matchTarget && o.otp === cleanOtp && Number(o.expiresAt || 0) > now;
-      });
+    let otpRecord: any = null;
+    if (cleanSessionToken) {
+      const snap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(cleanSessionToken).get();
+      if (snap.exists) otpRecord = docToObject(snap);
+    } else if (cleanPhone) {
+      const otpDocs = await queryOtpCandidates({ cleanPhone, rawTarget, isSuperAdmin: false });
+      otpRecord = otpDocs
+        .filter((o) => o.purpose === 'password_reset' && o.userId !== 'usr_super_admin')
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))[0];
+    }
 
-    if (!otpRecord) {
+    if (!otpRecord || otpRecord.userId === 'usr_super_admin' || otpRecord.purpose !== 'password_reset') {
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
       return res.status(400).json({
-        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ OTP কোড! মোবাইলে পাওয়া সঠিক ৬-সংখ্যার কোডটি লিখুন।',
+        error: '❌ ভুল অথবা মেয়াদোত্তীর্ণ OTP সেশন! অনুগ্রহ করে নতুন OTP পাঠান।',
       });
     }
 
-    await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpRecord.id).set({ verified: true }, { merge: true });
-    const resetSessionToken = 'rst_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
+    if (otpRecord.verified === true || Number(otpRecord.expiresAt || 0) <= now) {
+      return res.status(400).json({ error: '❌ ওটিপি কোডের মেয়াদ শেষ হয়েছে। নতুন OTP পাঠান।' });
+    }
+
+    const attempts = Number(otpRecord.attempts || 0);
+    if (attempts >= Number(otpRecord.maxAttempts || 5)) {
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpRecord.id).delete().catch(() => {});
+      return res.status(429).json({ error: '⚠️ অতিরিক্ত ভুল চেষ্টার কারণে এই OTP বাতিল হয়েছে।' });
+    }
+
+    if (!safeCompareOtp(cleanOtp, String(otpRecord.otp || ''))) {
+      const nextAttempts = attempts + 1;
+      recordRateFailure(verifyRateKey, 10, 15 * 60 * 1000);
+      if (nextAttempts >= Number(otpRecord.maxAttempts || 5)) {
+        await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpRecord.id).delete().catch(() => {});
+        return res.status(429).json({ error: '⚠️ ৫ বার ভুল OTP দেওয়ায় কোডটি বাতিল হয়েছে। নতুন OTP পাঠান।' });
+      }
+      await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpRecord.id).set({ attempts: nextAttempts }, { merge: true });
+      return res.status(400).json({
+        error: '❌ ভুল OTP কোড! মোবাইলে পাওয়া সঠিক ৬-সংখ্যার কোডটি লিখুন।',
+      });
+    }
+
+    const resetSessionToken = 'rst_' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex');
+    await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(otpRecord.id).set(
+      {
+        verified: true,
+        resetSessionToken,
+      },
+      { merge: true }
+    );
+    clearRateLimit(verifyRateKey);
 
     return res.json({
       success: true,
       message: '✅ OTP কোড সফলভাবে যাচাই হয়েছে! এবার আপনার নতুন পাসওয়ার্ড লিখুন।',
+      sessionToken: otpRecord.id,
       resetSessionToken,
-      phone: isSuperAdmin ? '01306908115' : cleanPhone || rawTarget,
-      isSuperAdmin,
+      phone: otpRecord.phone,
+      isSuperAdmin: false,
     });
   } catch (err: any) {
     console.error('Verify Reset OTP Error:', err);
@@ -1428,101 +1788,92 @@ router.post('/verify-reset-otp', async (req, res) => {
  */
 router.post('/reset-password-with-otp', async (req, res) => {
   try {
-    const { phone, identifier, otp, newPassword } = req.body;
+    const { phone, identifier, otp, newPassword, sessionToken, resetSessionToken } = req.body;
     const rawTarget = (phone || identifier || '').trim();
     const cleanPhone = normalizePhone(rawTarget);
     const cleanOtp = normalizeBanglaDigits((otp || '').trim());
-    const cleanNewPassword = normalizeBanglaDigits((newPassword || '').trim());
+    const cleanNewPassword = (newPassword || '').trim();
+    const cleanSessionToken = String(sessionToken || '').trim();
+    const cleanResetSessionToken = String(resetSessionToken || '').trim();
 
-    if (!cleanPhone && !rawTarget) {
-      return res.status(400).json({ error: 'মোবাইল নম্বর বা ইমেইল আবশ্যক' });
-    }
     if (!cleanNewPassword || cleanNewPassword.length < 4) {
       return res.status(400).json({ error: 'নতুন পাসওয়ার্ড বা পিন ন্যূনতম ৪ অক্ষরের হতে হবে' });
     }
 
-    const isSuperAdmin = isSuperAdminIdentifierOrPhone(rawTarget);
-    const now = Date.now();
-    const otpSnap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).get();
-    const matchedOtp = otpSnap.docs
-      .map((d) => docToObject(d)!)
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .find((o) => {
-        const matchTarget =
-          (isSuperAdmin && (o.userId === 'usr_super_admin' || o.phone === '01306908115')) ||
-          o.phone === cleanPhone ||
-          o.phone === rawTarget ||
-          (cleanPhone.length >= 10 && normalizePhone(o.phone || '') === cleanPhone);
-        return matchTarget && (o.otp === cleanOtp || o.verified === true) && Number(o.expiresAt || 0) > now - 30 * 60 * 1000;
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(rawTarget, saCfg)) {
+      return res.status(403).json({
+        error: '🔐 সুপার অ্যাডমিন অ্যাকাউন্টের কোনো পাসওয়ার্ড নেই (OTP-only)।',
       });
-
-    if (!matchedOtp) {
-      return res.status(400).json({ error: '❌ অনুগ্রহ করে প্রথমে ওটিপি (OTP) যাচাই করুন।' });
     }
 
-    const newHash = await bcrypt.hash(cleanNewPassword, 10);
-    const cleanEmail = rawTarget.toLowerCase();
-    let updatedUser: any = null;
+    const now = Date.now();
+    let matchedOtp: any = null;
+    if (cleanSessionToken) {
+      const snap = await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(cleanSessionToken).get();
+      if (snap.exists) matchedOtp = docToObject(snap);
+    } else if (cleanPhone) {
+      const otpDocs = await queryOtpCandidates({ cleanPhone, rawTarget, isSuperAdmin: false });
+      matchedOtp = otpDocs
+        .filter((o) => o.purpose === 'password_reset' && o.userId !== 'usr_super_admin')
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))[0];
+    }
 
-    if (isSuperAdmin) {
-      await col(COLLECTIONS.USERS).doc('usr_super_admin').set(
+    if (
+      !matchedOtp ||
+      matchedOtp.userId === 'usr_super_admin' ||
+      matchedOtp.purpose !== 'password_reset' ||
+      matchedOtp.verified !== true ||
+      Number(matchedOtp.expiresAt || 0) <= now
+    ) {
+      return res.status(400).json({ error: '❌ অনুগ্রহ করে প্রথমে সঠিক ওটিপি (OTP) যাচাই করুন।' });
+    }
+
+    const isTokenVerified =
+      (cleanResetSessionToken && safeCompareOtp(cleanResetSessionToken, String(matchedOtp.resetSessionToken || ''))) ||
+      (cleanOtp && safeCompareOtp(cleanOtp, String(matchedOtp.otp || '')));
+
+    if (!isTokenVerified) {
+      return res.status(400).json({ error: '❌ অবৈধ বা মেয়াদোত্তীর্ণ রিসেট সেশন। পুনরায় OTP যাচাই করুন।' });
+    }
+
+    const targetUserId = String(matchedOtp.userId || '').trim();
+    if (!targetUserId || targetUserId === 'usr_super_admin') {
+      return res.status(403).json({ error: '❌ এই অ্যাকাউন্টের পাসওয়ার্ড পরিবর্তন করা যাবে না।' });
+    }
+
+    const userSnap = await col(COLLECTIONS.USERS).doc(targetUserId).get();
+    if (!userSnap.exists) {
+      const staffSnap = await col(COLLECTIONS.STAFF).doc(targetUserId).get();
+      if (!staffSnap.exists) {
+        return res.status(404).json({ error: '❌ কোনো ব্যবহারকারী অ্যাকাউন্ট পাওয়া যায়নি।' });
+      }
+      const newHash = await bcrypt.hash(cleanNewPassword, 10);
+      await col(COLLECTIONS.STAFF).doc(targetUserId).set(
+        { passwordHash: newHash, password: FieldValue.delete(), password_hash: FieldValue.delete(), lastActiveAt: now },
+        { merge: true }
+      );
+    } else {
+      const newHash = await bcrypt.hash(cleanNewPassword, 10);
+      await col(COLLECTIONS.USERS).doc(targetUserId).set(
         {
-          id: 'usr_super_admin',
           passwordHash: newHash,
+          password: FieldValue.delete(),
+          pin: FieldValue.delete(),
+          password_hash: FieldValue.delete(),
           lastActiveAt: now,
-          role: 'super_admin',
         },
         { merge: true }
       );
-      const secExisting = (await getSystemConfig<any>('super_admin_security')) || {};
-      await setSystemConfig(
-        'super_admin_security',
-        { ...secExisting, password_hash: newHash, passwordHash: newHash, updated_at: now },
-        'password_reset'
-      );
-      updatedUser = { id: 'usr_super_admin', role: 'super_admin' };
-    } else {
-      const clean10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : '';
-      const allUsers = await findAllUsers();
-      const candidates = allUsers.filter((u) => {
-        if (u.id === 'usr_super_admin' || u.role === 'super_admin') return false;
-        const uPhone = normalizePhone(u.phone || '');
-        const uEmail = (u.email || '').toLowerCase().trim();
-        return (
-          (cleanPhone && uPhone === cleanPhone) ||
-          (clean10 && uPhone.endsWith(clean10)) ||
-          u.phone === rawTarget ||
-          (cleanEmail && uEmail === cleanEmail)
-        );
-      });
-
-      for (const u of candidates) {
-        await col(COLLECTIONS.USERS).doc(u.id).set(
-          { passwordHash: newHash, role: 'user', lastActiveAt: now },
-          { merge: true }
-        );
-        updatedUser = u;
-      }
     }
 
-    if (!updatedUser) {
-      return res.status(404).json({
-        error: '❌ কোনো ব্যবহারকারী অ্যাকাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সঠিক তথ্য দিন।',
-      });
-    }
-
-    await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', cleanPhone || rawTarget)).catch(() => {});
-    if (isSuperAdmin) {
-      await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('userId', '==', 'usr_super_admin')).catch(() => {});
-    }
+    await col(COLLECTIONS.PASSWORD_RESET_OTPS).doc(matchedOtp.id).delete().catch(() => {});
 
     return res.json({
       success: true,
-      message: isSuperAdmin
-        ? '🎉 সুপার অ্যাডমিন পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে! নতুন পাসওয়ার্ড দিয়ে প্যানেলে লগইন করুন।'
-        : '🎉 পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! আপনার নতুন পাসওয়ার্ড দিয়ে নিজের দোকান অ্যাকাউন্টে লগইন করুন।',
-      phone: isSuperAdmin ? '01306908115' : cleanPhone,
-      isSuperAdmin,
+      message: '🎉 পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! আপনার নতুন পাসওয়ার্ড দিয়ে নিজের দোকান অ্যাকাউন্টে লগইন করুন।',
+      phone: matchedOtp.phone || cleanPhone,
+      isSuperAdmin: false,
     });
   } catch (err: any) {
     console.error('Reset Password with OTP Error:', err);
@@ -1548,47 +1899,36 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 /**
- * 11. Synchronize Client-Side Offline User to Server Store (Firestore)
+ * 11. Synchronize Client-Side User Profile to Server Store (Authenticated Only)
  */
-router.post('/sync-offline-user', async (req, res) => {
+router.post('/sync-offline-user', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { user, pin, password } = req.body;
-    if (!user || !user.phone) {
+    const { user } = req.body;
+    if (!user || !user.id || !user.phone) {
       return res.status(400).json({ error: 'ইউজার ডাটা আবশ্যক' });
     }
+    if (req.user?.userId !== user.id) {
+      return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
+    }
+
     const cleanPhone = normalizePhone(user.phone);
     if (!cleanPhone) {
       return res.status(400).json({ error: 'সঠিক মোবাইল নম্বর আবশ্যক' });
     }
 
-    const rawPass = (password || pin || user.password || user.pin || '').trim();
-    let passHash = user.passwordHash || user.password_hash || '';
-    if (!passHash && rawPass) {
-      passHash = await bcrypt.hash(normalizeBanglaDigits(rawPass), 10);
+    const existingSnap = await col(COLLECTIONS.USERS).doc(user.id).get();
+    if (!existingSnap.exists) {
+      return res.status(404).json({ error: 'ইউজার অ্যাকাউন্ট পাওয়া যায়নি' });
     }
 
-    const allUsers = await findAllUsers();
-    const existing = allUsers.find((u) => normalizePhone(u.phone || '') === cleanPhone || u.id === user.id);
-
-    if (!existing) {
-      const uid = user.id || 'usr_' + Date.now().toString(36);
-      const { password: _pw, pin: _pn, password_hash: _ph, ...restUser } = user;
-      await col(COLLECTIONS.USERS).doc(uid).set(
-        {
-          ...restUser,
-          id: uid,
-          phone: cleanPhone,
-          email: user.email || `${cleanPhone}@twing.com`,
-          passwordHash: passHash,
-          role: user.role === 'super_admin' ? 'user' : user.role || 'user',
-          registeredAt: user.registeredAt || Date.now(),
-          lastActiveAt: Date.now(),
-        },
-        { merge: true }
-      );
-    } else if (passHash && !existing.passwordHash && !existing.password_hash) {
-      await col(COLLECTIONS.USERS).doc(existing.id).set({ passwordHash: passHash }, { merge: true });
-    }
+    await col(COLLECTIONS.USERS).doc(user.id).set(
+      {
+        phone: cleanPhone,
+        email: sanitizeAutoEmail(user.email || existingSnap.data()?.email),
+        lastActiveAt: Date.now(),
+      },
+      { merge: true }
+    );
 
     return res.json({ success: true });
   } catch (err: any) {

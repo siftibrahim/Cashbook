@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Customer, Transaction, StoreProfile } from '../types';
+import { Customer, Transaction, StoreProfile, Product } from '../types';
 import { formatMoney } from '../utils/storage';
 import {
   X,
@@ -34,6 +34,7 @@ interface AnalyticsModalProps {
   customers: Customer[];
   transactions: Record<string, Transaction[]>;
   expenses?: any[];
+  products?: Product[];
   store: StoreProfile;
   onClose: () => void;
 }
@@ -44,6 +45,8 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   isOpen,
   customers,
   transactions,
+  expenses = [],
+  products = [],
   store,
   onClose,
 }) => {
@@ -69,11 +72,54 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
     let totalSales = 0;
     let totalPayments = 0;
+    let estimatedGrossProfit = 0;
+    let trackedCostSalesCount = 0;
+
+    const prodBuyPriceById = new Map<string, number>();
+    const prodBuyPriceByName = new Map<string, number>();
+    for (const p of products || []) {
+      const bp = Number(p.buyPrice || 0);
+      if (bp > 0) {
+        prodBuyPriceById.set(p.id, bp);
+        prodBuyPriceByName.set(p.name.trim().toLowerCase(), bp);
+      }
+    }
 
     allTxs.forEach((tx) => {
-      if (tx.type === 'sale') totalSales += Number(tx.amount || 0);
+      if (tx.type === 'sale') {
+        totalSales += Number(tx.amount || 0);
+        if (Array.isArray(tx.items) && tx.items.length > 0) {
+          let txCost = 0;
+          let txRevenue = 0;
+          let hasCost = false;
+          for (const it of tx.items) {
+            const qty = Number(it.quantity || 0);
+            const itemRev = Number(it.total || Number(it.price || 0) * qty);
+            const unitCost =
+              Number(it.buyPrice || 0) ||
+              (it.productId ? prodBuyPriceById.get(it.productId) || 0 : 0) ||
+              prodBuyPriceByName.get((it.name || '').trim().toLowerCase()) ||
+              0;
+            if (unitCost > 0) {
+              txCost += unitCost * qty;
+              txRevenue += itemRev;
+              hasCost = true;
+            }
+          }
+          if (hasCost) {
+            const discount = Number(tx.discount || 0);
+            estimatedGrossProfit += txRevenue - discount - txCost;
+            trackedCostSalesCount += 1;
+          }
+        }
+      }
       if (tx.type === 'payment') totalPayments += Number(tx.amount || 0);
     });
+
+    const totalExpenses = (expenses || []).reduce(
+      (sum, e) => (e?.type === 'expense' ? sum + Number(e.amount || 0) : sum),
+      0
+    );
 
     const recoveryRate = totalSales > 0 ? Math.min(100, Math.round((totalPayments / totalSales) * 100)) : 100;
 
@@ -86,8 +132,11 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
       totalSales,
       totalPayments,
       recoveryRate,
+      estimatedGrossProfit,
+      trackedCostSalesCount,
+      totalExpenses,
     };
-  }, [customers, allTxs]);
+  }, [customers, allTxs, products, expenses]);
 
   // Daily Chart Data for the selected range
   const chartData = useMemo(() => {
@@ -266,6 +315,36 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               </p>
             </div>
           </div>
+
+          {(stats.trackedCostSalesCount > 0 || stats.totalExpenses > 0) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-xs flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-emerald-800 block">পণ্যের আনুমানিক গ্রস লাভ (ক্রয় বনাম বিক্রয়)</span>
+                  <p className="text-lg sm:text-xl font-black text-emerald-900 mt-0.5">
+                    {currency} {formatMoney(stats.estimatedGrossProfit)}
+                  </p>
+                  <span className="text-[11px] text-emerald-700 font-medium">
+                    {stats.trackedCostSalesCount}টি ক্রয়মূল্য-সংযুক্ত মেমো থেকে হিসাবকৃত
+                  </span>
+                </div>
+                <ArrowUpRight className="w-6 h-6 text-emerald-600 shrink-0" />
+              </div>
+
+              <div className="bg-rose-50/60 p-4 rounded-2xl border border-rose-200 shadow-xs flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-rose-800 block">দোকানের মোট খরচ (ক্যাশ খাতা)</span>
+                  <p className="text-lg sm:text-xl font-black text-rose-900 mt-0.5">
+                    {currency} {formatMoney(stats.totalExpenses)}
+                  </p>
+                  <span className="text-[11px] text-rose-700 font-medium">
+                    নিট ব্যবধান: {currency} {formatMoney(stats.estimatedGrossProfit - stats.totalExpenses)}
+                  </span>
+                </div>
+                <ArrowDownRight className="w-6 h-6 text-rose-600 shrink-0" />
+              </div>
+            </div>
+          )}
 
           {/* Interactive Chart */}
           <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">

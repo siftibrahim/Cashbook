@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import {
+  firestore,
   COLLECTIONS,
   col,
   docToObject,
@@ -238,16 +239,38 @@ router.post('/batch', async (req: AuthenticatedRequest, res: Response) => {
       shopName: req.user?.shopName,
     });
 
+    const candidateRefsMap = new Map<string, FirebaseFirestore.DocumentReference>();
+    for (const p of products) {
+      if (p?.id) {
+        const ref = col(COLLECTIONS.PRODUCTS).doc(String(p.id));
+        candidateRefsMap.set(ref.path, ref);
+      }
+    }
+    const blockedDocPaths = new Set<string>();
+    const uniqueRefs = Array.from(candidateRefsMap.values());
+    for (let i = 0; i < uniqueRefs.length; i += 100) {
+      const chunk = uniqueRefs.slice(i, i + 100);
+      if (!chunk.length) continue;
+      const snaps = await firestore.getAll(...chunk);
+      for (const snap of snaps) {
+        if (snap.exists && snap.data()?.userId && snap.data()?.userId !== userId) {
+          blockedDocPaths.add(snap.ref.path);
+        }
+      }
+    }
+
     const now = Date.now();
     const ops: BatchWriteOperation[] = [];
     for (const p of products) {
       if (!p || !p.name) continue;
       const prodId = p.id || 'prod_' + Math.random().toString(36).substring(2, 8);
+      const prodDocRef = col(COLLECTIONS.PRODUCTS).doc(String(prodId));
+      if (blockedDocPaths.has(prodDocRef.path)) continue;
       const assignedSku = p.sku ? String(p.sku).trim() : `PRD-${Date.now().toString().slice(-6)}`;
       const sale = parseFloat(p.salePrice ?? p.sellPrice) || 0;
       ops.push({
         type: 'set',
-        ref: col(COLLECTIONS.PRODUCTS).doc(prodId),
+        ref: prodDocRef,
         data: {
           id: prodId,
           userId,

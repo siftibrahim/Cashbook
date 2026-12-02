@@ -35,6 +35,16 @@ interface UserManagementTabProps {
   onSendNotificationToUser?: (userId: string, title: string, message: string) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<void>;
   onResetPassword: (email: string, userName?: string) => Promise<{ success: boolean; message: string }>;
+  onResetUserPasswordSms?: (
+    userId: string,
+    newPassword?: string
+  ) => Promise<{
+    success: boolean;
+    smsSent: boolean;
+    maskedPhone: string;
+    tempPin?: string;
+    message: string;
+  }>;
   onShowToast: (msg: string) => void;
 }
 
@@ -48,6 +58,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   onSendNotificationToUser,
   onDeleteUser,
   onResetPassword,
+  onResetUserPasswordSms,
   onShowToast,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,6 +84,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
 
   // Impersonating Loading State
   const [impersonatingUserId, setImpersonatingUserId] = useState<string | null>(null);
+
+  // SMS Password Reset Modal State
+  const [resetModalUser, setResetModalUser] = useState<AppUser | null>(null);
+  const [resetMode, setResetMode] = useState<'auto' | 'custom'>('auto');
+  const [resetCustomPin, setResetCustomPin] = useState('');
+  const [resettingPin, setResettingPin] = useState(false);
+  const [resetResult, setResetResult] = useState<{
+    success: boolean;
+    message: string;
+    tempPin?: string;
+    maskedPhone?: string;
+  } | null>(null);
 
   // New / Edit User Form State
   const [formData, setFormData] = useState<Partial<AppUser>>({});
@@ -158,13 +181,48 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
     onShowToast(`✅ ইউজার "${finalUser.name}" সফলভাবে সংরক্ষিত হয়েছে!`);
   };
 
-  const handlePasswordResetClick = async (u: AppUser) => {
-    if (!u.email) {
-      onShowToast('ইউজারের কোনো ইমেইল ঠিকানা নেই');
+  const handlePasswordResetClick = (u: AppUser) => {
+    setResetModalUser(u);
+    setResetMode('auto');
+    setResetCustomPin('');
+    setResetResult(null);
+  };
+
+  const handleConfirmSmsPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetModalUser) return;
+
+    const cleanCustom = resetMode === 'custom' ? resetCustomPin.trim() : undefined;
+    if (resetMode === 'custom' && (!cleanCustom || cleanCustom.length < 4)) {
+      onShowToast('নতুন গোপন পিন ন্যূনতম ৪ সংখ্যার হতে হবে');
       return;
     }
-    const res = await onResetPassword(u.email, u.name);
-    onShowToast(res.message);
+
+    setResettingPin(true);
+    setResetResult(null);
+    try {
+      const res = onResetUserPasswordSms
+        ? await onResetUserPasswordSms(resetModalUser.id, cleanCustom)
+        : await adminApi.resetUserPassword(resetModalUser.id, cleanCustom);
+
+      setResetResult({
+        success: res.success,
+        message: res.message,
+        tempPin: res.tempPin,
+        maskedPhone: res.maskedPhone,
+      });
+      if (res.success) {
+        onShowToast(res.message);
+      } else {
+        onShowToast(res.message || '❌ পাসওয়ার্ড রিসেট ব্যর্থ হয়েছে');
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'পাসওয়ার্ড রিসেট ও SMS পাঠাতে ব্যর্থ হয়েছে';
+      setResetResult({ success: false, message: `❌ ${msg}` });
+      onShowToast(`❌ ${msg}`);
+    } finally {
+      setResettingPin(false);
+    }
   };
 
   const copyToClipboard = (text: string, label: string) => {
@@ -180,12 +238,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
     try {
       const res = await adminApi.impersonateUser(user.id);
       if (res?.token) {
-        // Backup current admin session
-        const currentToken = localStorage.getItem('twing_auth_token') || '';
-        const currentUser = localStorage.getItem('twing_auth_user') || '';
+        // Backup current admin session using the exact keys read by apiService & App.tsx
+        const currentToken = localStorage.getItem('twing_jwt_token') || '';
+        const currentUser = localStorage.getItem('twing_user_data') || '';
         const currentRole = localStorage.getItem('ibrahim_user_role') || '';
         localStorage.setItem(
-          'admin_impersonator_backup',
+          'twing_impersonator_backup',
           JSON.stringify({
             token: currentToken,
             user: currentUser,
@@ -194,9 +252,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
         );
 
         // Set user session
-        localStorage.setItem('twing_auth_token', res.token);
+        localStorage.setItem('twing_jwt_token', res.token);
         if (res.user) {
-          localStorage.setItem('twing_auth_user', JSON.stringify(res.user));
+          localStorage.setItem('twing_user_data', JSON.stringify(res.user));
         }
         localStorage.setItem('ibrahim_user_role', 'দোকান মালিক');
 
@@ -687,15 +745,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     </button>
                   )}
 
-                  {/* Password Reset */}
-                  {user.email && (
+                  {/* Password Reset via SMS */}
+                  {user.role !== 'super_admin' && (
                     <button
                       type="button"
                       onClick={() => handlePasswordResetClick(user)}
-                      title="পাসওয়ার্ড রিসেট লিংক পাঠান"
-                      className="p-2.5 bg-slate-900 hover:bg-amber-950/50 text-amber-400 border border-slate-800 rounded-xl text-xs font-bold transition cursor-pointer shadow-sm"
+                      title="নতুন পাসওয়ার্ড/পিন রিসেট করে SMS-এ পাঠান"
+                      className="px-2.5 py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-sm"
                     >
-                      <Key className="w-4 h-4" />
+                      <Key className="w-3.5 h-3.5" />
+                      <span>পিন রিসেট</span>
                     </button>
                   )}
 
@@ -1151,6 +1210,167 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                 <span>{sendingNotif ? 'পাঠানো হচ্ছে...' : 'পাঠান'}</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 11. SUPER ADMIN SMS PASSWORD RESET MODAL */}
+      {resetModalUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-[#0F172A] w-full max-w-md rounded-3xl p-6 shadow-2xl border border-amber-500/40 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-black">
+                  <Key className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-white">পাসওয়ার্ড/পিন রিসেট ও SMS প্রেরণ</h4>
+                  <p className="text-xs text-amber-300 font-semibold">
+                    {resetModalUser.name} • {resetModalUser.shopName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalUser(null)}
+                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-3.5 bg-slate-900 rounded-2xl border border-slate-800 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">ইউজারের নিবন্ধিত মোবাইল নম্বর:</span>
+                <span className="font-mono font-black text-emerald-400">{resetModalUser.phone || 'নম্বর নেই'}</span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                নতুন পাসওয়ার্ড/পিন সেভ করার সাথে সাথে ইউজারের এই মোবাইল নম্বরে SMS-এ পাঠিয়ে দেওয়া হবে (ইমেইল না থাকলেও কাজ করবে)।
+              </p>
+            </div>
+
+            {resetResult ? (
+              <div className="space-y-4">
+                <div
+                  className={`p-4 rounded-2xl border text-xs font-bold leading-relaxed ${
+                    resetResult.success
+                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                      : 'bg-rose-950/50 border-rose-500/40 text-rose-300'
+                  }`}
+                >
+                  {resetResult.message}
+                </div>
+
+                {resetResult.success && resetResult.tempPin && (
+                  <div className="p-4 bg-slate-900 border border-amber-500/40 rounded-2xl flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] text-slate-400 block">নতুন পিন (SMS-এ পাঠানো হয়েছে):</span>
+                      <span className="text-xl font-mono font-black tracking-widest text-amber-300">
+                        {resetResult.tempPin}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(resetResult.tempPin || '', 'নতুন পিন')}
+                      className="px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>কপি</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  {!resetResult.success && (
+                    <button
+                      type="button"
+                      onClick={() => setResetResult(null)}
+                      className="px-4 py-2 bg-amber-500 text-slate-950 rounded-xl text-xs font-black cursor-pointer"
+                    >
+                      পুনরায় চেষ্টা করুন
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setResetModalUser(null)}
+                    className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    বন্ধ করুন
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmSmsPasswordReset} className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetMode('auto')}
+                    className={`p-2.5 rounded-xl border font-bold transition cursor-pointer ${
+                      resetMode === 'auto'
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                        : 'bg-slate-900 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    🎲 অটো ৬-সংখ্যার পিন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResetMode('custom')}
+                    className={`p-2.5 rounded-xl border font-bold transition cursor-pointer ${
+                      resetMode === 'custom'
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                        : 'bg-slate-900 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    ✍️ কাস্টম পিন লিখুন
+                  </button>
+                </div>
+
+                {resetMode === 'custom' && (
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">
+                      নতুন গোপন পিন / পাসওয়ার্ড (কমপক্ষে ৪ সংখ্যা/অক্ষর) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={4}
+                      value={resetCustomPin}
+                      onChange={(e) => setResetCustomPin(e.target.value)}
+                      placeholder="যেমন: 482910"
+                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-amber-500/40 rounded-xl text-white font-mono text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setResetModalUser(null)}
+                    className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold hover:bg-slate-700 transition cursor-pointer"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resettingPin}
+                    className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black shadow-lg shadow-amber-500/25 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {resettingPin ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>SMS পাঠানো হচ্ছে...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>রিসেট করে SMS পাঠান</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -1,9 +1,11 @@
 import { Router, Response } from 'express';
 import {
+  firestore,
   COLLECTIONS,
   col,
   docToObject,
   ensureUserDoc,
+  sanitizeAutoEmail,
   commitChunkedOperations,
   BatchWriteOperation,
 } from '../db';
@@ -93,6 +95,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
             showQrOnInvoice: profileRow ? profileRow.showQrOnInvoice !== false : true,
             defaultCreditLimit: Number(profileRow?.defaultCreditLimit) || 10000,
             logoUrl: profileRow?.logoUrl || '',
+            ...(Array.isArray(profileRow?.suppliers) ? { suppliers: profileRow.suppliers } : {}),
             subscriptionExpiresAt: subExpiresAt,
             subscriptionPlan: subPlan,
             subscriptionStatus: subStatus,
@@ -122,6 +125,7 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
           showQrOnInvoice: profileRow.showQrOnInvoice !== false,
           defaultCreditLimit: Number(profileRow.defaultCreditLimit) || 10000,
           logoUrl: profileRow.logoUrl || '',
+          ...(Array.isArray(profileRow.suppliers) ? { suppliers: profileRow.suppliers } : {}),
           subscriptionExpiresAt: subExpiresAt,
           subscriptionPlan: subPlan,
           subscriptionStatus: subStatus,
@@ -175,11 +179,12 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
       showQrOnInvoice,
       defaultCreditLimit,
       logoUrl,
+      suppliers,
     } = req.body;
 
     await ensureUserDoc(userId, {
       name: req.user?.name,
-      email: req.user?.email,
+      email: sanitizeAutoEmail(req.user?.email),
       phone: req.user?.phone,
       shopName: name || req.user?.shopName,
     });
@@ -212,6 +217,7 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
         showQrOnInvoice: showQrOnInvoice !== false,
         defaultCreditLimit: Number(defaultCreditLimit) || 10000,
         logoUrl: logoUrl || existingLogo || '',
+        ...(Array.isArray(suppliers) ? { suppliers } : {}),
         updatedAt: Date.now(),
       },
       { merge: true }
@@ -250,7 +256,7 @@ router.post('/profile-picture', authenticateUser, async (req: AuthenticatedReque
 
     await ensureUserDoc(userId, {
       name: req.user?.name,
-      email: req.user?.email,
+      email: sanitizeAutoEmail(req.user?.email),
       phone: req.user?.phone,
       shopName: req.user?.shopName,
     });
@@ -294,10 +300,64 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
 
     await ensureUserDoc(userId, {
       name: req.user?.name || 'ব্যবহারকারী',
-      email: req.user?.email || `${userId}@twing.com`,
-      phone: req.user?.phone || '01700000000',
+      email: sanitizeAutoEmail(req.user?.email),
+      phone: req.user?.phone || '',
       shopName: store?.name || req.user?.shopName || 'দোকান',
     });
+
+    // Collect all candidate document refs to verify no cross-user doc IDs are overwritten
+    const candidateRefsMap = new Map<string, FirebaseFirestore.DocumentReference>();
+    if (Array.isArray(customers)) {
+      for (const c of customers) {
+        if (c?.id) {
+          const ref = col(COLLECTIONS.CUSTOMERS).doc(String(c.id));
+          candidateRefsMap.set(ref.path, ref);
+        }
+      }
+    }
+    const txListForCheck = transactions
+      ? Array.isArray(transactions)
+        ? transactions
+        : Object.values(transactions).flat()
+      : [];
+    for (const tx of txListForCheck as any[]) {
+      if (tx?.id) {
+        const ref = col(COLLECTIONS.TRANSACTIONS).doc(String(tx.id));
+        candidateRefsMap.set(ref.path, ref);
+      }
+    }
+    if (Array.isArray(expenses)) {
+      for (const exp of expenses) {
+        if (exp?.id) {
+          const ref = col(COLLECTIONS.EXPENSES).doc(String(exp.id));
+          candidateRefsMap.set(ref.path, ref);
+        }
+      }
+    }
+    if (Array.isArray(products)) {
+      for (const p of products) {
+        if (p?.id) {
+          const ref = col(COLLECTIONS.PRODUCTS).doc(String(p.id));
+          candidateRefsMap.set(ref.path, ref);
+        }
+      }
+    }
+
+    const blockedDocPaths = new Set<string>();
+    const uniqueRefs = Array.from(candidateRefsMap.values());
+    for (let i = 0; i < uniqueRefs.length; i += 100) {
+      const chunk = uniqueRefs.slice(i, i + 100);
+      if (!chunk.length) continue;
+      const snaps = await firestore.getAll(...chunk);
+      for (const snap of snaps) {
+        if (snap.exists) {
+          const existingOwner = snap.data()?.userId;
+          if (existingOwner && existingOwner !== userId) {
+            blockedDocPaths.add(snap.ref.path);
+          }
+        }
+      }
+    }
 
     const ops: BatchWriteOperation[] = [];
 
@@ -313,6 +373,7 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
           phone: store.phone || '০১৭০০০০০০০০',
           address: store.address || '',
           ...(store.businessType ? { businessType: store.businessType } : {}),
+          ...(Array.isArray(store.suppliers) ? { suppliers: store.suppliers } : {}),
           currencySymbol: store.currencySymbol || '৳',
           themeColor: store.themeColor || 'teal',
           updatedAt: now,
@@ -324,9 +385,11 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
     if (Array.isArray(customers)) {
       for (const c of customers) {
         if (!c || !c.id) continue;
+        const custDocRef = col(COLLECTIONS.CUSTOMERS).doc(String(c.id));
+        if (blockedDocPaths.has(custDocRef.path)) continue;
         ops.push({
           type: 'set',
-          ref: col(COLLECTIONS.CUSTOMERS).doc(c.id),
+          ref: custDocRef,
           data: {
             id: c.id,
             userId,
@@ -356,9 +419,11 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
       const txList = Array.isArray(transactions) ? transactions : Object.values(transactions).flat();
       for (const tx of txList as any[]) {
         if (!tx || !tx.id) continue;
+        const txDocRef = col(COLLECTIONS.TRANSACTIONS).doc(String(tx.id));
+        if (blockedDocPaths.has(txDocRef.path)) continue;
         ops.push({
           type: 'set',
-          ref: col(COLLECTIONS.TRANSACTIONS).doc(tx.id),
+          ref: txDocRef,
           data: {
             id: tx.id,
             userId,
@@ -378,7 +443,11 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             paidAmount: tx.paidAmount ? parseFloat(tx.paidAmount) : null,
             dueAmount: tx.dueAmount ? parseFloat(tx.dueAmount) : null,
             prevBalance: tx.prevBalance ? parseFloat(tx.prevBalance) : null,
+            ...(tx.deliveryCharge !== undefined ? { deliveryCharge: parseFloat(tx.deliveryCharge) || 0 } : {}),
+            ...(tx.savingsAmount !== undefined ? { savingsAmount: parseFloat(tx.savingsAmount) || 0 } : {}),
+            ...(tx.installmentNo !== undefined ? { installmentNo: Number(tx.installmentNo) } : {}),
             createdAt: tx.createdAt || now,
+            updatedAt: tx.updatedAt || now,
           },
           merge: true,
         });
@@ -388,9 +457,11 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
     if (Array.isArray(expenses)) {
       for (const exp of expenses) {
         if (!exp || !exp.id) continue;
+        const expDocRef = col(COLLECTIONS.EXPENSES).doc(String(exp.id));
+        if (blockedDocPaths.has(expDocRef.path)) continue;
         ops.push({
           type: 'set',
-          ref: col(COLLECTIONS.EXPENSES).doc(exp.id),
+          ref: expDocRef,
           data: {
             id: exp.id,
             userId,
@@ -412,11 +483,13 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
       for (const p of products) {
         if (!p || !p.name) continue;
         const prodId = p.id || 'prod_' + Math.random().toString(36).substring(2, 8);
+        const prodDocRef = col(COLLECTIONS.PRODUCTS).doc(String(prodId));
+        if (blockedDocPaths.has(prodDocRef.path)) continue;
         const assignedSku = p.sku ? String(p.sku).trim() : `PRD-${Date.now().toString().slice(-6)}`;
         const sale = parseFloat(p.salePrice ?? p.sellPrice) || 0;
         ops.push({
           type: 'set',
-          ref: col(COLLECTIONS.PRODUCTS).doc(prodId),
+          ref: prodDocRef,
           data: {
             id: prodId,
             userId,

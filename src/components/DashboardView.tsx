@@ -16,6 +16,7 @@ import {
   StockCalculationIcon,
   ReportAnalyticsIcon,
   ShopSettingsIcon,
+  SupplierLedgerIcon,
 } from './ServiceIcons';
 import { AdBanner } from './ads/AdBanner';
 import { getBusinessProfile, getExpiryStatus } from '../utils/businessProfile';
@@ -70,6 +71,7 @@ interface DashboardViewProps {
   onOpenSettings?: () => void;
   onOpenNewProduct?: () => void;
   onOpenSms?: () => void;
+  onOpenSuppliers?: () => void;
   smsBalance?: number;
   pendingSmsPurchaseInfo?: { hasPending: boolean; record?: any; latestConfirmed?: any };
   onRefreshSmsStatus?: () => void | Promise<any>;
@@ -90,6 +92,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenSalesHistory,
   onOpenSettings,
   onOpenSms,
+  onOpenSuppliers,
 }) => {
   const today = getTodayDateString();
   const [isDateReportModalOpen, setIsDateReportModalOpen] = useState(false);
@@ -474,6 +477,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           setIsInventoryReportOpen(true);
         }
       },
+    },
+    {
+      id: 'supplier_ledger',
+      title: biz.features.isNgoSomity ? 'তহবিল / মহাজন' : 'মহাজন খাতা',
+      icon: SupplierLedgerIcon,
+      action: onOpenSuppliers ? onOpenSuppliers : onOpenCashbook,
+      badge:
+        (store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length > 0
+          ? `${(store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length}`
+          : undefined,
+      badgeClass: 'bg-rose-600 text-white',
     },
     {
       id: 'shop_settings',

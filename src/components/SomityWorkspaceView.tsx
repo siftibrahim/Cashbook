@@ -14,6 +14,8 @@ import {
   BookOpen,
   HandCoins,
   Banknote,
+  ArrowUpFromLine,
+  CalendarClock,
 } from 'lucide-react';
 
 interface SomityWorkspaceViewProps {
@@ -60,12 +62,12 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
 
   const [activeSubMode, setActiveSubMode] = useState<'collect' | 'passbook'>(mode);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'loan_active' | 'cleared'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'due_today' | 'loan_active' | 'cleared'>('all');
   const [freqFilter, setFreqFilter] = useState<'all' | 'daily' | 'weekly' | 'monthly'>('all');
 
   // Collector form state
   const [selectedMemberId, setSelectedMemberId] = useState<string>('');
-  const [txType, setTxType] = useState<'payment' | 'sale'>('payment');
+  const [txType, setTxType] = useState<'payment' | 'sale' | 'savings_withdraw'>('payment');
   const [installmentAmountInput, setInstallmentAmountInput] = useState<string>('');
   const [savingsInput, setSavingsInput] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -112,9 +114,29 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
     };
   }, [customers, transactions, today]);
 
+  const isDueTodayMember = React.useCallback(
+    (c: Customer) => {
+      if (Number(c.balance || 0) <= 0) return false;
+      const list = transactions[c.id] || [];
+      const paidToday = list.some((t) => t.date === today && t.type === 'payment' && Number(t.amount || 0) > 0);
+      if (paidToday) return false;
+      if (c.nextInstallmentDate) {
+        return c.nextInstallmentDate <= today;
+      }
+      return true;
+    },
+    [transactions, today]
+  );
+
+  const dueTodayCount = useMemo(
+    () => customers.filter((c) => isDueTodayMember(c)).length,
+    [customers, isDueTodayMember]
+  );
+
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return customers.filter((c) => {
+      if (statusFilter === 'due_today' && !isDueTodayMember(c)) return false;
       if (statusFilter === 'loan_active' && Number(c.balance || 0) <= 0) return false;
       if (statusFilter === 'cleared' && Number(c.balance || 0) > 0) return false;
       if (freqFilter !== 'all' && (c.installmentFrequency || 'weekly') !== freqFilter) return false;
@@ -126,7 +148,7 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
         (c.address || '').toLowerCase().includes(q)
       );
     });
-  }, [customers, searchQuery, statusFilter, freqFilter]);
+  }, [customers, searchQuery, statusFilter, freqFilter, isDueTodayMember]);
 
   const selectedMember = useMemo(
     () => customers.find((c) => c.id === selectedMemberId) || null,
@@ -156,6 +178,35 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
 
     const amt = parseFloat(installmentAmountInput) || 0;
     const sav = txType === 'payment' ? Math.max(0, parseFloat(savingsInput) || 0) : 0;
+
+    if (txType === 'savings_withdraw') {
+      const currentSav = Number(selectedMember.savingsBalance || 0);
+      if (amt <= 0) {
+        onShowToast('সঞ্চয় উত্তোলনের পরিমাণ লিখুন');
+        return;
+      }
+      if (amt > currentSav) {
+        onShowToast(`সদস্যের সঞ্চয় জের (${currency}${formatMoney(currentSav)}) এর বেশি উত্তোলন করা যাবে না`);
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await onSomityTransaction({
+          customerId: selectedMember.id,
+          type: 'payment',
+          amount: 0,
+          description: noteInput.trim() || `সঞ্চয় উত্তোলন (${currency}${formatMoney(amt)})`,
+          paymentMethod,
+          savingsAmount: -amt,
+        });
+        setInstallmentAmountInput('');
+        setNoteInput('');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     if (txType === 'sale' && amt <= 0) {
       onShowToast('ঋণের পরিমাণ লিখুন');
@@ -337,6 +388,32 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
               />
             </div>
 
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                  statusFilter === 'all'
+                    ? 'bg-indigo-700 text-white border-indigo-700'
+                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                }`}
+              >
+                সব ({customers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('due_today')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border flex items-center gap-1 ${
+                  statusFilter === 'due_today'
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                <CalendarClock className="w-3 h-3" />
+                <span>আজকের কিস্তি ({dueTodayCount})</span>
+              </button>
+            </div>
+
             <div className="max-h-[420px] overflow-y-auto space-y-2 pr-1">
               {filteredMembers.map((m) => {
                 const isSelected = selectedMember?.id === m.id;
@@ -428,18 +505,18 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                 </div>
 
                 {/* Type toggle */}
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setTxType('payment')}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
                       txType === 'payment'
                         ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>কিস্তি ও সঞ্চয় আদায় (#{selectedMemberPaymentCount + 1})</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>কিস্তি আদায় (#{selectedMemberPaymentCount + 1})</span>
                   </button>
                   <button
                     type="button"
@@ -447,21 +524,40 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                       setTxType('sale');
                       setInstallmentAmountInput('');
                     }}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
                       txType === 'sale'
                         ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <Banknote className="w-4 h-4" />
-                    <span>নতুন ঋণ বিতরণ</span>
+                    <Banknote className="w-3.5 h-3.5 shrink-0" />
+                    <span>ঋণ বিতরণ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTxType('savings_withdraw');
+                      setInstallmentAmountInput('');
+                    }}
+                    className={`py-2.5 px-2 rounded-xl border text-[11px] sm:text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
+                      txType === 'savings_withdraw'
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <ArrowUpFromLine className="w-3.5 h-3.5 shrink-0" />
+                    <span>সঞ্চয় উত্তোলন</span>
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {txType === 'payment' ? `কিস্তি জমা (${currency})` : `ঋণের পরিমাণ (${currency})`}
+                      {txType === 'payment'
+                        ? `কিস্তি জমা (${currency})`
+                        : txType === 'savings_withdraw'
+                        ? `উত্তোলন পরিমাণ (${currency}) [জের: ${currency}${formatMoney(selectedMember.savingsBalance || 0)}]`
+                        : `ঋণের পরিমাণ (${currency})`}
                     </label>
                     <input
                       type="number"
@@ -529,7 +625,7 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                     </div>
                   )}
 
-                  <div className={txType === 'sale' ? 'sm:col-span-2' : ''}>
+                  <div className={txType !== 'payment' ? 'sm:col-span-2' : ''}>
                     <label className="block text-xs font-bold text-slate-700 mb-1">মন্তব্য / নোট (ঐচ্ছিক)</label>
                     <input
                       type="text"
@@ -538,6 +634,8 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                       placeholder={
                         txType === 'payment'
                           ? 'যেমন: সাপ্তাহিক কিস্তি ও নিয়মিত সঞ্চয়'
+                          : txType === 'savings_withdraw'
+                          ? 'যেমন: জরুরি প্রয়োজনে সঞ্চয় উত্তোলন'
                           : 'যেমন: ক্ষুদ্র ব্যবসা মূলধন ঋণ'
                       }
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800"
@@ -547,11 +645,17 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
 
                 {/* Live balance summary */}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-600">লেনদেন পরবর্তী সম্ভাব্য ঋণ স্থিতি:</span>
+                  <span className="font-bold text-slate-600">
+                    {txType === 'savings_withdraw'
+                      ? 'উত্তোলন পরবর্তী সঞ্চয় জের:'
+                      : 'লেনদেন পরবর্তী সম্ভাব্য ঋণ স্থিতি:'}
+                  </span>
                   <span className="font-black text-slate-900">
                     {currency}{' '}
                     {formatMoney(
-                      txType === 'payment'
+                      txType === 'savings_withdraw'
+                        ? Math.max(0, (Number(selectedMember.savingsBalance) || 0) - (parseFloat(installmentAmountInput) || 0))
+                        : txType === 'payment'
                         ? (Number(selectedMember.balance) || 0) - (parseFloat(installmentAmountInput) || 0)
                         : (Number(selectedMember.balance) || 0) + (parseFloat(installmentAmountInput) || 0)
                     )}
@@ -565,6 +669,8 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                     className={`flex-1 py-3 px-4 rounded-xl text-white font-extrabold text-xs sm:text-sm transition cursor-pointer shadow-sm ${
                       txType === 'payment'
                         ? 'bg-emerald-700 hover:bg-emerald-800'
+                        : txType === 'savings_withdraw'
+                        ? 'bg-indigo-700 hover:bg-indigo-800'
                         : 'bg-rose-700 hover:bg-rose-800'
                     }`}
                   >
@@ -572,6 +678,8 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                       ? 'সংরক্ষণ হচ্ছে...'
                       : txType === 'payment'
                       ? 'কিস্তি ও সঞ্চয় জমা নিশ্চিত করুন'
+                      : txType === 'savings_withdraw'
+                      ? 'সঞ্চয় উত্তোলন নিশ্চিত করুন'
                       : 'নতুন ঋণ বিতরণ নিশ্চিত করুন'}
                   </button>
                   <button
@@ -608,6 +716,7 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                 className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700"
               >
                 <option value="all">সকল সদস্য</option>
+                <option value="due_today">আজকের কিস্তি বাকি ({dueTodayCount})</option>
                 <option value="loan_active">ঋণ চলমান</option>
                 <option value="cleared">ঋণ পরিশোধিত</option>
               </select>

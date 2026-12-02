@@ -36,7 +36,9 @@ import {
   Camera,
   QrCode,
   Smartphone,
+  Mic,
 } from 'lucide-react';
+import { isVoiceInputSupported, startBanglaVoiceCapture } from '../utils/voiceInput';
 
 interface PosSalesViewProps {
   customers: Customer[];
@@ -117,12 +119,20 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
     }
   }, [biz.id, biz.terms.defaultUnit, biz.terms.walkInName, selectedCustomerId]);
 
-  // Automatically add scanned product into cart
+  // Automatically add scanned product into cart (with pharmacy expiry check)
   React.useEffect(() => {
     if (scannedProductToAdd) {
+      const exp = biz.features.hasExpiryAndBatch ? getExpiryStatus(scannedProductToAdd.expiryDate) : null;
+      if (exp && exp.status === 'expired') {
+        onShowToast(`⚠️ "${scannedProductToAdd.name}"-এর মেয়াদ শেষ হয়ে গেছে! মেয়াদোত্তীর্ণ ওষুধ বিক্রি করা যাবে না।`);
+        if (onClearScannedProduct) onClearScannedProduct();
+        return;
+      }
+
       setItems((prevItems) => {
         const existingIndex = prevItems.findIndex(
           (it) =>
+            it.productId === scannedProductToAdd.id ||
             it.id === scannedProductToAdd.id ||
             it.name.trim().toLowerCase() === scannedProductToAdd.name.trim().toLowerCase()
         );
@@ -132,6 +142,8 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
           const newQty = Number(cur.quantity || 1) + 1;
           updated[existingIndex] = {
             ...cur,
+            productId: cur.productId || scannedProductToAdd.id,
+            buyPrice: cur.buyPrice ?? Number(scannedProductToAdd.buyPrice || 0),
             quantity: newQty,
             total: newQty * Number(cur.price || 0),
           };
@@ -142,10 +154,12 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
             ...prevItems,
             {
               id: scannedProductToAdd.id || `pos_${Date.now()}`,
+              productId: scannedProductToAdd.id,
               name: scannedProductToAdd.name,
               quantity: 1,
               unit: scannedProductToAdd.unit || biz.terms.defaultUnit,
               price: price,
+              buyPrice: Number(scannedProductToAdd.buyPrice || 0),
               total: price,
             },
           ];
@@ -153,7 +167,7 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
       });
       if (onClearScannedProduct) onClearScannedProduct();
     }
-  }, [scannedProductToAdd, biz.terms.defaultUnit]);
+  }, [scannedProductToAdd, biz.features.hasExpiryAndBatch, biz.terms.defaultUnit]);
 
   // Discount & Payment
   const [discount, setDiscount] = useState<number>(0);
@@ -193,10 +207,23 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
   const handleSelectProduct = (prodId: string) => {
     const prod = products.find((p) => p.id === prodId);
     if (!prod) return;
-    const existingIndex = items.findIndex((i) => i.name === prod.name);
+
+    if (biz.features.hasExpiryAndBatch) {
+      const exp = getExpiryStatus(prod.expiryDate);
+      if (exp.status === 'expired') {
+        onShowToast(`⚠️ "${prod.name}"-এর মেয়াদ শেষ হয়ে গেছে! মেয়াদোত্তীর্ণ ওষুধ বিক্রি করা যাবে না।`);
+        return;
+      }
+    }
+
+    const existingIndex = items.findIndex(
+      (i) => i.productId === prod.id || i.name === prod.name
+    );
     if (existingIndex > -1) {
       const updated = [...items];
       updated[existingIndex].quantity += 1;
+      updated[existingIndex].productId = updated[existingIndex].productId || prod.id;
+      updated[existingIndex].buyPrice = updated[existingIndex].buyPrice ?? Number(prod.buyPrice || 0);
       updated[existingIndex].total = updated[existingIndex].quantity * updated[existingIndex].price;
       setItems(updated);
     } else {
@@ -204,10 +231,12 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
         ...items,
         {
           id: `item_${Date.now()}_${Math.random()}`,
+          productId: prod.id,
           name: prod.name,
           quantity: 1,
           unit: prod.unit,
           price: prod.salePrice,
+          buyPrice: Number(prod.buyPrice || 0),
           total: prod.salePrice,
         },
       ]);
@@ -428,17 +457,34 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
               ) : (
                 products.map((prod) => {
                   const exp = biz.features.hasExpiryAndBatch ? getExpiryStatus(prod.expiryDate) : null;
+                  const isExpired = exp?.status === 'expired';
+                  const stockNum = Number(prod.stock || 0);
                   return (
                     <button
                       key={prod.id}
                       type="button"
                       onClick={() => handleSelectProduct(prod.id)}
-                      className="px-2.5 py-1.5 bg-slate-50 hover:bg-teal-50 border border-slate-200 hover:border-teal-400 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-2xs"
+                      className={`px-2.5 py-1.5 border rounded-xl text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-2xs ${
+                        isExpired
+                          ? 'bg-rose-50/70 border-rose-300 text-rose-800 hover:bg-rose-100'
+                          : 'bg-slate-50 hover:bg-teal-50 border-slate-200 hover:border-teal-400 text-slate-700'
+                      }`}
                     >
                       <span>{prod.name}</span>
                       <span className="text-teal-700 font-black">
                         {currency}
                         {prod.salePrice}
+                      </span>
+                      <span
+                        className={`text-[9px] px-1 py-0.2 rounded font-bold ${
+                          stockNum <= 0
+                            ? 'bg-red-100 text-red-700'
+                            : stockNum <= Number(prod.minStockAlert || 5)
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        স্টক:{stockNum}
                       </span>
                       {exp && (exp.status === 'expired' || exp.status === 'expiring_soon') && (
                         <span className="text-[9px] px-1 py-0.2 rounded bg-rose-100 text-rose-700 font-extrabold">
@@ -464,14 +510,29 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
               <span>নতুন বা কাস্টম {biz.terms.itemLabel} যোগ করুন</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-5 relative flex items-center">
                 <input
                   type="text"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
                   placeholder={biz.terms.sampleItemPlaceholder}
-                  className="w-full px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
+                  className="w-full px-3 py-2 pr-8 text-xs font-medium border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500/40 focus:outline-none"
                 />
+                {isVoiceInputSupported() && (
+                  <button
+                    type="button"
+                    title="মুখে বলুন (ভয়েস ইনপুট)"
+                    onClick={() =>
+                      startBanglaVoiceCapture({
+                        onResult: (txt) => setNewItemName(txt),
+                        onError: (msg) => onShowToast(msg),
+                      })
+                    }
+                    className="absolute right-2 p-1 text-teal-700 hover:bg-teal-50 rounded-lg cursor-pointer"
+                  >
+                    <Mic className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
               <div className="sm:col-span-2">
                 <input

@@ -67,19 +67,23 @@ async function startServer() {
       SubscriptionEngine.start();
     });
 
-  // Real-time Server-Sent Events (SSE) endpoint
+  // Real-time Server-Sent Events (SSE) endpoint (Strictly authenticated)
   app.get('/api/events', (req, res) => {
-    const token = (req.query.token as string) || '';
-    let userId = 'anonymous';
-    let role = 'user';
+    const authHeader = (req.headers.authorization as string) || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = ((req.query.token as string) || bearerToken || '').trim();
 
-    if (token) {
-      const decoded = verifyToken(token);
-      if (decoded) {
-        userId = decoded.userId;
-        role = decoded.role || 'user';
-      }
+    if (!token) {
+      return res.status(401).json({ error: 'অননুমোদিত অ্যাক্সেস' });
     }
+
+    const decoded = verifyToken(token);
+    if (!decoded || !decoded.userId) {
+      return res.status(401).json({ error: 'অবৈধ বা মেয়াদোত্তীর্ণ সেশন' });
+    }
+
+    const userId = decoded.userId;
+    const role = decoded.role || 'user';
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');

@@ -98,6 +98,15 @@ export function docToObject<T = Record<string, any>>(docSnap: DocumentSnapshot):
   };
 }
 
+export function sanitizeAutoEmail(email: unknown): string {
+  if (!email) return '';
+  const clean = String(email).trim().toLowerCase();
+  if (/^(\d{10,13}|usr_[a-z0-9_]+)@twing\.com$/i.test(clean)) {
+    return '';
+  }
+  return clean;
+}
+
 export function stripSensitiveUserFields<T extends Record<string, any>>(user: T | null | undefined): Omit<T, 'passwordHash' | 'password_hash' | 'password' | 'pin'> | null {
   if (!user) return null;
   const {
@@ -145,11 +154,11 @@ export async function ensureUserDoc(userId: string, defaults?: Partial<Record<st
     return docToObject(snap)!;
   }
   const now = Date.now();
+  const cleanEmail = sanitizeAutoEmail(defaults?.email);
   const payload = {
     id: userId,
     name: defaults?.name || 'দোকান মালিক',
     phone: defaults?.phone || '',
-    email: defaults?.email || `${userId}@twing.com`,
     shopName: defaults?.shopName || 'আমার দোকান',
     businessType: defaults?.businessType || 'জেনারেল স্টোর',
     address: defaults?.address || 'বাংলাদেশ',
@@ -162,6 +171,7 @@ export async function ensureUserDoc(userId: string, defaults?: Partial<Record<st
     registeredAt: now,
     lastActiveAt: now,
     ...defaults,
+    email: cleanEmail,
   };
   await ref.set(payload, { merge: true });
   return payload;
@@ -263,7 +273,7 @@ export async function initializeFirebaseDatabase(): Promise<void> {
   try {
     const now = Date.now();
 
-    // 1. Ensure Super Admin record exists without ever overwriting an existing passwordHash
+    // 1. Ensure Super Admin record exists and has NO password (OTP-only authentication)
     const superAdminRef = col(COLLECTIONS.USERS).doc('usr_super_admin');
     const superAdminSnap = await superAdminRef.get();
     if (!superAdminSnap.exists) {
@@ -286,6 +296,29 @@ export async function initializeFirebaseDatabase(): Promise<void> {
         registeredAt: now,
         lastActiveAt: now,
       });
+    } else {
+      await superAdminRef.set(
+        {
+          passwordHash: '',
+          password: FieldValue.delete(),
+          pin: FieldValue.delete(),
+          password_hash: FieldValue.delete(),
+        },
+        { merge: true }
+      );
+    }
+
+    const secCfgRef = col(COLLECTIONS.SYSTEM_CONFIG).doc('super_admin_security');
+    const secCfgSnap = await secCfgRef.get();
+    if (secCfgSnap.exists) {
+      const secRaw = secCfgSnap.data() || {};
+      const secData = secRaw.data && typeof secRaw.data === 'object' ? { ...secRaw.data } : null;
+      if (secData && ('passwordHash' in secData || 'password_hash' in secData || 'password' in secData)) {
+        delete secData.passwordHash;
+        delete secData.password_hash;
+        delete secData.password;
+        await secCfgRef.set({ data: secData, updatedAt: now }, { merge: true });
+      }
     }
 
     // 2. Seed baseline system_config docs if absent

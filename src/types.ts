@@ -9,10 +9,12 @@ export type BusinessCategoryId =
 
 export interface InvoiceItem {
   id: string;
+  productId?: string;
   name: string;
   quantity: number;
   unit: string;
   price: number;
+  buyPrice?: number;
   total: number;
 }
 
@@ -89,6 +91,30 @@ export interface DailyExpense {
 export type PrintPaperSize = 'thermal_80' | 'thermal_58' | 'a4';
 export type ThemeColor = 'teal' | 'emerald' | 'indigo' | 'amber' | 'navy';
 
+export interface SupplierTransaction {
+  id: string;
+  supplierId: string;
+  type: 'purchase' | 'payment';
+  amount: number;
+  paidNow?: number;
+  description: string;
+  date: string;
+  time: string;
+  createdAt: number;
+}
+
+export interface SupplierAccount {
+  id: string;
+  name: string;
+  phone: string;
+  company?: string;
+  address?: string;
+  balance: number; // Positive = Store owes supplier (মহাজন পাওনা)
+  transactions?: SupplierTransaction[];
+  updatedAt: number;
+  createdAt: number;
+}
+
 export interface StoreProfile {
   id?: string;
   name: string;
@@ -112,6 +138,7 @@ export interface StoreProfile {
   printPaperSize?: PrintPaperSize;
   showQrOnInvoice?: boolean;
   defaultCreditLimit?: number;
+  suppliers?: SupplierAccount[];
 }
 
 export interface AppSettings {
