@@ -1,7 +1,17 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Customer, Transaction, StoreProfile, DailyExpense, Product } from '../types';
+import {
+  CategoryCustomOption,
+  Customer,
+  DailyExpense,
+  FieldOfficerActivitySummary,
+  PlatformControlConfig,
+  Product,
+  StoreProfile,
+  Transaction,
+} from '../types';
 import { formatMoney, getTodayDateString, formatBanglaDate } from '../utils/storage';
+import { fieldOfficerApi } from '../services/apiService';
 import { DateWiseReportModal } from './DateWiseReportModal';
 import { InventoryReportModal } from './InventoryReportModal';
 import {
@@ -19,7 +29,14 @@ import {
   SupplierLedgerIcon,
 } from './ServiceIcons';
 import { AdBanner } from './ads/AdBanner';
-import { getBusinessProfile, getExpiryStatus } from '../utils/businessProfile';
+import {
+  getActivePlatformConfig,
+  getBusinessProfile,
+  getCategoryDynamicConfig,
+  getExpiryStatus,
+  isGlobalFeatureEnabled,
+  subscribeActivePlatformConfig,
+} from '../utils/businessProfile';
 import {
   Store,
   UserPlus,
@@ -49,6 +66,9 @@ import {
   Pill,
   Wrench,
   AlertTriangle,
+  Activity,
+  Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import { DashboardBannerSettings, DashboardBannerItem } from '../types/adminTypes';
 import { subscribeToDashboardBanners, INITIAL_DASHBOARD_BANNER_SETTINGS } from '../services/adminService';
@@ -61,8 +81,10 @@ interface DashboardViewProps {
   store: StoreProfile;
   expenses?: DailyExpense[];
   products?: Product[];
+  isFieldOfficer?: boolean;
+  onOpenFieldMonitor?: () => void;
   onOpenNewCustomer: () => void;
-  onNavigateToTab: (tab: 'customers' | 'pos' | 'inventory' | 'cashbook') => void;
+  onNavigateToTab: (tab: 'customers' | 'pos' | 'inventory' | 'cashbook' | 'support') => void;
   onOpenAnalytics: () => void;
   onOpenCashbook: () => void;
   onOpenReport: () => void;
@@ -84,6 +106,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   store,
   expenses = [],
   products = [],
+  isFieldOfficer = false,
+  onOpenFieldMonitor,
   onOpenNewCustomer,
   onNavigateToTab,
   onOpenCashbook,
@@ -98,6 +122,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isDateReportModalOpen, setIsDateReportModalOpen] = useState(false);
   const [isInventoryReportOpen, setIsInventoryReportOpen] = useState(false);
   const [metricViewMode, setMetricViewMode] = useState<'today' | 'date_range'>('today');
+
+  const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
+  useEffect(() => subscribeActivePlatformConfig(setPlatformCfg), []);
 
   // Super Admin controlled dashboard promo banner subscription
   const [dashboardBanners, setDashboardBanners] = useState<DashboardBannerSettings>(INITIAL_DASHBOARD_BANNER_SETTINGS);
@@ -384,7 +411,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [safeTransactions, expenses, startDate, endDate]);
 
-  const biz = useMemo(() => getBusinessProfile(store.businessType), [store.businessType]);
+  const biz = useMemo(() => getBusinessProfile(store.businessType, platformCfg), [store.businessType, platformCfg]);
+  const dynCfg = useMemo(
+    () => getCategoryDynamicConfig(store.businessType, platformCfg),
+    [store.businessType, platformCfg]
+  );
+
+  const [officerSummary, setOfficerSummary] = useState<FieldOfficerActivitySummary[]>([]);
+  const [ownerTodayColl, setOwnerTodayColl] = useState(0);
+
+  useEffect(() => {
+    if (!biz.features.isNgoSomity || isFieldOfficer) return;
+    let active = true;
+    fieldOfficerApi
+      .getActivitySummary()
+      .then((res) => {
+        if (!active) return;
+        setOfficerSummary(res.summaryByOfficer || []);
+        setOwnerTodayColl(Number(res.ownerTodayCollection || 0));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [biz.features.isNgoSomity, isFieldOfficer]);
+
+  const handleCustomOptionClick = (opt: CategoryCustomOption) => {
+    switch (opt.actionType) {
+      case 'navigate_customers':
+        onNavigateToTab('customers');
+        break;
+      case 'navigate_pos':
+        onNavigateToTab('pos');
+        break;
+      case 'navigate_inventory':
+        onNavigateToTab('inventory');
+        break;
+      case 'open_cashbook':
+        onOpenCashbook();
+        break;
+      case 'open_sms':
+        if (onOpenSms) onOpenSms();
+        break;
+      case 'open_support':
+        onNavigateToTab('support');
+        break;
+      case 'external_url':
+        if (opt.actionUrl) openExternalUrlSafely(opt.actionUrl);
+        break;
+      default:
+        break;
+    }
+  };
 
   const pharmacyExpiryStats = useMemo(() => {
     if (!biz.features.hasExpiryAndBatch) return { expired: 0, expiringSoon: 0 };
@@ -415,92 +493,127 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { totalFund: savings + dps + share, savings, dps, share, overdueCount };
   }, [biz.features.isNgoSomity, safeCustomers, today]);
 
-  // Service Items
+  // Service Items filtered by Super Admin module & global controls
   const serviceItems = [
-    {
-      id: 'top_up',
-      title: biz.features.isNgoSomity ? 'এসএমএস ও তাগাদা' : 'টপ আপ',
-      icon: TopUpIcon,
-      action: onOpenSms ? onOpenSms : () => {},
-    },
-    {
-      id: 'due_book',
-      title: biz.terms.serviceDueTitle,
-      icon: DueBookIcon,
-      action: () => onNavigateToTab('customers'),
-    },
-    {
-      id: 'cash_book',
-      title: biz.features.isNgoSomity ? 'অফিস ক্যাশ বই' : 'বুক',
-      icon: CashBookIcon,
-      action: onOpenCashbook,
-    },
-    {
-      id: 'accounts_book',
-      title: biz.features.isNgoSomity ? 'কিস্তি ও হিসাব' : 'হিসাব খাতা',
-      icon: AccountsBookIcon,
-      action: () => setIsDateReportModalOpen(true),
-    },
-    {
-      id: 'bill_pay',
-      title: biz.features.isNgoSomity ? 'খরচ ও ভাউচার' : 'বিল পে',
-      icon: BillPayIcon,
-      action: onOpenCashbook,
-    },
-    {
-      id: 'pos_sale',
-      title: biz.terms.servicePosTitle,
-      icon: SaleCoinsIcon,
-      action: () => onNavigateToTab('pos'),
-    },
-    {
-      id: 'sales_book',
-      title: biz.features.isNgoSomity ? 'কিস্তি রসিদ খাতা' : 'বিক্রির খাতা',
-      icon: SalesPrinterIcon,
-      action: onOpenSalesHistory ? onOpenSalesHistory : () => onNavigateToTab('pos'),
-    },
-    {
-      id: 'customer_list',
-      title: biz.terms.serviceCustomerListTitle,
-      icon: CustomerDirectoryIcon,
-      action: () => onNavigateToTab('customers'),
-    },
-    {
-      id: 'stock_calc',
-      title: biz.terms.serviceStockTitle,
-      icon: StockCalculationIcon,
-      action: () => onNavigateToTab('inventory'),
-      badge:
-        biz.features.hasExpiryAndBatch && pharmacyExpiryStats.expired + pharmacyExpiryStats.expiringSoon > 0
-          ? `${pharmacyExpiryStats.expired + pharmacyExpiryStats.expiringSoon}`
-          : undefined,
-      badgeClass: pharmacyExpiryStats.expired > 0 ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-950',
-    },
-    {
-      id: 'inventory_report',
-      title: biz.terms.serviceReportTitle,
-      icon: ReportAnalyticsIcon,
-      action: () => {
-        if (biz.features.isNgoSomity) {
-          onNavigateToTab('inventory');
-        } else if (onOpenInventoryReport) {
-          onOpenInventoryReport();
-        } else {
-          setIsInventoryReportOpen(true);
-        }
-      },
-    },
-    {
-      id: 'supplier_ledger',
-      title: biz.features.isNgoSomity ? 'তহবিল / মহাজন' : 'মহাজন খাতা',
-      icon: SupplierLedgerIcon,
-      action: onOpenSuppliers ? onOpenSuppliers : onOpenCashbook,
-      badge:
-        (store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length > 0
-          ? `${(store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length}`
-          : undefined,
-      badgeClass: 'bg-rose-600 text-white',
-    },
+    ...(isGlobalFeatureEnabled('smsTagada', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'top_up',
+            title: biz.features.isNgoSomity ? 'এসএমএস ও তাগাদা' : 'টপ আপ',
+            icon: TopUpIcon,
+            action: onOpenSms ? onOpenSms : () => {},
+          },
+        ]
+      : []),
+    ...(isGlobalFeatureEnabled('customers', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'due_book',
+            title: biz.terms.serviceDueTitle,
+            icon: DueBookIcon,
+            action: () => onNavigateToTab('customers'),
+          },
+        ]
+      : []),
+    ...(isGlobalFeatureEnabled('cashbook', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'cash_book',
+            title: biz.features.isNgoSomity ? 'অফিস ক্যাশ বই' : 'বুক',
+            icon: CashBookIcon,
+            action: onOpenCashbook,
+          },
+          {
+            id: 'accounts_book',
+            title: biz.features.isNgoSomity ? 'কিস্তি ও হিসাব' : 'হিসাব খাতা',
+            icon: AccountsBookIcon,
+            action: () => setIsDateReportModalOpen(true),
+          },
+          {
+            id: 'bill_pay',
+            title: biz.features.isNgoSomity ? 'খরচ ও ভাউচার' : 'বিল পে',
+            icon: BillPayIcon,
+            action: onOpenCashbook,
+          },
+        ]
+      : [
+          {
+            id: 'accounts_book',
+            title: biz.features.isNgoSomity ? 'কিস্তি ও হিসাব' : 'হিসাব খাতা',
+            icon: AccountsBookIcon,
+            action: () => setIsDateReportModalOpen(true),
+          },
+        ]),
+    ...(isGlobalFeatureEnabled('pos', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'pos_sale',
+            title: biz.terms.servicePosTitle,
+            icon: SaleCoinsIcon,
+            action: () => onNavigateToTab('pos'),
+          },
+          {
+            id: 'sales_book',
+            title: biz.features.isNgoSomity ? 'কিস্তি রসিদ খাতা' : 'বিক্রির খাতা',
+            icon: SalesPrinterIcon,
+            action: onOpenSalesHistory ? onOpenSalesHistory : () => onNavigateToTab('pos'),
+          },
+        ]
+      : []),
+    ...(isGlobalFeatureEnabled('customers', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'customer_list',
+            title: biz.terms.serviceCustomerListTitle,
+            icon: CustomerDirectoryIcon,
+            action: () => onNavigateToTab('customers'),
+          },
+        ]
+      : []),
+    ...(isGlobalFeatureEnabled('inventory', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'stock_calc',
+            title: biz.terms.serviceStockTitle,
+            icon: StockCalculationIcon,
+            action: () => onNavigateToTab('inventory'),
+            badge:
+              biz.features.hasExpiryAndBatch && pharmacyExpiryStats.expired + pharmacyExpiryStats.expiringSoon > 0
+                ? `${pharmacyExpiryStats.expired + pharmacyExpiryStats.expiringSoon}`
+                : undefined,
+            badgeClass: pharmacyExpiryStats.expired > 0 ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-950',
+          },
+          {
+            id: 'inventory_report',
+            title: biz.terms.serviceReportTitle,
+            icon: ReportAnalyticsIcon,
+            action: () => {
+              if (biz.features.isNgoSomity) {
+                onNavigateToTab('inventory');
+              } else if (onOpenInventoryReport) {
+                onOpenInventoryReport();
+              } else {
+                setIsInventoryReportOpen(true);
+              }
+            },
+          },
+        ]
+      : []),
+    ...(isGlobalFeatureEnabled('suppliers', store.businessType, platformCfg)
+      ? [
+          {
+            id: 'supplier_ledger',
+            title: biz.features.isNgoSomity ? 'তহবিল / মহাজন' : 'মহাজন খাতা',
+            icon: SupplierLedgerIcon,
+            action: onOpenSuppliers ? onOpenSuppliers : onOpenCashbook,
+            badge:
+              (store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length > 0
+                ? `${(store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length}`
+                : undefined,
+            badgeClass: 'bg-rose-600 text-white',
+          },
+        ]
+      : []),
     {
       id: 'shop_settings',
       title: 'সেটিংস',
@@ -667,6 +780,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
+      {/* Super Admin Category Custom Notice */}
+      {dynCfg.customNotice && dynCfg.customNotice.trim() && (
+        <div className="bg-indigo-50 border border-indigo-200 text-indigo-950 rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-indigo-700 shrink-0" />
+          <span>{dynCfg.customNotice}</span>
+        </div>
+      )}
+
+      {/* Somity Owner Compact Field Officer Live Monitor Strip */}
+      {biz.features.isNgoSomity && !isFieldOfficer && dynCfg.modules.somityFieldOfficers !== false && (
+        <section className="bg-white rounded-xl p-3 border border-indigo-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
+              <Activity className="w-4.5 h-4.5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h4 className="text-xs sm:text-sm font-black text-slate-900">মাঠকর্মী লাইভ মনিটরিং ও কন্ট্রোল</h4>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                  {officerSummary.filter((o) => o.status === 'active').length}/{officerSummary.length} জন সক্রিয়
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 font-semibold mt-0.5 truncate tabular-nums">
+                আজ মাঠকর্মীদের আদায়: <strong className="text-emerald-700">৳ {formatMoney(officerSummary.reduce((s, o) => s + Number(o.todayCollection || 0), 0))}</strong>
+                {' '}• অফিস/মালিক আদায়: <strong className="text-teal-700">৳ {formatMoney(ownerTodayColl)}</strong>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => (onOpenFieldMonitor ? onOpenFieldMonitor() : onNavigateToTab('pos'))}
+            className="px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span>সব মাঠকর্মী দেখুন ও কন্ট্রোল করুন</span>
+          </button>
+        </section>
+      )}
+
       {/* Pharmacy Expiry Alert Banner (only when pharmacy has expired or expiring soon items) */}
       {biz.features.hasExpiryAndBatch && (pharmacyExpiryStats.expired > 0 || pharmacyExpiryStats.expiringSoon > 0) && (
         <button
@@ -688,6 +840,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <span className="text-[11px] font-black underline shrink-0">দেখুন →</span>
         </button>
+      )}
+
+      {/* Super Admin Category Custom Feature Options */}
+      {dynCfg.customOptions.filter((o) => o.isEnabled !== false).length > 0 && (
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {dynCfg.customOptions
+            .filter((o) => o.isEnabled !== false)
+            .map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleCustomOptionClick(opt)}
+                className="bg-white hover:bg-emerald-50/40 border border-emerald-200/80 rounded-xl p-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer shadow-2xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-extrabold text-slate-900 truncate">{opt.title}</span>
+                    {opt.badge && (
+                      <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                        {opt.badge}
+                      </span>
+                    )}
+                  </div>
+                  {opt.description && <p className="text-[10.5px] text-slate-600 mt-0.5 line-clamp-2">{opt.description}</p>}
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              </button>
+            ))}
+        </section>
       )}
 
       {/* 3. The 4 Metric Cards Grid with Mode Toggle */}

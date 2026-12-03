@@ -493,6 +493,7 @@ export interface DashboardBannerSettings {
 
 export type AdminTab =
   | 'dashboard'
+  | 'platform_control'
   | 'dashboard_banners'
   | 'payment_settings'
   | 'ads_management'
@@ -509,5 +510,33 @@ export type AdminTab =
   | 'live_db_viewer'
   | 'data_management'
   | 'activity_logs';
+
+export interface SystemDiagnosticIssue {
+  id: string;
+  severity: 'error' | 'warning' | 'info';
+  type: 'missing_store_profile' | 'category_mismatch' | 'stale_counts' | 'orphaned_field_officer';
+  userId?: string;
+  userName?: string;
+  description: string;
+  fixed?: boolean;
+}
+
+export interface SystemDiagnosticsReport {
+  checkedAt: number;
+  durationMs: number;
+  latencyMs: number;
+  dbConnected: boolean;
+  summary: {
+    totalUsers: number;
+    totalStoreProfiles: number;
+    totalCustomers: number;
+    totalTransactions: number;
+    totalFieldOfficers: number;
+    issuesFound: number;
+    fixedCount: number;
+  };
+  issues: SystemDiagnosticIssue[];
+}
+
 
 

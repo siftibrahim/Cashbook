@@ -22,8 +22,10 @@ import {
   Smartphone,
   LogIn,
   Send,
+  Wrench,
 } from 'lucide-react';
 import { adminApi } from '../../services/apiService';
+import { BUSINESS_CATEGORIES, normalizeBusinessCategory } from '../../utils/businessProfile';
 
 interface UserManagementTabProps {
   users: AppUser[];
@@ -84,6 +86,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
 
   // Impersonating Loading State
   const [impersonatingUserId, setImpersonatingUserId] = useState<string | null>(null);
+  const [repairingUserId, setRepairingUserId] = useState<string | null>(null);
 
   // SMS Password Reset Modal State
   const [resetModalUser, setResetModalUser] = useState<AppUser | null>(null);
@@ -289,6 +292,25 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
       onShowToast(`❌ ত্রুটি: ${err.message || 'ব্যর্থ'}`);
     } finally {
       setIsAddingSms(false);
+    }
+  };
+
+  const handleRepairUser = async (user: AppUser, targetCategory?: string) => {
+    setRepairingUserId(user.id);
+    try {
+      const res = await adminApi.repairUser(user.id, {
+        targetBusinessType: targetCategory,
+        recalculateBalances: true,
+      });
+      onShowToast(
+        res.message ||
+          `✅ ${user.name}-এর প্রোফাইল ও ${res.balancesAdjusted || 0}টি ব্যালেন্স মেরামত হয়েছে!`
+      );
+      if (onRefreshDb) onRefreshDb();
+    } catch (err: any) {
+      onShowToast(`❌ মেরামত ব্যর্থ: ${err?.message || 'ত্রুটি'}`);
+    } finally {
+      setRepairingUserId(null);
     }
   };
 
@@ -931,7 +953,20 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               )}
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={repairingUserId === viewUser.id}
+                onClick={() => handleRepairUser(viewUser)}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {repairingUserId === viewUser.id ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Wrench className="w-3.5 h-3.5" />
+                )}
+                <span>প্রোফাইল ও ব্যালেন্স মেরামত</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setViewUser(null)}
@@ -1020,14 +1055,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-300 mb-1">ব্যবসার ধরন</label>
-                  <input
-                    type="text"
-                    value={formData.businessType || ''}
+                  <label className="block font-bold text-slate-300 mb-1">ব্যবসার ক্যাটাগরি</label>
+                  <select
+                    value={normalizeBusinessCategory(formData.businessType)}
                     onChange={(e) => setFormData({ ...formData, businessType: e.target.value })}
-                    placeholder="মুদি, ফার্মেসি, ইত্যাদি"
-                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-                  />
+                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-2xl text-white focus:border-indigo-500 focus:outline-none cursor-pointer"
+                  >
+                    {BUSINESS_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.labelBn} ({cat.id})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>

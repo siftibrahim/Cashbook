@@ -3,7 +3,16 @@
  * Powered by Node.js Express + Firebase Cloud Firestore Backend
  */
 
-import { Customer, Transaction, StoreProfile, DailyExpense, TagadaTemplate, FieldOfficer } from '../types';
+import {
+  Customer,
+  Transaction,
+  StoreProfile,
+  DailyExpense,
+  TagadaTemplate,
+  FieldOfficer,
+  FieldOfficerActivitySummary,
+  PlatformControlConfig,
+} from '../types';
 import {
   AppUser,
   PaymentRecord,
@@ -15,7 +24,9 @@ import {
   SupportMessage,
   SupportThread,
   StaffMember,
+  SystemDiagnosticsReport,
 } from '../types/adminTypes';
+import { DEFAULT_PLATFORM_CONFIG } from '../utils/businessProfile';
 import {
   loadCustomers,
   saveCustomers,
@@ -869,10 +880,49 @@ export const fieldOfficerApi = {
     });
   },
 
+  async quickControl(
+    id: string,
+    updates: {
+      status?: 'active' | 'inactive';
+      canDisburseLoan?: boolean;
+      canWithdrawSavings?: boolean;
+      assignedCenters?: string[];
+    }
+  ): Promise<{ message: string; fieldOfficer: FieldOfficer }> {
+    return await apiRequest<{ message: string; fieldOfficer: FieldOfficer }>(
+      `/field-officers/${encodeURIComponent(id)}/quick-control`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      }
+    );
+  },
+
+  async getActivitySummary(): Promise<{
+    summaryByOfficer: FieldOfficerActivitySummary[];
+    ownerTodayCollection: number;
+    ownerTodayTxCount: number;
+    today: string;
+  }> {
+    return await apiRequest('/field-officers/activity-summary');
+  },
+
   async delete(id: string): Promise<{ message: string }> {
     return await apiRequest<{ message: string }>(`/field-officers/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+};
+
+// ---------------- PUBLIC PLATFORM CONTROL CONFIG API ----------------
+export const platformConfigApi = {
+  async getPublicConfig(): Promise<PlatformControlConfig> {
+    try {
+      const res = await apiRequest<{ config: PlatformControlConfig }>('/subscription/platform-config');
+      return res.config || DEFAULT_PLATFORM_CONFIG;
+    } catch {
+      return DEFAULT_PLATFORM_CONFIG;
+    }
   },
 };
 
@@ -1778,6 +1828,48 @@ export const adminApi = {
     return await apiRequest('/admin/tagada-templates', {
       method: 'POST',
       body: JSON.stringify({ templates }),
+    });
+  },
+
+  async getPlatformConfig(): Promise<PlatformControlConfig> {
+    try {
+      const res = await apiRequest<{ config: PlatformControlConfig }>('/admin/platform-config');
+      return res.config || DEFAULT_PLATFORM_CONFIG;
+    } catch {
+      return DEFAULT_PLATFORM_CONFIG;
+    }
+  },
+
+  async savePlatformConfig(
+    config: Partial<PlatformControlConfig>
+  ): Promise<{ success: boolean; message: string; config: PlatformControlConfig }> {
+    return await apiRequest('/admin/platform-config', {
+      method: 'PUT',
+      body: JSON.stringify({ config }),
+    });
+  },
+
+  async runDiagnostics(autoFixAll = false): Promise<{ report: SystemDiagnosticsReport }> {
+    return await apiRequest('/admin/diagnostics/run', {
+      method: 'POST',
+      body: JSON.stringify({ autoFixAll }),
+    });
+  },
+
+  async repairUser(
+    userId: string,
+    payload?: { targetBusinessType?: string; recalculateBalances?: boolean }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    businessType: string;
+    totalCustomers: number;
+    totalTransactions: number;
+    balancesAdjusted: number;
+  }> {
+    return await apiRequest(`/admin/users/${encodeURIComponent(userId)}/repair`, {
+      method: 'POST',
+      body: JSON.stringify(payload || { recalculateBalances: true }),
     });
   },
 };

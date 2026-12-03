@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { StaffPermission } from '../src/types/adminTypes';
+import { COLLECTIONS, col } from './db';
 
 const JWT_SECRET = process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
@@ -64,9 +65,9 @@ export function verifyToken(token: string): AuthUserPayload | null {
 }
 
 /**
- * Middleware: Verify user authentication token
+ * Middleware: Verify user authentication token (plus live revocation check for field officers)
  */
-export function authenticateUser(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function authenticateUser(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'লগইন টোকেন অনুপস্থিত বা অবৈধ। অনুগ্রহ করে পুনরায় লগইন করুন।' });
@@ -76,6 +77,38 @@ export function authenticateUser(req: AuthenticatedRequest, res: Response, next:
   const decoded = verifyToken(token);
   if (!decoded) {
     return res.status(401).json({ error: 'লগইন সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার লগইন করুন।' });
+  }
+
+  if (decoded.role === 'field_officer') {
+    try {
+      const foSnap = await col(COLLECTIONS.FIELD_OFFICERS).doc(decoded.userId).get();
+      if (!foSnap.exists) {
+        return res.status(401).json({ error: 'মাঠকর্মী অ্যাকাউন্ট মুছে ফেলা হয়েছে বা পাওয়া যায়নি।' });
+      }
+      const fo = foSnap.data() || {};
+      if (fo.status === 'inactive') {
+        return res.status(403).json({ error: '⚠️ আপনার মাঠকর্মী অ্যাকাউন্টটি সমিতি মালিক সাময়িক স্থগিত করেছেন।' });
+      }
+      const ownerId = String(fo.ownerUserId || decoded.ownerUserId || '').trim();
+      if (!ownerId) {
+        return res.status(403).json({ error: 'মূল সমিতি অ্যাকাউন্টের সাথে সংযোগ পাওয়া যায়নি।' });
+      }
+      const assignedCenters = Array.isArray(fo.assignedCenters)
+        ? fo.assignedCenters.map((c: any) => String(c || '').trim()).filter(Boolean)
+        : [];
+      req.user = {
+        ...decoded,
+        ownerUserId: ownerId,
+        name: String(fo.name || decoded.name || 'মাঠকর্মী'),
+        phone: String(fo.phone || decoded.phone || ''),
+        assignedCenters,
+        canDisburseLoan: Boolean(fo.canDisburseLoan),
+        canWithdrawSavings: Boolean(fo.canWithdrawSavings),
+      };
+      return next();
+    } catch (err) {
+      return res.status(500).json({ error: 'মাঠকর্মী সেশন যাচাই করতে সমস্যা হয়েছে।' });
+    }
   }
 
   req.user = decoded;

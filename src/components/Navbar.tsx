@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StoreProfile } from '../types';
+import { PlatformControlConfig, StoreProfile } from '../types';
 import {
   Phone,
   LogOut,
@@ -15,7 +15,12 @@ import {
   MessageSquare,
   Store,
 } from 'lucide-react';
-import { getBusinessProfile } from '../utils/businessProfile';
+import {
+  getActivePlatformConfig,
+  getBusinessProfile,
+  isGlobalFeatureEnabled,
+  subscribeActivePlatformConfig,
+} from '../utils/businessProfile';
 import {
   subscribeSyncStatus,
   performFullCloudSync,
@@ -49,16 +54,22 @@ export const Navbar: React.FC<NavbarProps> = ({
   isFieldOfficer = false,
   officerName,
 }) => {
-  const biz = getBusinessProfile(store.businessType);
+  const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
+  const biz = getBusinessProfile(store.businessType, platformCfg);
+  const canUseSms = isGlobalFeatureEnabled('smsTagada', store.businessType, platformCfg);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(getCurrentSyncStatus());
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   useEffect(() => {
+    const unsubPlatform = subscribeActivePlatformConfig((cfg) => setPlatformCfg(cfg));
     const unsubscribe = subscribeSyncStatus((status) => {
       setSyncStatus(status);
     });
-    return () => unsubscribe();
+    return () => {
+      unsubPlatform();
+      unsubscribe();
+    };
   }, []);
 
   const handleManualSyncClick = async () => {
@@ -299,7 +310,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 />
 
                 {/* SMS Tagada & Recharge Service */}
-                {onOpenSms && !isFieldOfficer && (
+                {onOpenSms && !isFieldOfficer && canUseSms && (
                   <button
                     type="button"
                     onClick={() => {

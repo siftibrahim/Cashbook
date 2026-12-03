@@ -57,6 +57,9 @@ export interface Transaction {
     | 'fdr_withdraw'
     | 'profit_dividend'
     | 'share_fee';
+  recordedById?: string;
+  recordedByName?: string;
+  recordedByRole?: 'owner' | 'field_officer';
   updatedAt?: number;
 }
 
@@ -112,6 +115,9 @@ export interface Customer {
   // Dealer / Wholesale specific optional metadata
   partyShopName?: string;
   srName?: string;
+  createdById?: string;
+  createdByName?: string;
+  createdByRole?: 'owner' | 'field_officer';
   updatedAt: number;
   createdAt: number;
 }
@@ -150,6 +156,9 @@ export interface DailyExpense {
   createdAt: number;
   isAutoSomity?: boolean;
   linkedTxId?: string;
+  recordedById?: string;
+  recordedByName?: string;
+  recordedByRole?: 'owner' | 'field_officer';
 }
 
 export type PrintPaperSize = 'thermal_80' | 'thermal_58' | 'a4';
@@ -311,4 +320,90 @@ export interface Product {
   brandModel?: string;
   updatedAt: number;
 }
+
+export interface CategoryModuleFlags {
+  customers: boolean;
+  pos: boolean;
+  inventory: boolean;
+  cashbook: boolean;
+  suppliers: boolean;
+  smsTagada: boolean;
+  somityPassbook: boolean;
+  somityLoanCalc: boolean;
+  somitySavingsDpsFdr: boolean;
+  somityFieldOfficers: boolean;
+  garmentsCalendar: boolean;
+  garmentsSalarySetup: boolean;
+}
+
+export interface CategoryCustomOption {
+  id: string;
+  title: string;
+  description: string;
+  badge?: string;
+  actionType:
+    | 'info'
+    | 'navigate_customers'
+    | 'navigate_pos'
+    | 'navigate_inventory'
+    | 'open_cashbook'
+    | 'open_sms'
+    | 'open_support'
+    | 'external_url';
+  actionUrl?: string;
+  isEnabled: boolean;
+}
+
+export interface CategoryDynamicConfig {
+  id: BusinessCategoryId;
+  isEnabled: boolean;
+  allowSignup: boolean;
+  labelBn: string;
+  shortBadgeBn: string;
+  subtitleBn: string;
+  highlightsBn: string[];
+  defaultCreditLimit: number;
+  customNotice?: string;
+  modules: CategoryModuleFlags;
+  customOptions: CategoryCustomOption[];
+}
+
+export interface PlatformControlConfig {
+  id: 'system_platform_config';
+  configVersion: number;
+  maintenanceMode: boolean;
+  maintenanceTitle: string;
+  maintenanceMessage: string;
+  registrationEnabled: boolean;
+  globalFeatures: {
+    posEnabled: boolean;
+    inventoryEnabled: boolean;
+    cashbookEnabled: boolean;
+    suppliersEnabled: boolean;
+    smsTagadaEnabled: boolean;
+    supportChatEnabled: boolean;
+    backupEnabled: boolean;
+  };
+  categories: Record<BusinessCategoryId, CategoryDynamicConfig>;
+  updatedAt: number;
+  updatedBy?: string;
+}
+
+export interface FieldOfficerActivitySummary {
+  officerId: string;
+  name: string;
+  phone: string;
+  status: 'active' | 'inactive';
+  assignedCenters: string[];
+  canDisburseLoan: boolean;
+  canWithdrawSavings: boolean;
+  todayCollection: number;
+  todayDisbursed: number;
+  todayTxCount: number;
+  totalCollection: number;
+  totalDisbursed: number;
+  totalTxCount: number;
+  lastTxAt: number;
+}
+
 

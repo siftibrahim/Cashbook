@@ -82,6 +82,8 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         ...(row.nextInstallmentDate ? { nextInstallmentDate: row.nextInstallmentDate } : {}),
         ...(row.partyShopName ? { partyShopName: row.partyShopName } : {}),
         ...(row.srName ? { srName: row.srName } : {}),
+        ...(row.createdByName ? { createdByName: row.createdByName } : {}),
+        ...(row.createdByRole ? { createdByRole: row.createdByRole } : {}),
         createdAt: Number(row.createdAt) || 0,
         updatedAt: Number(row.updatedAt) || 0,
       }))
@@ -251,6 +253,13 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       ...(nextInstallmentDate !== undefined ? { nextInstallmentDate: nextInstallmentDate || '' } : {}),
       ...(partyShopName !== undefined ? { partyShopName: String(partyShopName || '').trim() } : {}),
       ...(srName !== undefined ? { srName: String(srName || '').trim() } : {}),
+      ...(!existingSnap.exists
+        ? {
+            createdById: req.user?.userId || userId,
+            createdByName: req.user?.name || (isFieldOfficer(req.user) ? 'মাঠকর্মী' : 'মালিক'),
+            createdByRole: isFieldOfficer(req.user) ? 'field_officer' : 'owner',
+          }
+        : {}),
       createdAt,
       updatedAt: now,
     };

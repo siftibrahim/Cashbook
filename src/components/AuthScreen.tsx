@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { StoreProfile, BusinessCategoryId } from '../types';
+import { StoreProfile, BusinessCategoryId, PlatformControlConfig } from '../types';
 import { AdminSession } from '../types/adminTypes';
-import { BUSINESS_CATEGORIES, getBusinessProfile } from '../utils/businessProfile';
+import {
+  getActivePlatformConfig,
+  getBusinessCategoriesList,
+  getBusinessProfile,
+  getCategoryDynamicConfig,
+  setActivePlatformConfig,
+  subscribeActivePlatformConfig,
+} from '../utils/businessProfile';
 import {
   Store,
   Lock,
@@ -29,7 +36,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { ADMIN_EMAIL } from '../services/adminService';
-import { authApi } from '../services/apiService';
+import { authApi, platformConfigApi } from '../services/apiService';
 import {
   checkLoginRateLimit,
   recordFailedLoginAttempt,
@@ -80,8 +87,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [regMaskedPhone, setRegMaskedPhone] = useState('');
   const [regCountdown, setRegCountdown] = useState(0);
   const [regPhoneDuplicateMsg, setRegPhoneDuplicateMsg] = useState('');
+  const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
 
-  const selectedBizProfile = getBusinessProfile(regBusinessType);
+  useEffect(() => {
+    const unsub = subscribeActivePlatformConfig((cfg) => setPlatformCfg(cfg));
+    platformConfigApi
+      .getPublicConfig()
+      .then((cfg) => setActivePlatformConfig(cfg))
+      .catch(() => {});
+    return unsub;
+  }, []);
+
+  const signupEnabledCategories = getBusinessCategoriesList(platformCfg).filter((cat) => {
+    const dyn = getCategoryDynamicConfig(cat.id, platformCfg);
+    return dyn.isEnabled && dyn.allowSignup;
+  });
+
+  useEffect(() => {
+    if (
+      signupEnabledCategories.length > 0 &&
+      !signupEnabledCategories.some((c) => c.id === regBusinessType)
+    ) {
+      setRegBusinessType(signupEnabledCategories[0].id);
+    }
+  }, [platformCfg, regBusinessType]);
+
+  const selectedBizProfile = getBusinessProfile(regBusinessType, platformCfg);
 
   const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock', className = 'w-4 h-4') => {
     switch (iconKey) {
@@ -452,6 +483,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+
+    if (!platformCfg.registrationEnabled) {
+      setErrorMsg('⚠️ বর্তমানে সিস্টেম অ্যাডমিনের মাধ্যমে নতুন অ্যাকাউন্ট খোলা সাময়িকভাবে বন্ধ রাখা হয়েছে।');
+      return;
+    }
+
+    const catDyn = getCategoryDynamicConfig(regBusinessType, platformCfg);
+    if (!catDyn.isEnabled || !catDyn.allowSignup) {
+      setErrorMsg('⚠️ নির্বাচিত ক্যাটাগরিতে বর্তমানে নতুন রেজিস্ট্রেশন বন্ধ রয়েছে।');
+      return;
+    }
 
     const cleanShop = regShopName.trim();
     const cleanOwner = regOwnerName.trim();
@@ -1203,12 +1245,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </p>
                   </div>
 
+                  {!platformCfg.registrationEnabled || signupEnabledCategories.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 leading-relaxed">
+                      ⚠️ প্রশাসনিক কারণে এই মুহূর্তে নতুন অ্যাকাউন্ট খোলা সাময়িকভাবে বন্ধ রয়েছে। আপনার আগে থেকে অ্যাকাউন্ট থাকলে &quot;প্রবেশ / লগইন&quot; ট্যাব ব্যবহার করুন।
+                    </div>
+                  ) : (
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1.5">
                       ব্যবসা / কাজের ধরন (ক্যাটাগরি) বেছে নিন <span className="text-emerald-400">*</span>
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {BUSINESS_CATEGORIES.map((cat) => {
+                      {signupEnabledCategories.map((cat) => {
                         const isSelected = regBusinessType === cat.id;
                         return (
                           <button
@@ -1259,6 +1306,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       <span>সতর্কতা: অ্যাকাউন্ট খোলার পর এই ক্যাটাগরি আর পরিবর্তন করা যাবে না।</span>
                     </p>
                   </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1">
@@ -1367,7 +1415,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                   <button
                     type="submit"
-                    disabled={loading}
+                    disabled={loading || !platformCfg.registrationEnabled || signupEnabledCategories.length === 0}
                     className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] disabled:opacity-50 text-slate-950 font-black rounded-2xl shadow-lg shadow-emerald-950/40 transition flex items-center justify-center gap-2 text-xs sm:text-sm cursor-pointer mt-2"
                   >
                     {loading ? (

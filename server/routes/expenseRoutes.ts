@@ -31,6 +31,9 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         time: row.time,
         ...(row.isAutoSomity ? { isAutoSomity: true } : {}),
         ...(row.linkedTxId ? { linkedTxId: row.linkedTxId } : {}),
+        ...(row.recordedById ? { recordedById: row.recordedById } : {}),
+        ...(row.recordedByName ? { recordedByName: row.recordedByName } : {}),
+        ...(row.recordedByRole ? { recordedByRole: row.recordedByRole } : {}),
         createdAt: Number(row.createdAt) || 0,
       }))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -85,6 +88,17 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         time: time || new Date().toLocaleTimeString(),
         ...(isAutoSomity ? { isAutoSomity: true } : {}),
         ...(linkedTxId ? { linkedTxId: String(linkedTxId).slice(0, 160) } : {}),
+        recordedById: existing.exists && existing.data()?.recordedById ? existing.data()?.recordedById : req.user?.userId || userId,
+        recordedByName:
+          existing.exists && existing.data()?.recordedByName
+            ? existing.data()?.recordedByName
+            : req.user?.name || (isFieldOfficer(req.user) ? 'মাঠকর্মী' : 'মালিক'),
+        recordedByRole:
+          existing.exists && existing.data()?.recordedByRole
+            ? existing.data()?.recordedByRole
+            : isFieldOfficer(req.user)
+            ? 'field_officer'
+            : 'owner',
         createdAt,
       },
       { merge: true }

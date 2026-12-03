@@ -14,6 +14,7 @@ import {
 import { generateToken, AuthenticatedRequest, authenticateUser, SUPER_ADMIN_EMAILS } from '../authMiddleware';
 import { sendSmsNotification, normalizePhone, generateOtp, normalizeBanglaDigits } from '../services/smsService';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
+import { getPlatformConfig } from '../services/platformConfigService';
 
 const router = Router();
 
@@ -428,7 +429,23 @@ export function isSuperAdminIdentifierOrPhone(identifier: string): boolean {
  */
 router.post('/send-registration-otp', async (req, res) => {
   try {
-    const { shopName, phone } = req.body;
+    const platformCfg = await getPlatformConfig();
+    if (!platformCfg.registrationEnabled) {
+      return res.status(403).json({
+        error: '⚠️ অ্যাডমিন কর্তৃক নতুন অ্যাকাউন্ট রেজিস্ট্রেশন সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+      });
+    }
+
+    const { shopName, phone, businessType } = req.body;
+    if (businessType) {
+      const catId = normalizeAllowedBusinessType(businessType);
+      const catCfg = platformCfg.categories[catId];
+      if (catCfg && (!catCfg.isEnabled || !catCfg.allowSignup)) {
+        return res.status(403).json({
+          error: `⚠️ "${catCfg.labelBn}" ক্যাটাগরিতে নতুন রেজিস্ট্রেশন এই মুহূর্তে বন্ধ রয়েছে।`,
+        });
+      }
+    }
     const rawPhone = (phone || '').trim();
     const cleanShop = (shopName || '').trim();
 
@@ -572,7 +589,21 @@ router.post('/check-registration-phone', async (req, res) => {
  */
 router.post('/register', async (req, res) => {
   try {
+    const platformCfg = await getPlatformConfig();
+    if (!platformCfg.registrationEnabled) {
+      return res.status(403).json({
+        error: '⚠️ অ্যাডমিন কর্তৃক নতুন অ্যাকাউন্ট রেজিস্ট্রেশন সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+      });
+    }
+
     const { name, shopName, phone, email, password, pin, otp, sessionToken, businessType, address } = req.body;
+    const requestedCatId = normalizeAllowedBusinessType(businessType);
+    const requestedCatCfg = platformCfg.categories[requestedCatId];
+    if (requestedCatCfg && (!requestedCatCfg.isEnabled || !requestedCatCfg.allowSignup)) {
+      return res.status(403).json({
+        error: `⚠️ "${requestedCatCfg.labelBn}" ক্যাটাগরিতে নতুন রেজিস্ট্রেশন এই মুহূর্তে বন্ধ রয়েছে।`,
+      });
+    }
     const rawPass = (password || pin || '').trim();
     const rawPhone = (phone || '').trim();
     const cleanShop = (shopName || '').trim();

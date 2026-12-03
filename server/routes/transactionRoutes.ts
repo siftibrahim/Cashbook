@@ -66,6 +66,9 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         fineAmount: row.fineAmount !== undefined && row.fineAmount !== null ? Number(row.fineAmount) : undefined,
         installmentNo: row.installmentNo !== undefined && row.installmentNo !== null ? Number(row.installmentNo) : undefined,
         txSubType: row.txSubType || undefined,
+        recordedById: row.recordedById || undefined,
+        recordedByName: row.recordedByName || undefined,
+        recordedByRole: row.recordedByRole || undefined,
         createdAt: Number(row.createdAt) || 0,
       }));
 
@@ -182,10 +185,25 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     const txRef = col(COLLECTIONS.TRANSACTIONS).doc(txId);
     const custRef = col(COLLECTIONS.CUSTOMERS).doc(customerId);
 
+    let resolvedRecordedById = req.user?.userId || userId;
+    let resolvedRecordedByName = req.user?.name || (isFieldOfficer(req.user) ? 'মাঠকর্মী' : 'মালিক');
+    let resolvedRecordedByRole: 'owner' | 'field_officer' = isFieldOfficer(req.user) ? 'field_officer' : 'owner';
+
     await firestore.runTransaction(async (t) => {
       const existingTxSnap = await t.get(txRef);
       if (existingTxSnap.exists && existingTxSnap.data()?.userId && existingTxSnap.data()?.userId !== userId) {
         throw new Error('অ্যাক্সেস অস্বীকৃত');
+      }
+      if (existingTxSnap.exists && isFieldOfficer(req.user)) {
+        throw new Error('অ্যাক্সেস অস্বীকৃত: মাঠকর্মী পূর্বের লেনদেন সংশোধন করতে পারবেন না');
+      }
+      if (existingTxSnap.exists) {
+        const existingData = existingTxSnap.data() || {};
+        if (existingData.recordedById) resolvedRecordedById = String(existingData.recordedById);
+        if (existingData.recordedByName) resolvedRecordedByName = String(existingData.recordedByName);
+        if (existingData.recordedByRole === 'field_officer' || existingData.recordedByRole === 'owner') {
+          resolvedRecordedByRole = existingData.recordedByRole;
+        }
       }
 
       const custSnap = await t.get(custRef);
@@ -255,6 +273,9 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
           fineAmount: cleanFine !== 0 ? cleanFine : null,
           installmentNo: cleanInstallmentNo ?? null,
           txSubType: txSubType || null,
+          recordedById: resolvedRecordedById,
+          recordedByName: resolvedRecordedByName,
+          recordedByRole: resolvedRecordedByRole,
           createdAt,
         },
         { merge: true }
@@ -286,6 +307,9 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         ...(cleanFine !== 0 ? { fineAmount: cleanFine } : {}),
         ...(cleanInstallmentNo !== undefined ? { installmentNo: cleanInstallmentNo } : {}),
         ...(txSubType ? { txSubType } : {}),
+        recordedById: resolvedRecordedById,
+        recordedByName: resolvedRecordedByName,
+        recordedByRole: resolvedRecordedByRole,
         createdAt: now,
       },
     });

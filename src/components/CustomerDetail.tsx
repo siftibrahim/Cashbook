@@ -561,6 +561,17 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                               মুনাফা বণ্টন
                             </span>
                           )}
+                          {t.recordedByName && (
+                            <span
+                              className={`inline-block text-[10px] px-1.5 py-0.2 rounded-md font-bold ${
+                                t.recordedByRole === 'field_officer'
+                                  ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {t.recordedByRole === 'field_officer' ? 'মাঠকর্মী' : 'অফিস'}: {t.recordedByName}
+                            </span>
+                          )}
                         </div>
                         {t.items && t.items.length > 0 && (
                           <div className="text-[10px] text-slate-500 font-normal mt-0.5">
@@ -589,7 +600,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                               <Receipt className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {onEditTransaction && (
+                          {onEditTransaction && !isFieldOfficer && (
                             <button
                               type="button"
                               onClick={() => onEditTransaction(t)}

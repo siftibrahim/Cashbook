@@ -1,4 +1,10 @@
-import { BusinessCategoryId } from '../types';
+import {
+  BusinessCategoryId,
+  CategoryDynamicConfig,
+  CategoryModuleFlags,
+  PlatformControlConfig,
+} from '../types';
+import { safeStorage } from './safeStorage';
 
 export interface BusinessCategoryConfig {
   id: BusinessCategoryId;
@@ -566,9 +572,317 @@ export function normalizeBusinessCategory(raw?: string | null): BusinessCategory
   return 'grocery';
 }
 
-export function getBusinessProfile(raw?: string | null): BusinessCategoryConfig {
+export const DEFAULT_CATEGORY_MODULES: CategoryModuleFlags = {
+  customers: true,
+  pos: true,
+  inventory: true,
+  cashbook: true,
+  suppliers: true,
+  smsTagada: true,
+  somityPassbook: true,
+  somityLoanCalc: true,
+  somitySavingsDpsFdr: true,
+  somityFieldOfficers: true,
+  garmentsCalendar: true,
+  garmentsSalarySetup: true,
+};
+
+export const DEFAULT_PLATFORM_CONFIG: PlatformControlConfig = {
+  id: 'system_platform_config',
+  configVersion: 1,
+  maintenanceMode: false,
+  maintenanceTitle: 'সিস্টেম আপডেট ও মেইনটেন্যান্স চলছে',
+  maintenanceMessage:
+    'উন্নত সেবার লক্ষ্যে সফটওয়্যারটির রক্ষণাবেক্ষণ কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর পুনরায় চেষ্টা করুন।',
+  registrationEnabled: true,
+  globalFeatures: {
+    posEnabled: true,
+    inventoryEnabled: true,
+    cashbookEnabled: true,
+    suppliersEnabled: true,
+    smsTagadaEnabled: true,
+    supportChatEnabled: true,
+    backupEnabled: true,
+  },
+  categories: {
+    grocery: {
+      id: 'grocery',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[0].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[0].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[0].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[0].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[0].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: { ...DEFAULT_CATEGORY_MODULES },
+      customOptions: [],
+    },
+    pharmacy: {
+      id: 'pharmacy',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[1].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[1].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[1].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[1].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[1].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: { ...DEFAULT_CATEGORY_MODULES },
+      customOptions: [],
+    },
+    hardware: {
+      id: 'hardware',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[2].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[2].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[2].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[2].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[2].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: { ...DEFAULT_CATEGORY_MODULES },
+      customOptions: [],
+    },
+    ngo_somity: {
+      id: 'ngo_somity',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[3].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[3].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[3].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[3].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[3].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: { ...DEFAULT_CATEGORY_MODULES },
+      customOptions: [],
+    },
+    dealer: {
+      id: 'dealer',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[4].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[4].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[4].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[4].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[4].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: { ...DEFAULT_CATEGORY_MODULES },
+      customOptions: [],
+    },
+    garments_worker: {
+      id: 'garments_worker',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[5].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[5].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[5].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[5].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[5].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: {
+        ...DEFAULT_CATEGORY_MODULES,
+        customers: false,
+        suppliers: false,
+        smsTagada: false,
+        somityPassbook: false,
+        somityLoanCalc: false,
+        somitySavingsDpsFdr: false,
+        somityFieldOfficers: false,
+      },
+      customOptions: [],
+    },
+  },
+  updatedAt: 0,
+};
+
+const PLATFORM_CONFIG_CACHE_KEY = 'twing_platform_control_config_v1';
+
+export function mergePlatformConfigClient(raw?: Partial<PlatformControlConfig> | null): PlatformControlConfig {
+  const base = DEFAULT_PLATFORM_CONFIG;
+  if (!raw || typeof raw !== 'object') return base;
+  const mergedCategories = { ...base.categories };
+  const rawCats = raw.categories || ({} as any);
+  (Object.keys(base.categories) as BusinessCategoryId[]).forEach((catId) => {
+    const defCat = base.categories[catId];
+    const over = rawCats[catId];
+    if (over && typeof over === 'object') {
+      mergedCategories[catId] = {
+        ...defCat,
+        ...over,
+        id: catId,
+        isEnabled: over.isEnabled !== undefined ? Boolean(over.isEnabled) : defCat.isEnabled,
+        allowSignup: over.allowSignup !== undefined ? Boolean(over.allowSignup) : defCat.allowSignup,
+        labelBn: typeof over.labelBn === 'string' && over.labelBn.trim() ? over.labelBn.trim() : defCat.labelBn,
+        shortBadgeBn:
+          typeof over.shortBadgeBn === 'string' && over.shortBadgeBn.trim()
+            ? over.shortBadgeBn.trim()
+            : defCat.shortBadgeBn,
+        subtitleBn:
+          typeof over.subtitleBn === 'string' && over.subtitleBn.trim() ? over.subtitleBn.trim() : defCat.subtitleBn,
+        highlightsBn: Array.isArray(over.highlightsBn)
+          ? over.highlightsBn.map((h: any) => String(h || '').trim()).filter(Boolean)
+          : defCat.highlightsBn,
+        defaultCreditLimit:
+          over.defaultCreditLimit !== undefined && !isNaN(Number(over.defaultCreditLimit))
+            ? Math.max(0, Number(over.defaultCreditLimit))
+            : defCat.defaultCreditLimit,
+        customNotice: typeof over.customNotice === 'string' ? over.customNotice : '',
+        modules: {
+          ...defCat.modules,
+          ...(over.modules && typeof over.modules === 'object' ? over.modules : {}),
+        },
+        customOptions: Array.isArray(over.customOptions)
+          ? over.customOptions.filter((o: any) => o && typeof o.title === 'string' && o.title.trim())
+          : defCat.customOptions,
+      };
+    }
+  });
+
+  return {
+    id: 'system_platform_config',
+    configVersion: Math.max(1, Number(raw.configVersion || base.configVersion)),
+    maintenanceMode: Boolean(raw.maintenanceMode),
+    maintenanceTitle:
+      typeof raw.maintenanceTitle === 'string' && raw.maintenanceTitle.trim()
+        ? raw.maintenanceTitle.trim()
+        : base.maintenanceTitle,
+    maintenanceMessage:
+      typeof raw.maintenanceMessage === 'string' && raw.maintenanceMessage.trim()
+        ? raw.maintenanceMessage.trim()
+        : base.maintenanceMessage,
+    registrationEnabled: raw.registrationEnabled !== false,
+    globalFeatures: {
+      ...base.globalFeatures,
+      ...(raw.globalFeatures && typeof raw.globalFeatures === 'object' ? raw.globalFeatures : {}),
+    },
+    categories: mergedCategories,
+    updatedAt: Number(raw.updatedAt || Date.now()),
+    updatedBy: raw.updatedBy,
+  };
+}
+
+let activePlatformConfig: PlatformControlConfig = (() => {
+  try {
+    const cached = safeStorage.getItem(PLATFORM_CONFIG_CACHE_KEY);
+    if (cached) return mergePlatformConfigClient(JSON.parse(cached));
+  } catch {
+    // ignore cache parse errors
+  }
+  return DEFAULT_PLATFORM_CONFIG;
+})();
+
+const platformListeners = new Set<(cfg: PlatformControlConfig) => void>();
+
+export function getActivePlatformConfig(): PlatformControlConfig {
+  return activePlatformConfig;
+}
+
+export function setActivePlatformConfig(cfg: Partial<PlatformControlConfig> | null | undefined): PlatformControlConfig {
+  activePlatformConfig = mergePlatformConfigClient(cfg);
+  try {
+    safeStorage.setItem(PLATFORM_CONFIG_CACHE_KEY, JSON.stringify(activePlatformConfig));
+  } catch {
+    // ignore storage errors
+  }
+  platformListeners.forEach((cb) => {
+    try {
+      cb(activePlatformConfig);
+    } catch {
+      // ignore listener errors
+    }
+  });
+  return activePlatformConfig;
+}
+
+export function subscribeActivePlatformConfig(cb: (cfg: PlatformControlConfig) => void): () => void {
+  platformListeners.add(cb);
+  return () => {
+    platformListeners.delete(cb);
+  };
+}
+
+export function mergeCategoryWithDynamicConfig(
+  cat: BusinessCategoryConfig,
+  overrideConfig?: PlatformControlConfig
+): BusinessCategoryConfig {
+  const cfg = overrideConfig || activePlatformConfig;
+  const dyn = cfg?.categories?.[cat.id];
+  if (!dyn) return cat;
+  return {
+    ...cat,
+    labelBn: dyn.labelBn || cat.labelBn,
+    shortBadgeBn: dyn.shortBadgeBn || cat.shortBadgeBn,
+    subtitleBn: dyn.subtitleBn || cat.subtitleBn,
+    highlightsBn: dyn.highlightsBn?.length ? dyn.highlightsBn : cat.highlightsBn,
+    terms: {
+      ...cat.terms,
+      defaultCreditLimit:
+        dyn.defaultCreditLimit !== undefined && !isNaN(Number(dyn.defaultCreditLimit))
+          ? Number(dyn.defaultCreditLimit)
+          : cat.terms.defaultCreditLimit,
+    },
+  };
+}
+
+export function getBusinessCategoriesList(overrideConfig?: PlatformControlConfig): BusinessCategoryConfig[] {
+  const cfg = overrideConfig || activePlatformConfig;
+  return BUSINESS_CATEGORIES.map((cat) => mergeCategoryWithDynamicConfig(cat, cfg));
+}
+
+export function getCategoryDynamicConfig(
+  raw?: string | null,
+  overrideConfig?: PlatformControlConfig
+): CategoryDynamicConfig {
   const id = normalizeBusinessCategory(raw);
-  return BUSINESS_CATEGORIES.find((b) => b.id === id) || BUSINESS_CATEGORIES[0];
+  const cfg = overrideConfig || activePlatformConfig;
+  return cfg?.categories?.[id] || DEFAULT_PLATFORM_CONFIG.categories[id];
+}
+
+export function isGlobalFeatureEnabled(
+  featureKey:
+    | 'pos'
+    | 'inventory'
+    | 'cashbook'
+    | 'suppliers'
+    | 'smsTagada'
+    | 'supportChat'
+    | 'backup'
+    | 'customers',
+  rawBizType?: string | null,
+  overrideConfig?: PlatformControlConfig
+): boolean {
+  const cfg = overrideConfig || activePlatformConfig;
+  const dyn = getCategoryDynamicConfig(rawBizType, cfg);
+  switch (featureKey) {
+    case 'customers':
+      return dyn.modules.customers !== false;
+    case 'pos':
+      return cfg.globalFeatures.posEnabled !== false && dyn.modules.pos !== false;
+    case 'inventory':
+      return cfg.globalFeatures.inventoryEnabled !== false && dyn.modules.inventory !== false;
+    case 'cashbook':
+      return cfg.globalFeatures.cashbookEnabled !== false && dyn.modules.cashbook !== false;
+    case 'suppliers':
+      return cfg.globalFeatures.suppliersEnabled !== false && dyn.modules.suppliers !== false;
+    case 'smsTagada':
+      return cfg.globalFeatures.smsTagadaEnabled !== false && dyn.modules.smsTagada !== false;
+    case 'supportChat':
+      return cfg.globalFeatures.supportChatEnabled !== false;
+    case 'backup':
+      return cfg.globalFeatures.backupEnabled !== false;
+    default:
+      return true;
+  }
+}
+
+export function getBusinessProfile(
+  raw?: string | null,
+  overrideConfig?: PlatformControlConfig
+): BusinessCategoryConfig {
+  const id = normalizeBusinessCategory(raw);
+  const base = BUSINESS_CATEGORIES.find((b) => b.id === id) || BUSINESS_CATEGORIES[0];
+  return mergeCategoryWithDynamicConfig(base, overrideConfig);
 }
 
 export function getExpiryStatus(expiryDate?: string): {

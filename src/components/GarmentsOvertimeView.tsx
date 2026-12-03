@@ -1,12 +1,20 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
+  CategoryCustomOption,
   GarmentsDailyEntry,
   GarmentsDayStatus,
   GarmentsSalaryConfig,
+  PlatformControlConfig,
   StoreProfile,
 } from '../types';
 import { formatMoney, getTodayDateString } from '../utils/storage';
 import { executeSafePrint, downloadReceiptPDF } from '../utils/printHelper';
+import {
+  getActivePlatformConfig,
+  getCategoryDynamicConfig,
+  isGlobalFeatureEnabled,
+  subscribeActivePlatformConfig,
+} from '../utils/businessProfile';
 import {
   AlarmClock,
   Award,
@@ -20,6 +28,7 @@ import {
   Clock,
   Coffee,
   Copy,
+  ExternalLink,
   Factory,
   IdCard,
   Moon,
@@ -323,6 +332,7 @@ interface GarmentsOvertimeViewProps {
   ) => Promise<void> | void;
   onOpenCashbook: () => void;
   onOpenSettings: () => void;
+  onCustomOptionAction?: (option: CategoryCustomOption) => void;
   onShowToast: (msg: string) => void;
   onNavigateSubView?: (view: 'dashboard' | 'calendar' | 'salary') => void;
 }
@@ -333,11 +343,26 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
   onUpdateGarmentsData,
   onOpenCashbook,
   onOpenSettings,
+  onCustomOptionAction,
   onShowToast,
   onNavigateSubView,
 }) => {
   const currency = store.currencySymbol || '৳';
   const todayStr = getTodayDateString();
+  const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
+
+  useEffect(() => {
+    return subscribeActivePlatformConfig((cfg) => setPlatformCfg(cfg));
+  }, []);
+
+  const dynCfg = useMemo(
+    () => getCategoryDynamicConfig('garments_worker', platformCfg),
+    [platformCfg]
+  );
+  const canCalendar = dynCfg.modules.garmentsCalendar !== false;
+  const canSalarySetup = dynCfg.modules.garmentsSalarySetup !== false;
+  const canCashbook = isGlobalFeatureEnabled('cashbook', 'garments_worker', platformCfg);
+  const activeCustomOptions = (dynCfg.customOptions || []).filter((o) => o.isEnabled);
 
   const config: GarmentsSalaryConfig = useMemo(
     () => ({
@@ -979,41 +1004,106 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
               <TrendingUp className="w-3.5 h-3.5" />
               <span>ড্যাশবোর্ড ও আজকের এন্ট্রি</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigateSubView('calendar')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                mode === 'calendar'
-                  ? 'bg-white text-[#004D40] shadow-sm'
-                  : 'bg-white/10 text-white hover:bg-white/20'
-              }`}
-            >
-              <CalendarIcon className="w-3.5 h-3.5" />
-              <span>মাসিক ক্যালেন্ডার ও রেকর্ড</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateSubView('salary')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                mode === 'salary'
-                  ? 'bg-white text-[#004D40] shadow-sm'
-                  : 'bg-white/10 text-white hover:bg-white/20'
-              }`}
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>বেতন সেটআপ ও স্লিপ</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenCashbook}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 text-white hover:bg-white/20 transition cursor-pointer flex items-center gap-1.5 ml-auto"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>ব্যক্তিগত খরচ খাতা</span>
-            </button>
+            {canCalendar && (
+              <button
+                type="button"
+                onClick={() => onNavigateSubView('calendar')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  mode === 'calendar'
+                    ? 'bg-white text-[#004D40] shadow-sm'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <CalendarIcon className="w-3.5 h-3.5" />
+                <span>মাসিক ক্যালেন্ডার ও রেকর্ড</span>
+              </button>
+            )}
+            {canSalarySetup && (
+              <button
+                type="button"
+                onClick={() => onNavigateSubView('salary')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  mode === 'salary'
+                    ? 'bg-white text-[#004D40] shadow-sm'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                <span>বেতন সেটআপ ও স্লিপ</span>
+              </button>
+            )}
+            {canCashbook && (
+              <button
+                type="button"
+                onClick={onOpenCashbook}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 text-white hover:bg-white/20 transition cursor-pointer flex items-center gap-1.5 ml-auto"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>ব্যক্তিগত খরচ খাতা</span>
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      {/* Dynamic Super Admin Notice & Custom Options for Garments Category */}
+      {dynCfg.customNotice && dynCfg.customNotice.trim() && (
+        <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-900">
+          📢 {dynCfg.customNotice}
+        </div>
+      )}
+
+      {activeCustomOptions.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {activeCustomOptions.map((opt) =>
+            opt.actionType === 'external_url' && opt.actionUrl ? (
+              <a
+                key={opt.id}
+                href={opt.actionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-left p-3 rounded-2xl bg-white hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 shadow-xs transition flex items-start justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black text-slate-800 truncate">{opt.title}</span>
+                    {opt.badge && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                        {opt.badge}
+                      </span>
+                    )}
+                  </div>
+                  {opt.description && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{opt.description}</p>
+                  )}
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              </a>
+            ) : (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onCustomOptionAction?.(opt)}
+                className="text-left p-3 rounded-2xl bg-white hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 shadow-xs transition flex items-start justify-between gap-2.5 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black text-slate-800 truncate">{opt.title}</span>
+                    {opt.badge && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
+                        {opt.badge}
+                      </span>
+                    )}
+                  </div>
+                  {opt.description && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{opt.description}</p>
+                  )}
+                </div>
+              </button>
+            )
+          )}
+        </div>
+      )}
 
       {/* Setup Reminder Banner when gross salary is not yet configured */}
       {summary.gross <= 0 && mode !== 'salary' && (
@@ -1021,7 +1111,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
           <p className="text-xs font-bold text-amber-900">
             ⚠️ আপনার আসল মাসিক বেতন (Gross Salary) এখনো সেট করা হয়নি। সঠিক বেতন ও OT হিসাব পেতে বেতন সেটআপ করুন।
           </p>
-          {onNavigateSubView && (
+          {onNavigateSubView && canSalarySetup && (
             <button
               type="button"
               onClick={() => onNavigateSubView('salary')}

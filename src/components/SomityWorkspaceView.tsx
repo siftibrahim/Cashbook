@@ -1,11 +1,27 @@
-import React, { useMemo, useState } from 'react';
-import { Customer, PaymentMethod, StoreProfile, Transaction } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CategoryCustomOption,
+  Customer,
+  FieldOfficer,
+  FieldOfficerActivitySummary,
+  PaymentMethod,
+  PlatformControlConfig,
+  StoreProfile,
+  Transaction,
+} from '../types';
 import { formatBanglaDate, formatMoney, getTodayDateString } from '../utils/storage';
 import { downloadReceiptPDF, executeSafePrint } from '../utils/printHelper';
+import { fieldOfficerApi } from '../services/apiService';
+import {
+  getActivePlatformConfig,
+  getCategoryDynamicConfig,
+  subscribeActivePlatformConfig,
+} from '../utils/businessProfile';
 import { FieldOfficerModal } from './somity/FieldOfficerModal';
 import { SomityDividendModal, SomityRescheduleModal } from './somity/SomityBatchModals';
 import { MemberIdCardModal } from './somity/MemberIdCardModal';
 import {
+  Activity,
   ArrowLeft,
   ArrowUpFromLine,
   Banknote,
@@ -15,6 +31,8 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  Edit2,
+  ExternalLink,
   HandCoins,
   IdCard,
   Landmark,
@@ -23,12 +41,15 @@ import {
   MessageSquare,
   PiggyBank,
   Plus,
+  Power,
   Printer,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  UserCheck,
   UserPlus,
   Users,
   Wallet,
@@ -66,7 +87,7 @@ interface SomityTransactionParams {
 }
 
 interface SomityWorkspaceViewProps {
-  mode: 'collect' | 'passbook';
+  mode: 'collect' | 'passbook' | 'officer_monitor';
   store: StoreProfile;
   customers: Customer[];
   transactions: Record<string, Transaction[]>;
@@ -91,6 +112,7 @@ interface SomityWorkspaceViewProps {
   onSelectCustomer: (customerId: string) => void;
   onAddCustomer: () => void;
   onOpenTagada: (customer: Customer) => void;
+  onCustomOptionAction?: (option: CategoryCustomOption) => void;
   onShowToast: (msg: string) => void;
   onBackToDashboard: () => void;
 }
@@ -107,7 +129,7 @@ const FREQ_SHORT: Record<string, string> = {
   monthly: 'মাসিক',
 };
 
-type SomitySubMode = 'collect' | 'sheet' | 'passbook' | 'fund_report';
+type SomitySubMode = 'collect' | 'sheet' | 'passbook' | 'fund_report' | 'officer_monitor';
 type CollectOpType = 'installment' | 'loan_disburse' | 'savings_tx' | 'dps_tx' | 'fdr_tx' | 'share_fee';
 
 function addFrequencyDays(baseDateStr: string, freq?: 'daily' | 'weekly' | 'monthly'): string {
@@ -138,11 +160,19 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
   onSelectCustomer,
   onAddCustomer,
   onOpenTagada,
+  onCustomOptionAction,
   onShowToast,
   onBackToDashboard,
 }) => {
   const currency = store.currencySymbol || '৳';
   const today = getTodayDateString();
+
+  const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
+  useEffect(() => subscribeActivePlatformConfig(setPlatformCfg), []);
+  const dynCfg = useMemo(
+    () => getCategoryDynamicConfig(store.businessType || 'ngo_somity', platformCfg),
+    [store.businessType, platformCfg]
+  );
 
   const [activeSubMode, setActiveSubMode] = useState<SomitySubMode>(mode);
   const [searchQuery, setSearchQuery] = useState('');
@@ -188,17 +218,53 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
   const [sheetEdits, setSheetEdits] = useState<Record<string, { inst: string; sav: string }>>({});
   const [sheetBusyId, setSheetBusyId] = useState<string | null>(null);
 
-  // Modals
+  // Modals & Owner Field Officer Monitor state
   const [passbookModalMember, setPassbookModalMember] = useState<Customer | null>(null);
   const [idCardModalMember, setIdCardModalMember] = useState<Customer | null>(null);
   const [showFieldOfficerModal, setShowFieldOfficerModal] = useState(false);
+  const [editingOfficerTarget, setEditingOfficerTarget] = useState<FieldOfficer | null>(null);
   const [showDividendModal, setShowDividendModal] = useState(false);
   const [showRescheduleModal, setShowRescheduleModal] = useState(false);
 
-  // Sync mode prop changes from BottomNav
-  React.useEffect(() => {
+  const [officersList, setOfficersList] = useState<FieldOfficer[]>([]);
+  const [officerSummary, setOfficerSummary] = useState<FieldOfficerActivitySummary[]>([]);
+  const [ownerTodayCollServer, setOwnerTodayCollServer] = useState(0);
+  const [officerMonitorLoading, setOfficerMonitorLoading] = useState(false);
+  const [quickBusyOfficerId, setQuickBusyOfficerId] = useState<string | null>(null);
+  const [collectorFilter, setCollectorFilter] = useState<string>('all');
+  const [collectorDateMode, setCollectorDateMode] = useState<'today' | 'all'>('today');
+
+  const fetchOfficerMonitor = React.useCallback(async () => {
+    if (isFieldOfficer) return;
+    setOfficerMonitorLoading(true);
+    try {
+      const [allRes, sumRes] = await Promise.all([
+        fieldOfficerApi.getAll().catch(() => []),
+        fieldOfficerApi.getActivitySummary().catch(() => null),
+      ]);
+      setOfficersList(allRes);
+      if (sumRes) {
+        setOfficerSummary(sumRes.summaryByOfficer || []);
+        setOwnerTodayCollServer(Number(sumRes.ownerTodayCollection || 0));
+      }
+    } finally {
+      setOfficerMonitorLoading(false);
+    }
+  }, [isFieldOfficer]);
+
+  useEffect(() => {
+    if (!isFieldOfficer) {
+      fetchOfficerMonitor();
+    }
+  }, [isFieldOfficer, fetchOfficerMonitor]);
+
+  // Sync mode prop changes from BottomNav / Dashboard
+  useEffect(() => {
     setActiveSubMode(mode);
-  }, [mode]);
+    if (mode === 'officer_monitor' && !isFieldOfficer) {
+      fetchOfficerMonitor();
+    }
+  }, [mode, isFieldOfficer, fetchOfficerMonitor]);
 
   const centersList = useMemo(() => {
     const set = new Set<string>();
@@ -793,6 +859,130 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
     return Math.min(100, Math.round((memberStats.todayInstallmentCollected / expected) * 100));
   }, [memberStats.todayExpectedInstallment, memberStats.todayInstallmentCollected]);
 
+  // Owner Field Officer live activity computation merging server summary + local transactions
+  const monitorData = useMemo(() => {
+    const customerMap = new Map<string, Customer>();
+    customers.forEach((c) => customerMap.set(c.id, c));
+
+    const allTxs: Array<Transaction & { customerName: string; samityCenter?: string }> = [];
+    Object.entries(transactions).forEach(([cid, list]) => {
+      const cust = customerMap.get(cid);
+      (list || []).forEach((tx) => {
+        allTxs.push({
+          ...tx,
+          customerName: cust?.name || 'সদস্য',
+          samityCenter: cust?.samityCenter,
+        });
+      });
+    });
+    allTxs.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+    const calcTxCollected = (tx: Transaction) => {
+      const inst = tx.type === 'payment' ? Number(tx.amount || 0) : 0;
+      const sav = Math.max(0, Number(tx.savingsAmount || 0));
+      const dps = Math.max(0, Number(tx.dpsAmount || 0));
+      const fdr = Math.max(0, Number(tx.fdrAmount || 0));
+      const sh = Math.max(0, Number(tx.shareAmount || 0));
+      const fee = Math.max(0, Number(tx.feeAmount || 0));
+      const fine = Math.max(0, Number(tx.fineAmount || 0));
+      const divSkip = tx.txSubType === 'profit_dividend' ? 0 : sav + dps + fdr + sh + fee + fine;
+      return inst + divSkip;
+    };
+
+    const officersMap = new Map<string, FieldOfficer>();
+    officersList.forEach((fo) => officersMap.set(fo.id, fo));
+
+    const mergedOfficers = (officerSummary.length > 0
+      ? officerSummary.map((s) => ({
+          ...s,
+          ...(officersMap.get(s.officerId)
+            ? {
+                status: officersMap.get(s.officerId)!.status,
+                canDisburseLoan: Boolean(officersMap.get(s.officerId)!.canDisburseLoan),
+                canWithdrawSavings: Boolean(officersMap.get(s.officerId)!.canWithdrawSavings),
+                assignedCenters: officersMap.get(s.officerId)!.assignedCenters || [],
+                name: officersMap.get(s.officerId)!.name,
+                phone: officersMap.get(s.officerId)!.phone,
+              }
+            : {}),
+        }))
+      : officersList.map((fo) => {
+          const myTxs = allTxs.filter((tx) => tx.recordedById === fo.id);
+          const todayTxs = myTxs.filter((tx) => tx.date === today);
+          return {
+            officerId: fo.id,
+            name: fo.name,
+            phone: fo.phone,
+            status: fo.status,
+            assignedCenters: fo.assignedCenters || [],
+            canDisburseLoan: Boolean(fo.canDisburseLoan),
+            canWithdrawSavings: Boolean(fo.canWithdrawSavings),
+            todayCollection: todayTxs.reduce((sum, tx) => sum + calcTxCollected(tx), 0),
+            todayDisbursed: todayTxs.reduce((sum, tx) => (tx.type === 'sale' ? sum + Number(tx.amount || 0) : sum), 0),
+            todayTxCount: todayTxs.length,
+            totalCollection: myTxs.reduce((sum, tx) => sum + calcTxCollected(tx), 0),
+            totalDisbursed: myTxs.reduce((sum, tx) => (tx.type === 'sale' ? sum + Number(tx.amount || 0) : sum), 0),
+            totalTxCount: myTxs.length,
+            lastTxAt: myTxs.reduce((max, tx) => Math.max(max, Number(tx.createdAt || 0)), 0),
+          };
+        }));
+
+    const localOwnerToday = allTxs
+      .filter((tx) => tx.date === today && (!tx.recordedByRole || tx.recordedByRole === 'owner'))
+      .reduce((sum, tx) => sum + calcTxCollected(tx), 0);
+
+    const totalOfficerToday = mergedOfficers.reduce((s, o) => s + Number(o.todayCollection || 0), 0);
+    const totalOfficerTodayDisbursed = mergedOfficers.reduce((s, o) => s + Number(o.todayDisbursed || 0), 0);
+
+    const ledgerRows = allTxs.filter((tx) => {
+      if (collectorDateMode === 'today' && tx.date !== today) return false;
+      if (collectorFilter === 'owner') return !tx.recordedByRole || tx.recordedByRole === 'owner';
+      if (collectorFilter === 'field_officers') return tx.recordedByRole === 'field_officer';
+      if (collectorFilter !== 'all') return tx.recordedById === collectorFilter;
+      return true;
+    });
+
+    return {
+      mergedOfficers,
+      totalOfficerToday,
+      totalOfficerTodayDisbursed,
+      ownerTodayCollection: Math.max(localOwnerToday, ownerTodayCollServer),
+      ledgerRows: ledgerRows.slice(0, 80),
+      activeCount: mergedOfficers.filter((o) => o.status === 'active').length,
+      inactiveCount: mergedOfficers.filter((o) => o.status === 'inactive').length,
+    };
+  }, [customers, transactions, officersList, officerSummary, today, collectorDateMode, collectorFilter, ownerTodayCollServer]);
+
+  const handleQuickOfficerControl = async (
+    officerId: string,
+    updates: { status?: 'active' | 'inactive'; canDisburseLoan?: boolean; canWithdrawSavings?: boolean }
+  ) => {
+    setQuickBusyOfficerId(officerId);
+    try {
+      const res = await fieldOfficerApi.quickControl(officerId, updates);
+      setOfficersList((prev) =>
+        prev.map((fo) => (fo.id === officerId ? { ...fo, ...res.fieldOfficer } : fo))
+      );
+      setOfficerSummary((prev) =>
+        prev.map((s) =>
+          s.officerId === officerId
+            ? {
+                ...s,
+                status: res.fieldOfficer.status,
+                canDisburseLoan: Boolean(res.fieldOfficer.canDisburseLoan),
+                canWithdrawSavings: Boolean(res.fieldOfficer.canWithdrawSavings),
+              }
+            : s
+        )
+      );
+      onShowToast(res.message || '✅ মাঠকর্মীর নিয়ন্ত্রণ আপডেট হয়েছে');
+    } catch (err: any) {
+      onShowToast(err?.message || 'নিয়ন্ত্রণ পরিবর্তন করতে সমস্যা হয়েছে');
+    } finally {
+      setQuickBusyOfficerId(null);
+    }
+  };
+
   return (
     <div className="space-y-4 pb-8 animate-in fade-in">
       {/* Header Bar */}
@@ -816,6 +1006,8 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                   ? 'দৈনিক মাঠ কালেকশন শীট'
                   : activeSubMode === 'fund_report'
                   ? 'সমিতি তহবিল ও খেলাপি রিপোর্ট'
+                  : activeSubMode === 'officer_monitor'
+                  ? 'মাঠকর্মী লাইভ মনিটরিং ও কন্ট্রোল'
                   : 'সদস্য পাসবই ও কেওয়াইসি খাতা'}
               </span>
             </h2>
@@ -853,18 +1045,20 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
               <ClipboardList className="w-3.5 h-3.5" />
               <span>কালেকশন শীট</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubMode('passbook')}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeSubMode === 'passbook'
-                  ? 'bg-indigo-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>পাসবই</span>
-            </button>
+            {dynCfg.modules.somityPassbook !== false && (
+              <button
+                type="button"
+                onClick={() => setActiveSubMode('passbook')}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  activeSubMode === 'passbook'
+                    ? 'bg-indigo-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>পাসবই</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveSubMode('fund_report')}
@@ -877,16 +1071,36 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
               <TrendingUp className="w-3.5 h-3.5" />
               <span>তহবিল ও খেলাপি</span>
             </button>
+            {!isFieldOfficer && dynCfg.modules.somityFieldOfficers !== false && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSubMode('officer_monitor');
+                  fetchOfficerMonitor();
+                }}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  activeSubMode === 'officer_monitor'
+                    ? 'bg-indigo-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span>মাঠকর্মী মনিটর</span>
+              </button>
+            )}
           </div>
 
-          {!isFieldOfficer && (
+          {!isFieldOfficer && dynCfg.modules.somityFieldOfficers !== false && (
             <button
               type="button"
-              onClick={() => setShowFieldOfficerModal(true)}
+              onClick={() => {
+                setEditingOfficerTarget(null);
+                setShowFieldOfficerModal(true);
+              }}
               className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>মাঠকর্মী</span>
+              <span>+ মাঠকর্মী</span>
             </button>
           )}
 
@@ -900,6 +1114,56 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Super Admin Category Notice & Dynamic Custom Options */}
+      {dynCfg.customNotice && dynCfg.customNotice.trim() && (
+        <div className="bg-indigo-50 border border-indigo-200 text-indigo-950 rounded-2xl px-4 py-2.5 text-xs font-bold flex items-center gap-2 no-print">
+          <Sparkles className="w-4 h-4 text-indigo-700 shrink-0" />
+          <span>{dynCfg.customNotice}</span>
+        </div>
+      )}
+
+      {dynCfg.customOptions.filter((o) => o.isEnabled !== false).length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 no-print">
+          {dynCfg.customOptions
+            .filter((o) => o.isEnabled !== false)
+            .map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  if (opt.actionType === 'external_url' && opt.actionUrl) {
+                    const a = document.createElement('a');
+                    a.href = opt.actionUrl;
+                    a.target = '_blank';
+                    a.rel = 'noopener noreferrer';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                  } else if (onCustomOptionAction) {
+                    onCustomOptionAction(opt);
+                  } else {
+                    onShowToast(opt.description || opt.title);
+                  }
+                }}
+                className="bg-white hover:bg-indigo-50/40 border border-indigo-200/80 rounded-2xl p-3 text-left transition cursor-pointer flex items-center justify-between gap-2 shadow-2xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-extrabold text-slate-900 truncate">{opt.title}</span>
+                    {opt.badge && (
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                        {opt.badge}
+                      </span>
+                    )}
+                  </div>
+                  {opt.description && <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">{opt.description}</p>}
+                </div>
+                <ExternalLink className="w-4 h-4 text-indigo-600 shrink-0" />
+              </button>
+            ))}
+        </div>
+      )}
 
       {/* Summary KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 no-print">
@@ -955,8 +1219,8 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
         </div>
       </div>
 
-      {/* Empty State */}
-      {customers.length === 0 ? (
+      {/* Empty State (except when Owner opens officer_monitor directly) */}
+      {customers.length === 0 && activeSubMode !== 'officer_monitor' ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-700 flex items-center justify-center mx-auto">
             <Users className="w-6 h-6" />
@@ -1208,75 +1472,80 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                     <span className="truncate">কিস্তি (#{selectedMemberPaymentCount + 1})</span>
                   </button>
 
-                  {canOfficerDisburseLoan ? (
-                    <button
-                      type="button"
-                      onClick={() => setCollectOp('loan_disburse')}
-                      className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
-                        collectOp === 'loan_disburse'
-                          ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Calculator className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">ঋণ বিতরণ</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onShowToast('⚠️ আপনার মাঠকর্মী অ্যাকাউন্টে ঋণ বিতরণের অনুমতি নেই।')}
-                      className="py-2 px-2 rounded-xl border text-[11px] font-bold bg-slate-100 text-slate-400 border-slate-200 flex items-center justify-center gap-1 cursor-not-allowed"
-                    >
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">ঋণ বিতরণ</span>
-                    </button>
+                  {dynCfg.modules.somityLoanCalc !== false &&
+                    (canOfficerDisburseLoan ? (
+                      <button
+                        type="button"
+                        onClick={() => setCollectOp('loan_disburse')}
+                        className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
+                          collectOp === 'loan_disburse'
+                            ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Calculator className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">ঋণ বিতরণ</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onShowToast('⚠️ আপনার মাঠকর্মী অ্যাকাউন্টে ঋণ বিতরণের অনুমতি নেই।')}
+                        className="py-2 px-2 rounded-xl border text-[11px] font-bold bg-slate-100 text-slate-400 border-slate-200 flex items-center justify-center gap-1 cursor-not-allowed"
+                      >
+                        <Lock className="w-3 h-3 shrink-0" />
+                        <span className="truncate">ঋণ বিতরণ</span>
+                      </button>
+                    ))}
+
+                  {dynCfg.modules.somitySavingsDpsFdr !== false && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCollectOp('savings_tx')}
+                        className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
+                          collectOp === 'savings_tx'
+                            ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <PiggyBank className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">সঞ্চয়</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectOp('dps_tx');
+                          setDpsInput(selectedMember.dpsMonthlyAmount ? String(selectedMember.dpsMonthlyAmount) : '');
+                        }}
+                        className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
+                          collectOp === 'dps_tx'
+                            ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">ডিপিএস</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectOp('fdr_tx');
+                          setFdrProfitRateInput(selectedMember.fdrProfitRate ? String(selectedMember.fdrProfitRate) : '10');
+                          setFdrMaturityDateInput(selectedMember.fdrMaturityDate || '');
+                        }}
+                        className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
+                          collectOp === 'fdr_tx'
+                            ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Landmark className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">এফডিআর</span>
+                      </button>
+                    </>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => setCollectOp('savings_tx')}
-                    className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
-                      collectOp === 'savings_tx'
-                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <PiggyBank className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">সঞ্চয়</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCollectOp('dps_tx');
-                      setDpsInput(selectedMember.dpsMonthlyAmount ? String(selectedMember.dpsMonthlyAmount) : '');
-                    }}
-                    className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
-                      collectOp === 'dps_tx'
-                        ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Layers className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">ডিপিএস</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCollectOp('fdr_tx');
-                      setFdrProfitRateInput(selectedMember.fdrProfitRate ? String(selectedMember.fdrProfitRate) : '10');
-                      setFdrMaturityDateInput(selectedMember.fdrMaturityDate || '');
-                    }}
-                    className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition cursor-pointer flex items-center justify-center gap-1 ${
-                      collectOp === 'fdr_tx'
-                        ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Landmark className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">এফডিআর</span>
-                  </button>
 
                   <button
                     type="button"
@@ -2298,6 +2567,391 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
             </div>
           </div>
         </div>
+      ) : activeSubMode === 'officer_monitor' && !isFieldOfficer ? (
+        /* TAB 5: OWNER FIELD OFFICER LIVE MONITOR & INSTANT CONTROL */
+        <div className="space-y-4">
+          {/* Action Toolbar */}
+          <div className="bg-white rounded-2xl border border-indigo-200/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-indigo-700" />
+                <span>মাঠকর্মীদের কাজের লাইভ হিসাব ও তাৎক্ষণিক কন্ট্রোল</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                এখান থেকে প্রতিটি মাঠকর্মীর আজকের আদায়, ঋণ বিতরণ ও লেনদেন দেখুন এবং এক ক্লিকে চালু/স্থগিত বা অনুমতি নিয়ন্ত্রণ করুন।
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={fetchOfficerMonitor}
+                disabled={officerMonitorLoading}
+                className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${officerMonitorLoading ? 'animate-spin' : ''}`} />
+                <span>রিফ্রেশ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingOfficerTarget(null);
+                  setShowFieldOfficerModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>+ নতুন মাঠকর্মী</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Monitor KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
+              <p className="text-[11px] font-bold text-slate-500">মোট মাঠকর্মী</p>
+              <p className="text-lg font-black text-indigo-800 mt-1">
+                {monitorData.mergedOfficers.length} জন
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                সক্রিয় {monitorData.activeCount} • স্থগিত {monitorData.inactiveCount}
+              </p>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
+              <p className="text-[11px] font-bold text-slate-500">আজ মাঠকর্মীদের মোট আদায়</p>
+              <p className="text-lg font-black text-emerald-700 mt-1">
+                {currency} {formatMoney(monitorData.totalOfficerToday)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">সকল মাঠকর্মীর সম্মিলিত আদায়</p>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
+              <p className="text-[11px] font-bold text-slate-500">আজ অফিস / মালিকের আদায়</p>
+              <p className="text-lg font-black text-teal-700 mt-1">
+                {currency} {formatMoney(monitorData.ownerTodayCollection)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">মূল অ্যাকাউন্ট থেকে এন্ট্রি</p>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5">
+              <p className="text-[11px] font-bold text-slate-500">আজ মাঠকর্মীর ঋণ বিতরণ</p>
+              <p className="text-lg font-black text-rose-700 mt-1">
+                {currency} {formatMoney(monitorData.totalOfficerTodayDisbursed)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">মাঠ পর্যায় হতে ঋণ প্রদান</p>
+            </div>
+          </div>
+
+          {/* Per-Officer Instant Control Cards */}
+          {monitorData.mergedOfficers.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-2.5">
+              <ShieldCheck className="w-10 h-10 text-indigo-300 mx-auto" />
+              <p className="text-sm font-extrabold text-slate-800">এখনো কোনো মাঠকর্মী অ্যাকাউন্ট যুক্ত করা হয়নি</p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                মাঠকর্মী যোগ করলে তারা নিজ নিজ মোবাইল ও পিন দিয়ে শুধু নির্ধারিত কেন্দ্রের কিস্তি আদায় করতে পারবেন এবং আপনি এখান থেকে সব নিয়ন্ত্রণ করবেন।
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingOfficerTarget(null);
+                  setShowFieldOfficerModal(true);
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>প্রথম মাঠকর্মী যোগ করুন</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {monitorData.mergedOfficers.map((fo) => {
+                const isBusy = quickBusyOfficerId === fo.officerId;
+                const fullOfficerObj = officersList.find((x) => x.id === fo.officerId);
+                return (
+                  <div
+                    key={fo.officerId}
+                    className={`bg-white rounded-2xl border p-4 space-y-3 shadow-2xs ${
+                      fo.status === 'active' ? 'border-slate-200' : 'border-rose-200 bg-rose-50/20'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <UserCheck className="w-4 h-4 text-indigo-700 shrink-0" />
+                          <span className="text-sm font-black text-slate-900 truncate">{fo.name}</span>
+                          <span className="text-[11px] font-mono font-bold text-slate-500">{fo.phone}</span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              fo.status === 'active'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-700'
+                            }`}
+                          >
+                            {fo.status === 'active' ? 'সক্রিয়' : 'স্থগিত / ব্লকড'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {fo.assignedCenters?.length ? (
+                            fo.assignedCenters.map((cen) => (
+                              <span
+                                key={cen}
+                                className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-100"
+                              >
+                                {cen}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                              সকল কেন্দ্র
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (fullOfficerObj) {
+                            setEditingOfficerTarget(fullOfficerObj);
+                          } else {
+                            setEditingOfficerTarget({
+                              id: fo.officerId,
+                              ownerUserId: '',
+                              name: fo.name,
+                              phone: fo.phone,
+                              assignedCenters: fo.assignedCenters,
+                              canDisburseLoan: fo.canDisburseLoan,
+                              canWithdrawSavings: fo.canWithdrawSavings,
+                              status: fo.status,
+                              createdAt: Date.now(),
+                              updatedAt: Date.now(),
+                            });
+                          }
+                          setShowFieldOfficerModal(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>কেন্দ্র ও পিন</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-center tabular-nums">
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">আজকের আদায়</span>
+                        <strong className="text-xs sm:text-sm font-black text-emerald-700">
+                          {currency} {formatMoney(fo.todayCollection)}
+                        </strong>
+                        <span className="text-[9.5px] text-slate-500 block">{fo.todayTxCount}টি এন্ট্রি</span>
+                      </div>
+                      <div className="border-x border-slate-200">
+                        <span className="text-[10px] text-slate-500 block">আজ ঋণ বিতরণ</span>
+                        <strong className="text-xs sm:text-sm font-black text-rose-700">
+                          {currency} {formatMoney(fo.todayDisbursed)}
+                        </strong>
+                        <span className="text-[9.5px] text-slate-500 block">মাঠ পর্যায়ে</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">সর্বমোট আদায়</span>
+                        <strong className="text-xs sm:text-sm font-black text-indigo-800">
+                          {currency} {formatMoney(fo.totalCollection)}
+                        </strong>
+                        <span className="text-[9.5px] text-slate-500 block">মোট {fo.totalTxCount}টি</span>
+                      </div>
+                    </div>
+
+                    {/* 1-Click Instant Owner Controls */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          handleQuickOfficerControl(fo.officerId, {
+                            status: fo.status === 'active' ? 'inactive' : 'active',
+                          })
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer border transition ${
+                          fo.status === 'active'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                            : 'bg-rose-600 border-rose-700 text-white hover:bg-emerald-700 hover:border-emerald-700'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        <span>{fo.status === 'active' ? 'লগইন চালু (স্থগিত করুন)' : 'লগইন বন্ধ (চালু করুন)'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          handleQuickOfficerControl(fo.officerId, {
+                            canDisburseLoan: !fo.canDisburseLoan,
+                          })
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border transition ${
+                          fo.canDisburseLoan
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-slate-100 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {fo.canDisburseLoan ? '✓ ঋণ বিতরণ অনুমতি' : '✕ ঋণ বিতরণ বন্ধ'}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          handleQuickOfficerControl(fo.officerId, {
+                            canWithdrawSavings: !fo.canWithdrawSavings,
+                          })
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border transition ${
+                          fo.canWithdrawSavings
+                            ? 'bg-teal-50 border-teal-200 text-teal-800'
+                            : 'bg-slate-100 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {fo.canWithdrawSavings ? '✓ সঞ্চয় উত্তোলন অনুমতি' : '✕ উত্তোলন বন্ধ'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Filterable Collector Activity Ledger */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">আদায়কারী ভিত্তিক বিস্তারিত লেনদেন বিবরণী</h3>
+                <p className="text-[11px] text-slate-500">কোন মাঠকর্মী কখন কোন সদস্যের কত টাকা আদায় করেছেন তার পূর্ণ তালিকা</p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={collectorFilter}
+                  onChange={(e) => setCollectorFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700"
+                >
+                  <option value="all">সকল আদায়কারী</option>
+                  <option value="field_officers">শুধুমাত্র মাঠকর্মীরা</option>
+                  <option value="owner">শুধু মালিক / অফিস</option>
+                  {monitorData.mergedOfficers.map((fo) => (
+                    <option key={fo.officerId} value={fo.officerId}>
+                      মাঠকর্মী: {fo.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex bg-slate-200/70 p-0.5 rounded-lg text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setCollectorDateMode('today')}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      collectorDateMode === 'today' ? 'bg-indigo-700 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    আজকের
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollectorDateMode('all')}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      collectorDateMode === 'all' ? 'bg-indigo-700 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    সব দিন
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {monitorData.ledgerRows.length === 0 ? (
+              <div className="p-8 text-center text-xs font-bold text-slate-500">
+                এই ফিল্টারে কোনো লেনদেন পাওয়া যায়নি।
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse tabular-nums">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">তারিখ ও সময়</th>
+                      <th className="p-3">সদস্য</th>
+                      <th className="p-3">বিবরণ ও ফান্ড</th>
+                      <th className="p-3">আদায়কারী</th>
+                      <th className="p-3 text-right">পরিমাণ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {monitorData.ledgerRows.map((tx) => {
+                      const totalCollectedLine =
+                        (tx.type === 'payment' ? Number(tx.amount || 0) : 0) +
+                        Math.max(0, Number(tx.savingsAmount || 0)) +
+                        Math.max(0, Number(tx.dpsAmount || 0)) +
+                        Math.max(0, Number(tx.fdrAmount || 0)) +
+                        Math.max(0, Number(tx.shareAmount || 0)) +
+                        Math.max(0, Number(tx.feeAmount || 0)) +
+                        Math.max(0, Number(tx.fineAmount || 0));
+                      return (
+                        <tr key={tx.id} className="hover:bg-slate-50">
+                          <td className="p-3 whitespace-nowrap">
+                            <div className="font-bold text-slate-800">{formatBanglaDate(tx.date)}</div>
+                            <div className="text-[10px] text-slate-400">{tx.time}</div>
+                          </td>
+                          <td className="p-3">
+                            <button
+                              type="button"
+                              onClick={() => onSelectCustomer(tx.customerId)}
+                              className="font-extrabold text-indigo-800 hover:underline cursor-pointer text-left"
+                            >
+                              {tx.customerName}
+                            </button>
+                            {tx.samityCenter && (
+                              <span className="block text-[10px] text-slate-500">{tx.samityCenter}</span>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            <div className="font-semibold text-slate-800">{tx.description}</div>
+                            <div className="flex flex-wrap gap-1 mt-0.5">
+                              {tx.savingsAmount ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">
+                                  সঞ্চয় {tx.savingsAmount > 0 ? `+${formatMoney(tx.savingsAmount)}` : formatMoney(tx.savingsAmount)}
+                                </span>
+                              ) : null}
+                              {tx.dpsAmount ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 font-bold">
+                                  ডিপিএস {tx.dpsAmount > 0 ? `+${formatMoney(tx.dpsAmount)}` : formatMoney(tx.dpsAmount)}
+                                </span>
+                              ) : null}
+                              {tx.fdrAmount ? (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 font-bold">
+                                  এফডিআর {tx.fdrAmount > 0 ? `+${formatMoney(tx.fdrAmount)}` : formatMoney(tx.fdrAmount)}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="p-3 whitespace-nowrap">
+                            {tx.recordedByRole === 'field_officer' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10.5px] font-bold">
+                                মাঠকর্মী: {tx.recordedByName || 'অফিসার'}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-bold">
+                                মালিক / অফিস
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 text-right font-black whitespace-nowrap">
+                            {tx.type === 'sale' ? (
+                              <span className="text-rose-700">ঋণ {currency}{formatMoney(tx.amount)}</span>
+                            ) : (
+                              <span className="text-emerald-700">+{currency}{formatMoney(totalCollectedLine)}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
         /* TAB 3: PASSBOOK SUMMARY VIEW */
         <div className="space-y-3">
@@ -2724,7 +3378,12 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
         <FieldOfficerModal
           isOpen={showFieldOfficerModal}
           existingCenters={centersList}
-          onClose={() => setShowFieldOfficerModal(false)}
+          initialOfficer={editingOfficerTarget}
+          onOfficersChanged={fetchOfficerMonitor}
+          onClose={() => {
+            setShowFieldOfficerModal(false);
+            setEditingOfficerTarget(null);
+          }}
           onShowToast={onShowToast}
         />
       )}

@@ -25,6 +25,7 @@ import {
   Shield,
   Plus,
   Database,
+  Sliders,
 } from 'lucide-react';
 import { formatMoney } from '../../utils/storage';
 
@@ -394,6 +395,19 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
             <span className="block text-xs font-bold text-white">নোটিশ ও ব্যানার</span>
             <span className="text-[11px] text-slate-400">অ্যাপের নোটিশ</span>
           </button>
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              id="quick-action-platform-control"
+              onClick={() => onNavigateTab('platform_control')}
+              className="p-4 bg-gradient-to-br from-indigo-950/60 to-purple-950/40 hover:from-indigo-900/60 hover:to-purple-900/50 border border-indigo-500/40 hover:border-indigo-400 rounded-2xl text-left transition group cursor-pointer"
+            >
+              <Sliders className="w-5 h-5 text-amber-400 mb-2 group-hover:scale-110 transition-transform" />
+              <span className="block text-xs font-bold text-white">ক্যাটাগরি ও সেলফ-রিপেয়ার</span>
+              <span className="text-[11px] text-amber-300/90 font-semibold">৬ ক্যাটাগরি ও সিস্টেম কন্ট্রোল</span>
+            </button>
+          )}
 
           {isSuperAdmin && (
             <button

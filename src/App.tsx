@@ -13,6 +13,8 @@ import {
   SupplierAccount,
   GarmentsSalaryConfig,
   GarmentsDailyEntry,
+  CategoryCustomOption,
+  PlatformControlConfig,
 } from './types';
 import {
   loadCustomers,
@@ -41,6 +43,7 @@ import {
   productApi,
   notificationApi,
   userSmsApi,
+  platformConfigApi,
 } from './services/apiService';
 import {
   subscribeToStoreProfile,
@@ -71,7 +74,14 @@ import { GarmentsOvertimeView } from './components/GarmentsOvertimeView';
 import { CustomerList } from './components/CustomerList';
 import { CustomerDetail } from './components/CustomerDetail';
 import { CustomerModal, normalizePhoneNumber } from './components/CustomerModal';
-import { getBusinessProfile, normalizeBusinessCategory } from './utils/businessProfile';
+import {
+  getActivePlatformConfig,
+  getBusinessProfile,
+  isGlobalFeatureEnabled,
+  normalizeBusinessCategory,
+  setActivePlatformConfig,
+  subscribeActivePlatformConfig,
+} from './utils/businessProfile';
 import { TransactionModal } from './components/TransactionModal';
 import { TagadaModal } from './components/TagadaModal';
 import { ReportModal } from './components/ReportModal';
@@ -235,6 +245,8 @@ export const App: React.FC = () => {
   const [isEditTxModalOpen, setIsEditTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [editingTxCustomer, setEditingTxCustomer] = useState<Customer | null>(null);
+  const [platformConfig, setPlatformConfig] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
+  const [somitySubModeOverride, setSomitySubModeOverride] = useState<'collect' | 'passbook' | 'officer_monitor'>('collect');
 
   // Confirm Modal state
   const [confirmConfig, setConfirmConfig] = useState<{
@@ -287,6 +299,55 @@ export const App: React.FC = () => {
     setSmsDueAmount(params?.dueAmount);
     setSmsActiveTab(params?.tab || 'send');
     setIsUserSmsModalOpen(true);
+  };
+
+  const handleCustomOptionAction = (option: CategoryCustomOption) => {
+    switch (option.actionType) {
+      case 'navigate_customers':
+        setActiveCustomerId(null);
+        setSomitySubModeOverride('collect');
+        setActiveTab('customers');
+        break;
+      case 'navigate_pos':
+        setActiveCustomerId(null);
+        setSomitySubModeOverride('collect');
+        setActiveTab('pos');
+        break;
+      case 'navigate_inventory':
+        setActiveCustomerId(null);
+        setSomitySubModeOverride('passbook');
+        setActiveTab('inventory');
+        break;
+      case 'open_cashbook':
+        setIsCashbookModalOpen(true);
+        break;
+      case 'open_sms':
+        if (isFieldOfficer) {
+          showToast('⚠️ মাঠকর্মী অ্যাকাউন্ট থেকে এসএমএস প্যানেল ব্যবহার করা যাবে না।');
+          return;
+        }
+        handleOpenSms();
+        break;
+      case 'open_support':
+        setIsSupportModalOpen(true);
+        break;
+      case 'external_url':
+        if (option.actionUrl && /^https?:\/\//i.test(option.actionUrl)) {
+          const anchor = document.createElement('a');
+          anchor.href = option.actionUrl;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          document.body.appendChild(anchor);
+          anchor.click();
+          document.body.removeChild(anchor);
+        } else {
+          showToast(`ℹ️ ${option.title}${option.description ? ': ' + option.description : ''}`);
+        }
+        break;
+      default:
+        showToast(`ℹ️ ${option.title}${option.description ? ': ' + option.description : ''}`);
+        break;
+    }
   };
 
   const handleOpenProductQr = (prod: Product) => {
@@ -760,6 +821,50 @@ export const App: React.FC = () => {
     };
   }, [isLoggedIn, currentUserId]);
 
+  // Live Super Admin Platform & Category Control Sync
+  useEffect(() => {
+    const unsubCfg = subscribeActivePlatformConfig(setPlatformConfig);
+    const syncConfig = async () => {
+      try {
+        const cfg = await platformConfigApi.getPublicConfig();
+        if (cfg) {
+          setActivePlatformConfig(cfg);
+        }
+      } catch {
+        // Silently keep cached config
+      }
+    };
+    syncConfig();
+    const handleFocusOrUpdate = () => {
+      syncConfig();
+    };
+    window.addEventListener('focus', handleFocusOrUpdate);
+    window.addEventListener('platform_config_updated', handleFocusOrUpdate);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        syncConfig();
+      }
+    }, 45000);
+    return () => {
+      unsubCfg();
+      window.removeEventListener('focus', handleFocusOrUpdate);
+      window.removeEventListener('platform_config_updated', handleFocusOrUpdate);
+      clearInterval(timer);
+    };
+  }, [isLoggedIn]);
+
+  // Guard activeTab if Super Admin dynamically disables a module/tab
+  useEffect(() => {
+    if (!isLoggedIn || isAdminPanelOpen) return;
+    if (activeTab === 'customers' && !isGlobalFeatureEnabled('customers', store.businessType, platformConfig)) {
+      setActiveTab('dashboard');
+    } else if (activeTab === 'pos' && !isGlobalFeatureEnabled('pos', store.businessType, platformConfig)) {
+      setActiveTab('dashboard');
+    } else if (activeTab === 'inventory' && !isGlobalFeatureEnabled('inventory', store.businessType, platformConfig)) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, isLoggedIn, isAdminPanelOpen, store.businessType, platformConfig]);
+
   const unreadNotificationsCount = userNotifications.filter((n) => !n.isRead).length;
 
   const unreadSupportRepliesCount = userSupportMessages.filter(
@@ -904,6 +1009,9 @@ export const App: React.FC = () => {
 
   const currentUser = getStoredUser();
   const isFieldOfficer = currentUser?.role === 'field_officer';
+  const actorRecordedByRole: 'owner' | 'field_officer' = isFieldOfficer ? 'field_officer' : 'owner';
+  const actorRecordedById = currentUser?.id ? String(currentUser.id) : undefined;
+  const actorRecordedByName = currentUser?.name || store.owner || store.name || (isFieldOfficer ? 'মাঠকর্মী' : 'মালিক');
   const assignedCentersKey = Array.isArray(currentUser?.assignedCenters)
     ? JSON.stringify(currentUser.assignedCenters)
     : '[]';
@@ -1131,6 +1239,9 @@ export const App: React.FC = () => {
         category: data.category || 'regular',
         creditLimit: resolvedCreditLimit,
         notes: data.notes?.trim() || '',
+        createdById: actorRecordedById,
+        createdByName: actorRecordedByName,
+        createdByRole: actorRecordedByRole,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -1148,6 +1259,9 @@ export const App: React.FC = () => {
           date: getTodayDateString(),
           time: getCurrentTimeString(),
           balanceAfter: data.openingBalance,
+          recordedById: actorRecordedById,
+          recordedByName: actorRecordedByName,
+          recordedByRole: actorRecordedByRole,
           createdAt: Date.now(),
         };
         setTransactions((prev) => ({
@@ -1252,6 +1366,9 @@ export const App: React.FC = () => {
             time: tx.time || getCurrentTimeString(),
             isAutoSomity: true,
             linkedTxId: tx.id,
+            recordedById: tx.recordedById || actorRecordedById,
+            recordedByName: tx.recordedByName || actorRecordedByName,
+            recordedByRole: tx.recordedByRole || actorRecordedByRole,
             createdAt: tx.createdAt || Date.now(),
           }
         : null;
@@ -1268,6 +1385,9 @@ export const App: React.FC = () => {
             time: tx.time || getCurrentTimeString(),
             isAutoSomity: true,
             linkedTxId: tx.id,
+            recordedById: tx.recordedById || actorRecordedById,
+            recordedByName: tx.recordedByName || actorRecordedByName,
+            recordedByRole: tx.recordedByRole || actorRecordedByRole,
             createdAt: (tx.createdAt || Date.now()) + 1,
           }
         : null;
@@ -1341,6 +1461,9 @@ export const App: React.FC = () => {
       items: data.items,
       ...(addedSavings > 0 ? { savingsAmount: addedSavings } : {}),
       ...(data.installmentNo ? { installmentNo: data.installmentNo } : {}),
+      recordedById: actorRecordedById,
+      recordedByName: actorRecordedByName,
+      recordedByRole: actorRecordedByRole,
       createdAt: Date.now(),
     };
 
@@ -1529,6 +1652,9 @@ export const App: React.FC = () => {
       ...(fineVal > 0 ? { fineAmount: fineVal } : {}),
       ...(params.installmentNo ? { installmentNo: params.installmentNo } : {}),
       ...(params.txSubType ? { txSubType: params.txSubType } : {}),
+      recordedById: actorRecordedById,
+      recordedByName: actorRecordedByName,
+      recordedByRole: actorRecordedByRole,
       createdAt: now,
     };
 
@@ -1666,6 +1792,9 @@ export const App: React.FC = () => {
         ...(params.targetFund === 'dps' ? { dpsAmount: dividend } : {}),
         ...(params.targetFund === 'fdr' ? { fdrAmount: dividend } : {}),
         ...(params.targetFund === 'share' ? { shareAmount: dividend } : {}),
+        recordedById: actorRecordedById,
+        recordedByName: actorRecordedByName,
+        recordedByRole: actorRecordedByRole,
         createdAt: ts,
       };
 
@@ -1857,6 +1986,10 @@ export const App: React.FC = () => {
 
   // Open Edit Transaction Modal
   const handleOpenEditTransaction = (tx: Transaction, customCust?: Customer) => {
+    if (isFieldOfficer) {
+      showToast('⚠️ মাঠকর্মী কোনো লেনদেন এডিট বা পরিবর্তন করতে পারবেন না।');
+      return;
+    }
     const cust =
       customCust ||
       customers.find((c) => c.id === tx.customerId) ||
@@ -2150,6 +2283,9 @@ export const App: React.FC = () => {
         items: params.items,
         paymentMethod: params.paymentMethod,
         receiptNo: `INV-${now.toString().slice(-6)}`,
+        recordedById: actorRecordedById,
+        recordedByName: actorRecordedByName,
+        recordedByRole: actorRecordedByRole,
       };
 
       let newTxList = [...(transactions[targetCustId] || []), saleTx];
@@ -2166,6 +2302,9 @@ export const App: React.FC = () => {
           balanceAfter: newBal,
           createdAt: now + 1,
           paymentMethod: params.paymentMethod,
+          recordedById: actorRecordedById,
+          recordedByName: actorRecordedByName,
+          recordedByRole: actorRecordedByRole,
         };
         newTxList.push(payTx);
         await saveTransactionToCloud(payTx);
@@ -2387,6 +2526,38 @@ export const App: React.FC = () => {
               </div>
             )}
 
+            {platformConfig.maintenanceMode && !adminSession && !isAdminPanelOpen && !isSuperAdminUser(currentUser) ? (
+              <div className="flex-1 flex items-center justify-center p-6 bg-slate-50">
+                <div className="max-w-md w-full bg-white border border-amber-200 rounded-3xl p-6 text-center shadow-lg space-y-4">
+                  <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-3xl">
+                    🛠️
+                  </div>
+                  <h2 className="text-xl font-black text-slate-900">
+                    {platformConfig.maintenanceTitle || 'সিস্টেম আপডেট ও রক্ষণাবেক্ষণ চলছে'}
+                  </h2>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    {platformConfig.maintenanceMessage || 'সিস্টেমের মানোন্নয়নের কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'}
+                  </p>
+                  <div className="pt-2 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm hover:bg-emerald-700 transition cursor-pointer"
+                    >
+                      পুনরায় চেক করুন
+                    </button>
+                    <button
+                      type="button"
+                      onClick={triggerLogoutConfirm}
+                      className="w-full py-2 px-4 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200 transition cursor-pointer"
+                    >
+                      লগআউট করুন
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Header Navbar: Store Name, Phone, Settings and Logout */}
             <Navbar
               store={store}
@@ -2444,7 +2615,7 @@ export const App: React.FC = () => {
                     }}
                     onDeleteCustomer={triggerDeleteCustomerConfirm}
                     onDeleteTransaction={triggerDeleteTransactionConfirm}
-                    onEditTransaction={(tx) => handleOpenEditTransaction(tx, activeCustomer)}
+                    onEditTransaction={isFieldOfficer ? undefined : (tx) => handleOpenEditTransaction(tx, activeCustomer)}
                     onOpenTagada={() => {
                       setTagadaCustomer(activeCustomer);
                       setIsTagadaModalOpen(true);
@@ -2496,6 +2667,7 @@ export const App: React.FC = () => {
                           onOpenCashbook={() => setIsCashbookModalOpen(true)}
                           onOpenSettings={() => setIsSettingsModalOpen(true)}
                           onShowToast={showToast}
+                          onCustomOptionAction={handleCustomOptionAction}
                           onNavigateSubView={(view) =>
                             setActiveTab(
                               view === 'calendar' ? 'pos' : view === 'salary' ? 'inventory' : 'dashboard'
@@ -2509,14 +2681,23 @@ export const App: React.FC = () => {
                               customers={customers}
                               transactions={transactions}
                               store={store}
+                              isFieldOfficer={isFieldOfficer}
+                              onOpenFieldMonitor={() => {
+                                setActiveCustomerId(null);
+                                setSomitySubModeOverride('officer_monitor');
+                                setActiveTab('pos');
+                              }}
                               onOpenNewCustomer={() => {
                                 setEditingCustomer(null);
                                 setIsCustomerModalOpen(true);
                               }}
                               onNavigateToTab={(tab) => {
                                 setActiveCustomerId(null);
+                                setSomitySubModeOverride('collect');
                                 if (tab === 'cashbook') {
                                   setIsCashbookModalOpen(true);
+                                } else if (tab === 'support') {
+                                  setIsSupportModalOpen(true);
                                 } else {
                                   setActiveTab(tab);
                                 }
@@ -2566,7 +2747,7 @@ export const App: React.FC = () => {
                           {(activeTab === 'pos' || activeTab === 'inventory') &&
                             getBusinessProfile(store.businessType).features.isNgoSomity && (
                               <SomityWorkspaceView
-                                mode={activeTab === 'pos' ? 'collect' : 'passbook'}
+                                mode={activeTab === 'inventory' ? 'passbook' : somitySubModeOverride}
                                 store={store}
                                 customers={customers}
                                 transactions={transactions}
@@ -2586,8 +2767,12 @@ export const App: React.FC = () => {
                                   setTagadaCustomer(c);
                                   setIsTagadaModalOpen(true);
                                 }}
+                                onCustomOptionAction={handleCustomOptionAction}
                                 onShowToast={showToast}
-                                onBackToDashboard={() => setActiveTab('dashboard')}
+                                onBackToDashboard={() => {
+                                  setSomitySubModeOverride('collect');
+                                  setActiveTab('dashboard');
+                                }}
                               />
                             )}
 
@@ -2678,6 +2863,7 @@ export const App: React.FC = () => {
                 businessType={store.businessType}
                 onTabChange={(tab) => {
                   setActiveCustomerId(null);
+                  setSomitySubModeOverride('collect');
                   if (tab === 'dashboard') {
                     setIsCashbookModalOpen(false);
                     setIsReportModalOpen(false);
@@ -2721,6 +2907,8 @@ export const App: React.FC = () => {
                 onOpenSupport={() => setIsSupportModalOpen(true)}
               />
             </div>
+              </>
+            )}
       </div>
 
       {/* Customer Add/Edit Modal */}

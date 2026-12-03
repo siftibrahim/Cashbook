@@ -61,6 +61,7 @@ import { SuperAdminSecurityTab } from './SuperAdminSecurityTab';
 import { DataManagementTab } from './DataManagementTab';
 import { LiveDbViewerTab } from './LiveDbViewerTab';
 import { DashboardBannersTab } from './DashboardBannersTab';
+import { PlatformControlTab } from './PlatformControlTab';
 import {
   LayoutDashboard,
   Users,
@@ -82,6 +83,7 @@ import {
   Layers,
   MessageSquare,
   MessageCircle,
+  Sliders,
 } from 'lucide-react';
 
 interface AdminPanelProps {
@@ -212,6 +214,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       label: 'সার্বিক ড্যাশবোর্ড',
       icon: LayoutDashboard,
       isAllowed: true,
+    },
+    {
+      id: 'platform_control',
+      label: 'সিস্টেম ও ক্যাটাগরি কন্ট্রোল',
+      icon: Sliders,
+      badge: 'সুপার',
+      badgeColor: 'bg-amber-500 text-slate-950 font-black',
+      isAllowed: isSuperAdmin,
+      isSuperOnly: true,
     },
     {
       id: 'payment_settings',
@@ -490,6 +501,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 }
               }}
             />
+          )}
+
+          {activeTab === 'platform_control' && isSuperAdmin && (
+            <PlatformControlTab onShowToast={showToast} />
           )}
 
           {activeTab === 'users' && (

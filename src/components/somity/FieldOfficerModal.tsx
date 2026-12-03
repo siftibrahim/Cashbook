@@ -18,6 +18,8 @@ import {
 interface FieldOfficerModalProps {
   isOpen: boolean;
   existingCenters: string[];
+  initialOfficer?: FieldOfficer | null;
+  onOfficersChanged?: () => void;
   onClose: () => void;
   onShowToast: (msg: string) => void;
 }
@@ -38,6 +40,8 @@ function normalizePhone(raw: string): string {
 export const FieldOfficerModal: React.FC<FieldOfficerModalProps> = ({
   isOpen,
   existingCenters,
+  initialOfficer = null,
+  onOfficersChanged,
   onClose,
   onShowToast,
 }) => {
@@ -86,11 +90,15 @@ export const FieldOfficerModal: React.FC<FieldOfficerModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      resetForm();
+      if (initialOfficer) {
+        handleStartEdit(initialOfficer);
+      } else {
+        resetForm();
+      }
       setConfirmDeleteId(null);
       fetchOfficers();
     }
-  }, [isOpen]);
+  }, [isOpen, initialOfficer]);
 
   if (!isOpen) return null;
 
@@ -171,6 +179,7 @@ export const FieldOfficerModal: React.FC<FieldOfficerModalProps> = ({
       onShowToast(res.message || '✅ মাঠকর্মী সংরক্ষিত হয়েছে');
       resetForm();
       await fetchOfficers();
+      onOfficersChanged?.();
     } catch (err: any) {
       setErrorMsg(err?.message || 'মাঠকর্মী সংরক্ষণ করতে সমস্যা হয়েছে');
     } finally {
@@ -185,6 +194,7 @@ export const FieldOfficerModal: React.FC<FieldOfficerModalProps> = ({
       setConfirmDeleteId(null);
       if (editingId === id) resetForm();
       await fetchOfficers();
+      onOfficersChanged?.();
     } catch (err: any) {
       setErrorMsg(err?.message || 'মাঠকর্মী মুছে ফেলতে সমস্যা হয়েছে');
     }

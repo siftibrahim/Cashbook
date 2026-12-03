@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { NavTab } from '../types';
-import { getBusinessProfile } from '../utils/businessProfile';
+import { NavTab, PlatformControlConfig } from '../types';
+import {
+  getActivePlatformConfig,
+  getBusinessProfile,
+  isGlobalFeatureEnabled,
+  subscribeActivePlatformConfig,
+} from '../utils/businessProfile';
 import { LayoutGrid, Users, ShoppingBag, Package, Wallet, Headphones, HandCoins, BookOpen, Receipt, Clock, Calculator } from 'lucide-react';
 
 interface BottomNavProps {
@@ -24,6 +29,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   businessType,
 }) => {
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
+
+  useEffect(() => {
+    return subscribeActivePlatformConfig((cfg) => setPlatformCfg(cfg));
+  }, []);
 
   useEffect(() => {
     const handleFocusIn = (e: FocusEvent) => {
@@ -104,7 +114,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     };
   }, []);
 
-  const biz = getBusinessProfile(businessType);
+  const biz = getBusinessProfile(businessType, platformCfg);
   const posIcon = biz.features.isNgoSomity
     ? HandCoins
     : biz.features.isDealer
@@ -112,7 +122,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     : ShoppingBag;
   const invIcon = biz.features.isNgoSomity ? BookOpen : Package;
 
-  const tabs: Array<{
+  const rawTabs: Array<{
     id: NavTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -193,6 +203,25 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         },
       ];
 
+  const tabs = rawTabs.filter((t) => {
+    if (t.id === 'customers') return isGlobalFeatureEnabled('customers', businessType, platformCfg);
+    if (t.id === 'pos') return isGlobalFeatureEnabled('pos', businessType, platformCfg);
+    if (t.id === 'inventory') return isGlobalFeatureEnabled('inventory', businessType, platformCfg);
+    if (t.id === 'cashbook') return isGlobalFeatureEnabled('cashbook', businessType, platformCfg);
+    if (t.id === 'support') return isGlobalFeatureEnabled('supportChat', businessType, platformCfg);
+    return true;
+  });
+
+  const gridColsMap: Record<number, string> = {
+    1: 'grid-cols-1',
+    2: 'grid-cols-2',
+    3: 'grid-cols-3',
+    4: 'grid-cols-4',
+    5: 'grid-cols-5',
+    6: 'grid-cols-6',
+  };
+  const gridColsClass = gridColsMap[tabs.length] || 'grid-cols-5';
+
   if (isKeyboardVisible) {
     return null;
   }
@@ -215,9 +244,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       className="w-full bg-white/98 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-1 sm:px-2 pt-1 pb-[env(safe-area-inset-bottom,0px)] flex items-center justify-around no-print shrink-0 relative z-30 select-none transition-all"
     >
       <div
-        className={`w-full max-w-6xl mx-auto grid ${
-          biz.features.isGarmentsWorker ? 'grid-cols-5' : 'grid-cols-6'
-        } items-center gap-0.5 sm:gap-1`}
+        className={`w-full max-w-6xl mx-auto grid ${gridColsClass} items-center gap-0.5 sm:gap-1`}
       >
         {tabs.map((tab) => {
           const Icon = tab.icon;

@@ -5,6 +5,7 @@ import { PaymentGatewayManager } from '../services/paymentProviders';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { PaymentlyService } from '../services/paymentlyService';
 import { realtimeEvents } from '../services/realtimeEvents';
+import { getPlatformConfig } from '../services/platformConfigService';
 
 const router = Router();
 
@@ -670,6 +671,19 @@ router.get('/dashboard-banners', async (_req, res) => {
       updatedAt: Date.now(),
     };
     return res.json({ settings: defaultBanners });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/subscription/platform-config
+ * Public runtime config for categories, feature flags, and maintenance status
+ */
+router.get('/platform-config', async (_req, res) => {
+  try {
+    const config = await getPlatformConfig();
+    return res.json({ config });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

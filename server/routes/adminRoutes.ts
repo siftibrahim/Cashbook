@@ -44,6 +44,7 @@ import {
   importMasterBackup,
   importSpecificTable,
 } from '../services/adminDataService';
+import { getPlatformConfig, savePlatformConfig } from '../services/platformConfigService';
 
 const router = Router();
 
@@ -2206,6 +2207,356 @@ router.post('/live-db/query', requireStaffPermission('database_view'), async (re
       error: err.message || 'কুয়েরি এক্সিকিউট করতে ত্রুটি হয়েছে',
       executionTimeMs: Date.now() - startTime,
     });
+  }
+});
+
+// =====================================================
+// SUPER ADMIN PLATFORM & CATEGORY CONTROL + DIAGNOSTICS
+// =====================================================
+const VALID_CATEGORIES = new Set([
+  'grocery',
+  'pharmacy',
+  'hardware',
+  'ngo_somity',
+  'dealer',
+  'garments_worker',
+]);
+
+/**
+ * GET /api/admin/platform-config
+ */
+router.get('/platform-config', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const config = await getPlatformConfig();
+    return res.json({ config });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'প্ল্যাটফর্ম কনফিগ লোড করতে সমস্যা হয়েছে' });
+  }
+});
+
+/**
+ * PUT /api/admin/platform-config
+ */
+router.put('/platform-config', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const incoming = req.body?.config || req.body || {};
+    const saved = await savePlatformConfig(incoming, req.user?.email || 'super_admin');
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'UPDATE_PLATFORM_CONFIG',
+      targetEntity: 'PlatformControl',
+      targetId: 'system_platform_config',
+      targetName: `Config v${saved.configVersion}`,
+      details: `মেইনটেন্যান্স: ${saved.maintenanceMode ? 'চালু' : 'বন্ধ'}, রেজিস্ট্রেশন: ${
+        saved.registrationEnabled ? 'চালু' : 'বন্ধ'
+      }`,
+    });
+
+    realtimeEvents.broadcast('platform_config_updated', { config: saved });
+    realtimeEvents.broadcastToAdmins('platform_config_updated', { config: saved });
+
+    return res.json({
+      success: true,
+      message: `✅ সকল ক্যাটাগরি ও সিস্টেম সেটিংস সফলভাবে আপডেট হয়েছে (v${saved.configVersion})!`,
+      config: saved,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'প্ল্যাটফর্ম কনফিগ সংরক্ষণে ব্যর্থ' });
+  }
+});
+
+/**
+ * POST /api/admin/diagnostics/run - Full DB & Tenant Integrity Audit + Optional Auto-Repair
+ */
+router.post('/diagnostics/run', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const autoFixAll = Boolean(req.body?.autoFixAll);
+    const startMs = Date.now();
+    const [health, usersSnap, storeSnap, custSnap, txSnap, foSnap] = await Promise.all([
+      checkFirestoreHealth(),
+      col(COLLECTIONS.USERS).get(),
+      col(COLLECTIONS.STORE_PROFILES).get(),
+      col(COLLECTIONS.CUSTOMERS).get(),
+      col(COLLECTIONS.TRANSACTIONS).get(),
+      col(COLLECTIONS.FIELD_OFFICERS).get(),
+    ]);
+
+    const users = usersSnap.docs.map((d) => docToObject<any>(d)!).filter(Boolean);
+    const storesMap = new Map<string, any>();
+    storeSnap.docs.forEach((d) => {
+      const obj = docToObject<any>(d);
+      if (obj) storesMap.set(d.id, obj);
+    });
+
+    const userIdsSet = new Set(users.map((u) => u.id));
+    const custCounts = new Map<string, number>();
+    custSnap.docs.forEach((d) => {
+      const uid = d.data()?.userId;
+      if (uid) custCounts.set(uid, (custCounts.get(uid) || 0) + 1);
+    });
+    const txCounts = new Map<string, number>();
+    txSnap.docs.forEach((d) => {
+      const uid = d.data()?.userId;
+      if (uid) txCounts.set(uid, (txCounts.get(uid) || 0) + 1);
+    });
+
+    const issues: Array<{
+      id: string;
+      severity: 'warning' | 'error' | 'info';
+      type: string;
+      userId?: string;
+      userName?: string;
+      description: string;
+      fixed?: boolean;
+    }> = [];
+
+    let fixedCount = 0;
+    const now = Date.now();
+
+    for (const u of users) {
+      if (u.role === 'super_admin' || u.id === 'usr_super_admin') continue;
+      const store = storesMap.get(u.id);
+      const userBiz = String(u.businessType || 'grocery').trim();
+      const storeBiz = store ? String(store.businessType || '').trim() : '';
+
+      if (!store) {
+        issues.push({
+          id: `missing_store_${u.id}`,
+          severity: 'warning',
+          type: 'missing_store_profile',
+          userId: u.id,
+          userName: u.shopName || u.name,
+          description: `${u.shopName || u.name} (${u.phone || u.id})-এর store_profiles ডকুমেন্ট পাওয়া যায়নি।`,
+        });
+        if (autoFixAll) {
+          await col(COLLECTIONS.STORE_PROFILES).doc(u.id).set(
+            {
+              id: u.id,
+              userId: u.id,
+              name: u.shopName || u.name || 'আমার প্রতিষ্ঠান',
+              owner: u.name || 'মালিক',
+              phone: u.phone || '',
+              address: u.address || 'বাংলাদেশ',
+              businessType: VALID_CATEGORIES.has(userBiz) ? userBiz : 'grocery',
+              updatedAt: now,
+            },
+            { merge: true }
+          );
+          issues[issues.length - 1].fixed = true;
+          fixedCount += 1;
+        }
+      } else if (storeBiz && userBiz !== storeBiz) {
+        issues.push({
+          id: `biz_mismatch_${u.id}`,
+          severity: 'error',
+          type: 'category_mismatch',
+          userId: u.id,
+          userName: u.shopName || u.name,
+          description: `ক্যাটাগরি অমিল: users (${userBiz}) বনাম store_profiles (${storeBiz})`,
+        });
+        if (autoFixAll) {
+          const canonical = VALID_CATEGORIES.has(storeBiz)
+            ? storeBiz
+            : VALID_CATEGORIES.has(userBiz)
+            ? userBiz
+            : 'grocery';
+          await Promise.all([
+            col(COLLECTIONS.USERS).doc(u.id).set({ businessType: canonical, updatedAt: now }, { merge: true }),
+            col(COLLECTIONS.STORE_PROFILES).doc(u.id).set({ businessType: canonical, updatedAt: now }, { merge: true }),
+          ]);
+          issues[issues.length - 1].fixed = true;
+          fixedCount += 1;
+        }
+      }
+
+      const realCusts = custCounts.get(u.id) || 0;
+      const realTxs = txCounts.get(u.id) || 0;
+      if (Number(u.totalCustomers || 0) !== realCusts || Number(u.totalTransactions || 0) !== realTxs) {
+        issues.push({
+          id: `count_drift_${u.id}`,
+          severity: 'info',
+          type: 'stale_counts',
+          userId: u.id,
+          userName: u.shopName || u.name,
+          description: `কাউন্টার অমিল: কাস্টমার (${u.totalCustomers || 0} → ${realCusts}), লেনদেন (${
+            u.totalTransactions || 0
+          } → ${realTxs})`,
+        });
+        if (autoFixAll) {
+          await col(COLLECTIONS.USERS)
+            .doc(u.id)
+            .set({ totalCustomers: realCusts, totalTransactions: realTxs, updatedAt: now }, { merge: true });
+          issues[issues.length - 1].fixed = true;
+          fixedCount += 1;
+        }
+      }
+    }
+
+    const officers = foSnap.docs.map((d) => docToObject<any>(d)!).filter(Boolean);
+    for (const fo of officers) {
+      if (fo.ownerUserId && !userIdsSet.has(fo.ownerUserId)) {
+        issues.push({
+          id: `orphan_fo_${fo.id}`,
+          severity: 'warning',
+          type: 'orphaned_field_officer',
+          userId: fo.ownerUserId,
+          userName: fo.name,
+          description: `মাঠকর্মী "${fo.name}" (${fo.phone})-এর মূল সমিতি অ্যাকাউন্ট (${fo.ownerUserId}) খুঁজে পাওয়া যায়নি।`,
+        });
+      }
+    }
+
+    if (autoFixAll && fixedCount > 0) {
+      await recordAdminAuditLog({
+        adminEmail: req.user?.email || 'super_admin',
+        action: 'SYSTEM_AUTO_REPAIR',
+        targetEntity: 'SystemDiagnostics',
+        targetId: 'auto_fix_all',
+        targetName: `${fixedCount}টি সমস্যা সমাধান`,
+        details: `সিস্টেম ডায়াগনস্টিকস চালিয়ে মোট ${fixedCount}টি অসঙ্গতি স্বয়ংক্রিয়ভাবে মেরামত করা হয়েছে`,
+      });
+    }
+
+    return res.json({
+      report: {
+        checkedAt: now,
+        durationMs: Date.now() - startMs,
+        latencyMs: health.latencyMs,
+        dbConnected: health.connected,
+        summary: {
+          totalUsers: users.filter((u) => u.role !== 'super_admin' && u.id !== 'usr_super_admin').length,
+          totalStoreProfiles: storeSnap.size,
+          totalCustomers: custSnap.size,
+          totalTransactions: txSnap.size,
+          totalFieldOfficers: foSnap.size,
+          issuesFound: issues.length,
+          fixedCount,
+        },
+        issues,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'ডায়াগনস্টিকস চালাতে সমস্যা হয়েছে' });
+  }
+});
+
+/**
+ * POST /api/admin/users/:id/repair - Repair single user's profile sync, category, counts, and balances
+ */
+router.post('/users/:id/repair', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.params.id;
+    if (userId === 'usr_super_admin') {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্ট এখানে পরিবর্তনযোগ্য নয়' });
+    }
+
+    const { targetBusinessType, recalculateBalances } = req.body || {};
+    const userRef = col(COLLECTIONS.USERS).doc(userId);
+    const storeRef = col(COLLECTIONS.STORE_PROFILES).doc(userId);
+    const [userSnap, storeSnap, custSnap, txSnap] = await Promise.all([
+      userRef.get(),
+      storeRef.get(),
+      col(COLLECTIONS.CUSTOMERS).where('userId', '==', userId).get(),
+      col(COLLECTIONS.TRANSACTIONS).where('userId', '==', userId).get(),
+    ]);
+
+    if (!userSnap.exists) {
+      return res.status(404).json({ error: 'ইউজার অ্যাকাউন্ট খুঁজে পাওয়া যায়নি' });
+    }
+
+    const userData = docToObject<any>(userSnap)!;
+    const storeData = storeSnap.exists ? docToObject<any>(storeSnap)! : null;
+    const now = Date.now();
+
+    let resolvedBizType = String(userData.businessType || storeData?.businessType || 'grocery').trim();
+    if (targetBusinessType && VALID_CATEGORIES.has(String(targetBusinessType).trim())) {
+      resolvedBizType = String(targetBusinessType).trim();
+    } else if (!VALID_CATEGORIES.has(resolvedBizType)) {
+      resolvedBizType = 'grocery';
+    }
+
+    await Promise.all([
+      userRef.set(
+        {
+          businessType: resolvedBizType,
+          totalCustomers: custSnap.size,
+          totalTransactions: txSnap.size,
+          updatedAt: now,
+        },
+        { merge: true }
+      ),
+      storeRef.set(
+        {
+          id: userId,
+          userId,
+          name: storeData?.name || userData.shopName || userData.name || 'আমার প্রতিষ্ঠান',
+          owner: storeData?.owner || userData.name || 'মালিক',
+          phone: storeData?.phone || userData.phone || '',
+          address: storeData?.address || userData.address || 'বাংলাদেশ',
+          businessType: resolvedBizType,
+          updatedAt: now,
+        },
+        { merge: true }
+      ),
+    ]);
+
+    let balancesAdjusted = 0;
+    if (recalculateBalances) {
+      const txByCustomer = new Map<string, any[]>();
+      txSnap.docs.forEach((d) => {
+        const tx = docToObject<any>(d);
+        if (tx && tx.customerId) {
+          if (!txByCustomer.has(tx.customerId)) txByCustomer.set(tx.customerId, []);
+          txByCustomer.get(tx.customerId)!.push(tx);
+        }
+      });
+
+      for (const cDoc of custSnap.docs) {
+        const cust = docToObject<any>(cDoc)!;
+        const list = (txByCustomer.get(cust.id) || []).sort(
+          (a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)
+        );
+        if (list.length === 0) continue;
+
+        let computedBalance = 0;
+        for (const tx of list) {
+          if (tx.type === 'sale') {
+            const dueDelta =
+              tx.dueAmount !== undefined && tx.dueAmount !== null ? Number(tx.dueAmount) : Number(tx.amount || 0);
+            computedBalance += dueDelta;
+          } else if (tx.type === 'payment') {
+            computedBalance -= Number(tx.amount || 0);
+          }
+        }
+        if (Math.abs(Number(cust.balance || 0) - computedBalance) > 0.01) {
+          await cDoc.ref.set({ balance: computedBalance, updatedAt: now }, { merge: true });
+          balancesAdjusted += 1;
+        }
+      }
+    }
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'REPAIR_USER_ACCOUNT',
+      targetEntity: 'User',
+      targetId: userId,
+      targetName: userData.shopName || userData.name || userId,
+      details: `ক্যাটাগরি: ${resolvedBizType}, কাস্টমার: ${custSnap.size}, লেনদেন: ${txSnap.size}${
+        recalculateBalances ? `, ব্যালেন্স রিক্যালকুলেট: ${balancesAdjusted}টি` : ''
+      }`,
+    });
+
+    return res.json({
+      success: true,
+      message: `✅ "${userData.shopName || userData.name}"-এর প্রোফাইল ও ডাটা সফলভাবে সিঙ্ক/মেরামত হয়েছে!`,
+      businessType: resolvedBizType,
+      totalCustomers: custSnap.size,
+      totalTransactions: txSnap.size,
+      balancesAdjusted,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'ইউজার ডাটা মেরামতে সমস্যা হয়েছে' });
   }
 });
 
