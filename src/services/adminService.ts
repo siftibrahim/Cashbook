@@ -53,8 +53,10 @@ export const SUPER_ADMIN_EMAILS = [
   'twinginfobd@mail.com',
 ];
 
-export function isSuperAdminUser(user?: { role?: string; email?: string; phone?: string; id?: string; userId?: string } | null): boolean {
-  if (!user) return false;
+export function isSuperAdminUser(
+  user?: { role?: string; email?: string; phone?: string; id?: string; userId?: string; isImpersonated?: boolean } | null
+): boolean {
+  if (!user || user.isImpersonated) return false;
   if (user.role === 'super_admin' || user.id === 'usr_super_admin' || user.userId === 'usr_super_admin') return true;
   const email = (user.email || '').toLowerCase().trim();
   if (email && SUPER_ADMIN_EMAILS.includes(email)) return true;

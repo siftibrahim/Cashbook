@@ -138,7 +138,7 @@ export const SUPER_ADMIN_EMAILS = [
 ];
 
 export function isUserSuperAdmin(user?: AuthUserPayload | null): boolean {
-  if (!user) return false;
+  if (!user || user.isImpersonated) return false;
   if (user.role === 'super_admin' || user.userId === 'usr_super_admin') return true;
   if (user.email && SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase().trim())) return true;
   const phone = (user.phone || '').replace(/\D/g, '');

@@ -1691,17 +1691,19 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
     if (userSnap.exists) {
       const u = docToObject(userSnap)!;
       const saCfg = await getDynamicSuperAdminConfig();
+      const isImpersonated = Boolean(req.user?.isImpersonated);
       const isSuperAdminAccount =
-        u.id === 'usr_super_admin' ||
-        isDynamicSuperAdminIdentifier(String(u.email || ''), saCfg) ||
-        isDynamicSuperAdminIdentifier(String(u.phone || ''), saCfg);
+        !isImpersonated &&
+        (u.id === 'usr_super_admin' ||
+          isDynamicSuperAdminIdentifier(String(u.email || ''), saCfg) ||
+          isDynamicSuperAdminIdentifier(String(u.phone || ''), saCfg));
 
       const effectiveRole = isSuperAdminAccount ? 'super_admin' : 'user';
-      if (u.role !== effectiveRole) {
+      if (!isImpersonated && u.role !== effectiveRole) {
         col(COLLECTIONS.USERS).doc(u.id).set({ role: effectiveRole }, { merge: true }).catch(() => {});
       }
 
-      if (!isSuperAdminAccount && u.status === 'suspended') {
+      if (!isSuperAdminAccount && !isImpersonated && u.status === 'suspended') {
         return res.status(403).json({ error: 'অ্যাকাউন্টটি সাময়িক স্থগিত রয়েছে' });
       }
 
@@ -1726,6 +1728,8 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
           address: u.address,
           role: effectiveRole,
           status: u.status,
+          isImpersonated,
+          ...(isImpersonated ? { impersonatedBy: req.user?.impersonatedBy || 'admin' } : {}),
           subscriptionPlan: syncedSub.subscriptionPlan,
           subscriptionStatus: syncedSub.subscriptionStatus,
           subscriptionExpiresAt: syncedSub.subscriptionExpiresAt,

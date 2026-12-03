@@ -27,9 +27,13 @@ import {
 import { adminApi } from '../../services/apiService';
 import { BUSINESS_CATEGORIES, normalizeBusinessCategory } from '../../utils/businessProfile';
 
+import { safeStorage } from '../../utils/safeStorage';
+
 interface UserManagementTabProps {
   users: AppUser[];
   dbStatus?: { connected: boolean; provider: string; message: string; userCount?: number; databaseName?: string } | null;
+  isSuperAdmin?: boolean;
+  onImpersonateSuccess?: (payload: { token: string; user: any; store?: any }) => Promise<void> | void;
   onOpenLiveDb?: () => void;
   onRefreshDb?: () => void;
   onSaveUser: (user: AppUser) => Promise<void>;
@@ -53,6 +57,8 @@ interface UserManagementTabProps {
 export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   users,
   dbStatus,
+  isSuperAdmin = false,
+  onImpersonateSuccess,
   onOpenLiveDb,
   onRefreshDb,
   onSaveUser,
@@ -234,37 +240,33 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   };
 
   const handleImpersonate = async (user: AppUser) => {
-    if (!window.confirm(`আপনি কি নিশ্চিত যে "${user.shopName || user.name}" ইউজারের অ্যাকাউন্টে লগইন করতে চান?`)) {
-      return;
-    }
+    if (impersonatingUserId) return;
     setImpersonatingUserId(user.id);
     try {
       const res = await adminApi.impersonateUser(user.id);
       if (res?.token) {
-        // Backup current admin session using the exact keys read by apiService & App.tsx
-        const currentToken = localStorage.getItem('twing_jwt_token') || '';
-        const currentUser = localStorage.getItem('twing_user_data') || '';
-        const currentRole = localStorage.getItem('ibrahim_user_role') || '';
-        localStorage.setItem(
-          'twing_impersonator_backup',
-          JSON.stringify({
-            token: currentToken,
-            user: currentUser,
-            role: currentRole,
-          })
-        );
-
-        // Set user session
-        localStorage.setItem('twing_jwt_token', res.token);
-        if (res.user) {
-          localStorage.setItem('twing_user_data', JSON.stringify(res.user));
+        if (onImpersonateSuccess) {
+          setViewUser(null);
+          await onImpersonateSuccess(res);
+          return;
         }
-        localStorage.setItem('ibrahim_user_role', 'দোকান মালিক');
+        const currentToken = safeStorage.getItem('twing_jwt_token') || '';
+        const currentUser = safeStorage.getItem('twing_user_data') || '';
+        const currentRole = safeStorage.getItem('ibrahim_user_role') || '';
+        safeStorage.setJSON('twing_impersonator_backup', {
+          token: currentToken,
+          user: currentUser,
+          role: currentRole,
+        });
 
-        onShowToast(`✅ "${user.shopName || user.name}" হিসেবে লগইন করা হচ্ছে...`);
-        setTimeout(() => {
-          window.location.reload();
-        }, 500);
+        safeStorage.setItem('twing_jwt_token', res.token);
+        if (res.user) {
+          safeStorage.setJSON('twing_user_data', { ...res.user, isImpersonated: true });
+        }
+        safeStorage.setItem('ibrahim_user_role', 'দোকান মালিক');
+
+        onShowToast(`✅ "${user.shopName || user.name}"-এর ড্যাশবোর্ডে প্রবেশ করা হচ্ছে...`);
+        window.location.reload();
       } else {
         onShowToast(`❌ লগইন ব্যর্থ: ${res?.message || 'সমস্যা হয়েছে'}`);
       }
@@ -730,21 +732,23 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     <span>SMS ({user.smsBalance || 0})</span>
                   </button>
 
-                  {/* Super Admin Impersonate: Login as User */}
-                  <button
-                    type="button"
-                    disabled={impersonatingUserId === user.id}
-                    onClick={() => handleImpersonate(user)}
-                    title="এই ইউজারের দোকানে সরাসরি প্রবেশ করুন (Login as User)"
-                    className="px-3 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-indigo-200 border border-indigo-500/30 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-                  >
-                    {impersonatingUserId === user.id ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <LogIn className="w-3.5 h-3.5" />
-                    )}
-                    <span>লগইন</span>
-                  </button>
+                  {/* Super Admin Impersonate: 1-Click Enter User Dashboard */}
+                  {isSuperAdmin && user.role !== 'super_admin' && (
+                    <button
+                      type="button"
+                      disabled={impersonatingUserId === user.id}
+                      onClick={() => handleImpersonate(user)}
+                      title="নম্বর বা পাসওয়ার্ড ছাড়াই ১ ক্লিকে এই ইউজারের ড্যাশবোর্ডে ঢুকুন"
+                      className="px-3 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white border border-indigo-400/40 rounded-xl text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-indigo-600/20 disabled:opacity-50"
+                    >
+                      {impersonatingUserId === user.id ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LogIn className="w-3.5 h-3.5" />
+                      )}
+                      <span>ড্যাশবোর্ডে ঢুকুন</span>
+                    </button>
+                  )}
 
                   {/* Suspend / Unsuspend */}
                   {user.status === 'suspended' ? (
@@ -954,19 +958,36 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                disabled={repairingUserId === viewUser.id}
-                onClick={() => handleRepairUser(viewUser)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {repairingUserId === viewUser.id ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Wrench className="w-3.5 h-3.5" />
+              <div className="flex flex-wrap items-center gap-2">
+                {isSuperAdmin && viewUser.role !== 'super_admin' && (
+                  <button
+                    type="button"
+                    disabled={impersonatingUserId === viewUser.id}
+                    onClick={() => handleImpersonate(viewUser)}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-md"
+                  >
+                    {impersonatingUserId === viewUser.id ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <LogIn className="w-3.5 h-3.5" />
+                    )}
+                    <span>১-ক্লিকে ড্যাশবোর্ডে ঢুকুন</span>
+                  </button>
                 )}
-                <span>প্রোফাইল ও ব্যালেন্স মেরামত</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={repairingUserId === viewUser.id}
+                  onClick={() => handleRepairUser(viewUser)}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {repairingUserId === viewUser.id ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Wrench className="w-3.5 h-3.5" />
+                  )}
+                  <span>প্রোফাইল ও ব্যালেন্স মেরামত</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setViewUser(null)}

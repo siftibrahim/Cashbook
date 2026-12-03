@@ -1334,7 +1334,26 @@ router.post('/impersonate/:userId', requireSuperAdmin, async (req: Authenticated
     }
     const targetUser = stripSensitiveUserFields(rawUser)!;
     targetUser.email = sanitizeAutoEmail(targetUser.email);
-    const targetStore = sSnap.exists ? docToObject(sSnap) : null;
+    targetUser.role = 'user';
+    targetUser.isImpersonated = true;
+    targetUser.impersonatedBy = req.user?.email || 'admin';
+
+    const existingStore = sSnap.exists ? docToObject<any>(sSnap) : null;
+    const targetStore = existingStore
+      ? {
+          ...existingStore,
+          id: existingStore.id || targetUser.id,
+          businessType: existingStore.businessType || targetUser.businessType || 'grocery',
+        }
+      : {
+          id: targetUser.id,
+          name: targetUser.shopName || targetUser.name || 'দোকান',
+          owner: targetUser.name || 'মালিক',
+          phone: targetUser.phone || '',
+          address: targetUser.address || '',
+          businessType: targetUser.businessType || 'grocery',
+          currencySymbol: '৳',
+        };
 
     const token = generateToken({
       userId: targetUser.id,
@@ -1342,7 +1361,7 @@ router.post('/impersonate/:userId', requireSuperAdmin, async (req: Authenticated
       phone: targetUser.phone || '',
       name: targetUser.name || '',
       shopName: targetUser.shopName || '',
-      role: targetUser.role || 'user',
+      role: 'user',
       isImpersonated: true,
       impersonatedBy: req.user?.email || 'admin',
     });
@@ -1353,11 +1372,11 @@ router.post('/impersonate/:userId', requireSuperAdmin, async (req: Authenticated
       targetEntity: 'User',
       targetId: targetUser.id,
       targetName: `${targetUser.shopName || targetUser.name} (${targetUser.phone || targetUser.email})`,
-      details: `সুপার অ্যাডমিন "${targetUser.shopName || targetUser.name}"-এর অ্যাকাউন্টে সরাসরি লগইন (Impersonate) করেছেন`,
+      details: `সুপার অ্যাডমিন "${targetUser.shopName || targetUser.name}"-এর অ্যাকাউন্টে পাসওয়ার্ড ছাড়া ১-ক্লিকে সরাসরি প্রবেশ (Impersonate) করেছেন`,
     });
 
     return res.json({
-      message: `✅ আপনি সফলভাবে ${targetUser.name || targetUser.shopName}-এর অ্যাকাউন্টে প্রবেশ করছেন`,
+      message: `✅ আপনি সফলভাবে ${targetUser.name || targetUser.shopName}-এর ড্যাশবোর্ডে প্রবেশ করছেন`,
       token,
       user: targetUser,
       store: targetStore,

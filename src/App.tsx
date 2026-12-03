@@ -34,6 +34,7 @@ import {
 import {
   authApi,
   getAuthToken,
+  setAuthToken,
   getStoredUser,
   setStoredUser,
   customerApi,
@@ -45,6 +46,7 @@ import {
   userSmsApi,
   platformConfigApi,
 } from './services/apiService';
+import { safeStorage } from './utils/safeStorage';
 import {
   subscribeToStoreProfile,
   subscribeToCustomers,
@@ -208,25 +210,134 @@ export const App: React.FC = () => {
   const [isPermissionsModalOpen, setIsPermissionsModalOpen] = useState(false);
   const [isFirstInstallPrompt, setIsFirstInstallPrompt] = useState(false);
   const [isImpersonating, setIsImpersonating] = useState<boolean>(() => {
-    return Boolean(localStorage.getItem('twing_impersonator_backup') || localStorage.getItem('admin_impersonator_backup'));
+    return Boolean(
+      safeStorage.getItem('twing_impersonator_backup') ||
+        safeStorage.getItem('admin_impersonator_backup') ||
+        getStoredUser()?.isImpersonated
+    );
   });
 
+  const handleImpersonateUserSuccess = async (payload: { token: string; user: any; store?: any }) => {
+    if (!payload?.token || !payload?.user) return;
+    const prevToken = getAuthToken() || '';
+    const prevUser = getStoredUser();
+    const prevRole = safeStorage.getItem('ibrahim_user_role') || 'প্রধান সুপার অ্যাডমিন';
+    const prevAdminSession = adminSession;
+
+    if (!isImpersonating && prevToken) {
+      safeStorage.setJSON('twing_impersonator_backup', {
+        token: prevToken,
+        user: prevUser ? JSON.stringify(prevUser) : '',
+        role: prevRole,
+        adminSession: prevAdminSession,
+      });
+    }
+
+    const impersonatedUser = {
+      ...payload.user,
+      role: 'user',
+      isImpersonated: true,
+    };
+
+    setAuthToken(payload.token);
+    setStoredUser(impersonatedUser);
+    safeStorage.setItem('ibrahim_is_logged_in', 'true');
+    safeStorage.setItem('ibrahim_user_role', 'দোকান মালিক');
+
+    setIsImpersonating(true);
+    setAdminSession(null);
+    setIsAdminPanelOpen(false);
+    setIsSettingsModalOpen(false);
+    setIsAdminLoginModalOpen(false);
+    setActiveCustomerId(null);
+    setSearchQuery('');
+    setSomitySubModeOverride('collect');
+    setActiveTab('dashboard');
+    setUserRole('দোকান মালিক');
+
+    const resolvedBizType = normalizeBusinessCategory(
+      payload.store?.businessType || impersonatedUser.businessType || 'grocery'
+    );
+    const initialStore: StoreProfile = {
+      ...DEFAULT_STORE,
+      ...(payload.store || {}),
+      businessType: resolvedBizType,
+      name: payload.store?.name || impersonatedUser.shopName || impersonatedUser.name || DEFAULT_STORE.name,
+      owner: payload.store?.owner || impersonatedUser.name || DEFAULT_STORE.owner,
+      phone: payload.store?.phone || impersonatedUser.phone || DEFAULT_STORE.phone,
+    };
+    setStore(initialStore);
+    if (impersonatedUser.id) {
+      saveStoreProfile(initialStore, impersonatedUser.id);
+      setCustomers(loadCustomers(impersonatedUser.id));
+      setTransactions(loadTransactions(impersonatedUser.id));
+      setExpenses(loadDailyExpenses(impersonatedUser.id));
+      setProducts(loadProducts(impersonatedUser.id));
+    }
+
+    setIsLoggedIn(true);
+    if (impersonatedUser.id) {
+      await loadUserAccountData(impersonatedUser.id);
+    }
+    showToast(`✅ "${initialStore.name}"-এর ড্যাশবোর্ডে সরাসরি প্রবেশ সম্পন্ন হয়েছে!`);
+  };
+
   const handleExitImpersonation = () => {
-    const backupStr =
-      localStorage.getItem('twing_impersonator_backup') ||
-      localStorage.getItem('admin_impersonator_backup');
-    if (backupStr) {
+    const rawBackup =
+      safeStorage.getItem('twing_impersonator_backup') ||
+      safeStorage.getItem('admin_impersonator_backup');
+    safeStorage.removeItem('twing_impersonator_backup');
+    safeStorage.removeItem('admin_impersonator_backup');
+
+    if (rawBackup) {
       try {
-        const backup = JSON.parse(backupStr);
-        if (backup.token) localStorage.setItem('twing_jwt_token', backup.token);
-        if (backup.user) localStorage.setItem('twing_user_data', backup.user);
-        if (backup.role) localStorage.setItem('ibrahim_user_role', backup.role);
+        const backup = JSON.parse(rawBackup);
+        if (backup.token) {
+          setAuthToken(backup.token);
+        }
+        let restoredUser: any = null;
+        if (backup.user) {
+          restoredUser = typeof backup.user === 'string' ? JSON.parse(backup.user) : backup.user;
+          setStoredUser(restoredUser);
+        }
+        if (backup.role) {
+          safeStorage.setItem('ibrahim_user_role', backup.role);
+        }
+
+        if (backup.token && restoredUser) {
+          setIsImpersonating(false);
+          setCustomers([]);
+          setTransactions({});
+          setExpenses([]);
+          setProducts([]);
+          setStore(DEFAULT_STORE);
+          setActiveCustomerId(null);
+          setSearchQuery('');
+          setIsSettingsModalOpen(false);
+          setIsCashbookModalOpen(false);
+          setIsSupportModalOpen(false);
+          setIsCustomerModalOpen(false);
+          setIsTxModalOpen(false);
+          setIsEditTxModalOpen(false);
+          setIsInvoiceModalOpen(false);
+          setIsSalesHistoryModalOpen(false);
+          setUserRole(backup.role || 'প্রধান সুপার অ্যাডমিন');
+          setAdminSession(
+            backup.adminSession || {
+              role: 'super_admin',
+              email: restoredUser.email || ADMIN_EMAIL,
+            }
+          );
+          setIsLoggedIn(true);
+          setIsAdminPanelOpen(true);
+          showToast('👑 সুপার অ্যাডমিন প্যানেলে ফিরে এসেছেন!');
+          return;
+        }
       } catch (e) {
         console.error('Failed to parse admin impersonator backup', e);
       }
     }
-    localStorage.removeItem('twing_impersonator_backup');
-    localStorage.removeItem('admin_impersonator_backup');
+    setIsImpersonating(false);
     window.location.reload();
   };
   const [userNotifications, setUserNotifications] = useState<AdminNotification[]>([]);
@@ -496,12 +607,19 @@ export const App: React.FC = () => {
           if (currentUser) {
             setIsLoggedIn(true);
             localStorage.setItem('ibrahim_is_logged_in', 'true');
+            const hasImpersonation = Boolean(
+              currentUser.isImpersonated ||
+                safeStorage.getItem('twing_impersonator_backup') ||
+                safeStorage.getItem('admin_impersonator_backup')
+            );
+            setIsImpersonating(hasImpersonation);
 
             // Distinguish Staff vs Super Admin vs Field Officer vs Regular Store Owner
             if (
-              currentUser.role === 'staff' ||
-              currentUser.role === 'manager' ||
-              (Array.isArray(currentUser.permissions) && currentUser.permissions.length > 0)
+              !hasImpersonation &&
+              (currentUser.role === 'staff' ||
+                currentUser.role === 'manager' ||
+                (Array.isArray(currentUser.permissions) && currentUser.permissions.length > 0))
             ) {
               setAdminSession({
                 role: 'staff',
@@ -511,7 +629,7 @@ export const App: React.FC = () => {
               setUserRole('স্টাফ অ্যাকাউন্ট');
               setIsAdminPanelOpen(true);
               setIsAuthChecking(false);
-            } else if (isSuperAdminUser(currentUser)) {
+            } else if (!hasImpersonation && isSuperAdminUser(currentUser)) {
               setAdminSession({
                 role: 'super_admin',
                 email: currentUser.email,
@@ -647,38 +765,40 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Save to LocalStorage as instant per-user local cache (never when logged out)
+  const currentUserId = getStoredUser()?.id || '';
+
+  // Save to LocalStorage as instant per-user local cache (never when logged out or inside AdminPanel)
   useEffect(() => {
     const uid = getStoredUser()?.id;
-    if (isLoggedIn && uid) {
+    if (isLoggedIn && !isAdminPanelOpen && uid) {
       saveCustomers(customers, uid);
     }
-  }, [customers, isLoggedIn]);
+  }, [customers, isLoggedIn, isAdminPanelOpen, currentUserId]);
 
   useEffect(() => {
     const uid = getStoredUser()?.id;
-    if (isLoggedIn && uid) {
+    if (isLoggedIn && !isAdminPanelOpen && uid) {
       saveTransactions(transactions, uid);
     }
-  }, [transactions, isLoggedIn]);
+  }, [transactions, isLoggedIn, isAdminPanelOpen, currentUserId]);
 
   useEffect(() => {
     const uid = getStoredUser()?.id;
-    if (isLoggedIn && uid) {
+    if (isLoggedIn && !isAdminPanelOpen && uid) {
       saveStoreProfile(store, uid);
     }
-  }, [store, isLoggedIn]);
+  }, [store, isLoggedIn, isAdminPanelOpen, currentUserId]);
 
   useEffect(() => {
     const uid = getStoredUser()?.id;
-    if (isLoggedIn && uid) {
+    if (isLoggedIn && !isAdminPanelOpen && uid) {
       saveDailyExpenses(expenses, uid);
     }
-  }, [expenses, isLoggedIn]);
+  }, [expenses, isLoggedIn, isAdminPanelOpen, currentUserId]);
 
   // Real-time Firebase Firestore Backend Subscriptions (Scoped to Authenticated User)
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || isAdminPanelOpen || !currentUserId) return;
 
     let lastStoreJson = '';
     let lastCustomersJson = '';
@@ -759,9 +879,7 @@ export const App: React.FC = () => {
       unsubTransactions();
       unsubExpenses();
     };
-  }, [isLoggedIn]);
-
-  const currentUserId = getStoredUser()?.id || '';
+  }, [isLoggedIn, isAdminPanelOpen, currentUserId]);
 
   // Support messages, announcements, app update and notification polling
   useEffect(() => {
@@ -2526,7 +2644,11 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {platformConfig.maintenanceMode && !adminSession && !isAdminPanelOpen && !isSuperAdminUser(currentUser) ? (
+            {platformConfig.maintenanceMode &&
+            !adminSession &&
+            !isAdminPanelOpen &&
+            !isImpersonating &&
+            !isSuperAdminUser(currentUser) ? (
               <div className="flex-1 flex items-center justify-center p-6 bg-slate-50">
                 <div className="max-w-md w-full bg-white border border-amber-200 rounded-3xl p-6 text-center shadow-lg space-y-4">
                   <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-3xl">
@@ -3241,6 +3363,7 @@ export const App: React.FC = () => {
                 }
               }}
               onLogout={triggerLogoutConfirm}
+              onImpersonateSuccess={handleImpersonateUserSuccess}
               currentUserEmail={adminSession?.email || getStoredUser()?.email || undefined}
               adminSession={
                 adminSession ||

@@ -19,7 +19,10 @@ import {
   ExternalLink,
   ChevronRight,
   Filter,
+  LogIn,
+  RefreshCw,
 } from 'lucide-react';
+import { adminApi } from '../../services/apiService';
 import {
   SupportThread,
   SupportMessage,
@@ -37,6 +40,8 @@ import {
 
 interface SupportManagementTabProps {
   currentUserEmail?: string;
+  isSuperAdmin?: boolean;
+  onImpersonateSuccess?: (payload: { token: string; user: any; store?: any }) => Promise<void> | void;
   onShowToast: (msg: string) => void;
 }
 
@@ -44,6 +49,8 @@ type FilterStatus = 'all' | 'unread' | 'open' | 'closed';
 
 export const SupportManagementTab: React.FC<SupportManagementTabProps> = ({
   currentUserEmail,
+  isSuperAdmin = false,
+  onImpersonateSuccess,
   onShowToast,
 }) => {
   const [threads, setThreads] = useState<SupportThread[]>([]);
@@ -54,7 +61,25 @@ export const SupportManagementTab: React.FC<SupportManagementTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [enteringDashboard, setEnteringDashboard] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  const handleOpenUserDashboard = async (userId: string) => {
+    if (!userId || enteringDashboard) return;
+    setEnteringDashboard(true);
+    try {
+      const res = await adminApi.impersonateUser(userId);
+      if (res?.token && onImpersonateSuccess) {
+        await onImpersonateSuccess(res);
+      } else {
+        onShowToast(`❌ ড্যাশবোর্ডে প্রবেশ করা যায়নি: ${res?.message || 'ত্রুটি'}`);
+      }
+    } catch (err: any) {
+      onShowToast(`❌ ব্যর্থ: ${err.message || 'সমস্যা হয়েছে'}`);
+    } finally {
+      setEnteringDashboard(false);
+    }
+  };
 
   // Subscribe to all support threads in real time
   useEffect(() => {
@@ -397,7 +422,22 @@ export const SupportManagementTab: React.FC<SupportManagementTabProps> = ({
                 </div>
 
                 {/* Header Action Buttons */}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {isSuperAdmin && onImpersonateSuccess && (
+                    <button
+                      type="button"
+                      disabled={enteringDashboard}
+                      onClick={() => handleOpenUserDashboard(activeThread.userId)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                    >
+                      {enteringDashboard ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LogIn className="w-3.5 h-3.5" />
+                      )}
+                      <span>ড্যাশবোর্ডে ঢুকুন</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleToggleStatus}

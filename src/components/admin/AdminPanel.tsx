@@ -89,6 +89,7 @@ import {
 interface AdminPanelProps {
   onClose: () => void;
   onLogout?: () => void;
+  onImpersonateSuccess?: (payload: { token: string; user: any; store?: any }) => Promise<void> | void;
   currentUserEmail?: string;
   adminSession?: AdminSession;
 }
@@ -106,6 +107,7 @@ interface TabNavItem {
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   onClose,
   onLogout,
+  onImpersonateSuccess,
   currentUserEmail,
   adminSession,
 }) => {
@@ -511,6 +513,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <UserManagementTab
               users={clientUsers}
               dbStatus={dbStatus}
+              isSuperAdmin={isSuperAdmin}
+              onImpersonateSuccess={onImpersonateSuccess}
               onOpenLiveDb={() => {
                 if (isSuperAdmin || hasStaffPermission(effectiveSession, 'database_view')) {
                   setActiveTab('live_db_viewer');
@@ -552,6 +556,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {activeTab === 'support' && (
             <SupportManagementTab
               currentUserEmail={effectiveSession.email || currentUserEmail}
+              isSuperAdmin={isSuperAdmin}
+              onImpersonateSuccess={onImpersonateSuccess}
               onShowToast={showToast}
             />
           )}
