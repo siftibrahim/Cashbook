@@ -2575,13 +2575,64 @@ export const SomityWorkspaceView: React.FC<SomityWorkspaceViewProps> = ({
                   </div>
                 </div>
               </div>
-              {passbookModalMember.nomineeName && (
-                <div className="text-xs">
-                  <span className="text-slate-500 block text-[10px]">নমিনি / জামিনদার</span>
-                  <strong className="text-slate-800">
-                    {passbookModalMember.nomineeName}
-                    {passbookModalMember.nomineePhone ? ` (${passbookModalMember.nomineePhone})` : ''}
-                  </strong>
+              {(passbookModalMember.nidNumber || passbookModalMember.fatherName || passbookModalMember.motherName) && (
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-0.5 text-slate-700">
+                  {passbookModalMember.nidNumber && (
+                    <p><strong className="text-slate-800">NID নং:</strong> {passbookModalMember.nidNumber}</p>
+                  )}
+                  {(passbookModalMember.fatherName || passbookModalMember.motherName) && (
+                    <p>
+                      {passbookModalMember.fatherName ? `পিতা: ${passbookModalMember.fatherName}` : ''}
+                      {passbookModalMember.fatherName && passbookModalMember.motherName ? ' • ' : ''}
+                      {passbookModalMember.motherName ? `মাতা: ${passbookModalMember.motherName}` : ''}
+                    </p>
+                  )}
+                </div>
+              )}
+              {(passbookModalMember.nomineeName || passbookModalMember.nomineePhotoUrl) && (
+                <div className="p-2.5 rounded-xl bg-teal-50/60 border border-teal-200 text-xs flex items-center gap-2.5">
+                  {passbookModalMember.nomineePhotoUrl && (
+                    <img
+                      src={passbookModalMember.nomineePhotoUrl}
+                      alt={passbookModalMember.nomineeName || 'নমিনি'}
+                      className="w-10 h-10 rounded-lg object-cover border border-teal-200 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <span className="text-teal-800 block text-[10px] font-bold">
+                      নমিনি {passbookModalMember.nomineeRelation ? `(${passbookModalMember.nomineeRelation})` : ''}
+                    </span>
+                    <strong className="text-slate-800 block truncate">
+                      {passbookModalMember.nomineeName || '—'}
+                      {passbookModalMember.nomineePhone ? ` (${passbookModalMember.nomineePhone})` : ''}
+                    </strong>
+                    {passbookModalMember.nomineeNid && (
+                      <span className="text-[10px] text-slate-600 block">NID: {passbookModalMember.nomineeNid}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {(passbookModalMember.guarantorName || passbookModalMember.guarantorPhotoUrl) && (
+                <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 text-xs flex items-center gap-2.5">
+                  {passbookModalMember.guarantorPhotoUrl && (
+                    <img
+                      src={passbookModalMember.guarantorPhotoUrl}
+                      alt={passbookModalMember.guarantorName || 'জামিনদার'}
+                      className="w-10 h-10 rounded-lg object-cover border border-amber-200 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <span className="text-amber-800 block text-[10px] font-bold">
+                      জামিনদার {passbookModalMember.guarantorRelation ? `(${passbookModalMember.guarantorRelation})` : ''}
+                    </span>
+                    <strong className="text-slate-800 block truncate">
+                      {passbookModalMember.guarantorName || '—'}
+                      {passbookModalMember.guarantorPhone ? ` (${passbookModalMember.guarantorPhone})` : ''}
+                    </strong>
+                    {passbookModalMember.guarantorNid && (
+                      <span className="text-[10px] text-slate-600 block">NID: {passbookModalMember.guarantorNid}</span>
+                    )}
+                  </div>
                 </div>
               )}
 

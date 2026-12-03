@@ -880,7 +880,7 @@ export const fieldOfficerApi = {
 export const mediaApi = {
   async upload(
     dataUrl: string,
-    scope: 'profile_photo' | 'member_photo' | 'member_nid'
+    scope: 'profile_photo' | 'member_photo' | 'nominee_photo' | 'guarantor_photo'
   ): Promise<{ success: boolean; mediaId: string; url: string }> {
     return await apiRequest<{ success: boolean; mediaId: string; url: string }>('/media/upload', {
       method: 'POST',

@@ -42,12 +42,18 @@ export async function compressImageFile(
   });
 }
 
+export type AllowedProfilePhotoScope =
+  | 'profile_photo'
+  | 'member_photo'
+  | 'nominee_photo'
+  | 'guarantor_photo';
+
 export async function compressAndUploadImage(
   file: File,
-  scope: 'member_photo' | 'member_nid' | 'profile_photo'
+  scope: AllowedProfilePhotoScope
 ): Promise<{ url: string; uploadedToCloud: boolean }> {
-  const maxDim = scope === 'member_nid' ? 880 : 480;
-  const quality = scope === 'member_nid' ? 0.7 : 0.72;
+  const maxDim = 480;
+  const quality = 0.74;
   const dataUrl = await compressImageFile(file, maxDim, quality);
 
   if (typeof navigator !== 'undefined' && navigator.onLine) {

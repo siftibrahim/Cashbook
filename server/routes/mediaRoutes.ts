@@ -5,11 +5,11 @@ import { authenticateUser, AuthenticatedRequest, getEffectiveTenantUserId } from
 const router = express.Router();
 
 const MAX_MEDIA_BYTES = 750 * 1024; // 750 KB safe limit for Firestore 1 MiB document size
-const ALLOWED_SCOPES = new Set(['profile_photo', 'member_photo', 'member_nid']);
+const ALLOWED_SCOPES = new Set(['profile_photo', 'member_photo', 'nominee_photo', 'guarantor_photo']);
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 
 /**
- * POST /api/media/upload - Upload a compressed profile/KYC/NID image permanently to Firebase Firestore
+ * POST /api/media/upload - Upload ONLY profile photos (user/store, borrower, nominee, or guarantor)
  */
 router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -19,7 +19,9 @@ router.post('/upload', authenticateUser, async (req: AuthenticatedRequest, res: 
     const { dataUrl, base64, mimeType, scope } = req.body || {};
     const cleanScope = String(scope || 'member_photo').trim();
     if (!ALLOWED_SCOPES.has(cleanScope)) {
-      return res.status(400).json({ error: 'অবৈধ মিডিয়া স্কোপ। শুধুমাত্র প্রোফাইল বা সদস্য KYC ছবি অনুমোদিত।' });
+      return res.status(400).json({
+        error: 'শুধুমাত্র প্রোফাইল ছবি (ইউজার, ঋণগ্রহীতা, নমিনি ও জামিনদারের ছবি) আপলোড অনুমোদিত। ভোটার আইডি বা ডকুমেন্টের ছবি আপলোড করা যাবে না।',
+      });
     }
 
     let resolvedMime = String(mimeType || 'image/jpeg').trim().toLowerCase();

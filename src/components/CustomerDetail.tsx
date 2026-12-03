@@ -16,8 +16,6 @@ import {
   UserPlus,
   Receipt,
   AlertTriangle,
-  IdCard,
-  X,
 } from 'lucide-react';
 
 interface CustomerDetailProps {
@@ -57,7 +55,6 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
   onOpenSms,
   onOpenQrCode,
 }) => {
-  const [showNidPreview, setShowNidPreview] = useState(false);
   const biz = getBusinessProfile(store?.businessType);
   const isDue = Number(customer.balance || 0) > 0;
   const creditLimit =
@@ -243,42 +240,114 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                   ) : null}
                 </div>
 
-                {(customer.samityCenter || customer.fieldOfficer || customer.nomineeName || customer.nidNumber || customer.nidImageUrl || customer.fdrMaturityDate) && (
-                  <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-600 items-center">
-                    {customer.samityCenter && (
-                      <span className="px-2 py-0.5 rounded-lg bg-indigo-50/70 text-indigo-800 border border-indigo-100">
-                        কেন্দ্র: {customer.samityCenter}
-                      </span>
-                    )}
-                    {customer.fieldOfficer && (
-                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
-                        মাঠকর্মী: {customer.fieldOfficer}
-                      </span>
-                    )}
-                    {customer.nomineeName && (
-                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
-                        নমিনি: {customer.nomineeName}{customer.nomineePhone ? ` (${customer.nomineePhone})` : ''}
-                      </span>
-                    )}
-                    {customer.nidNumber && (
-                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
-                        NID: {customer.nidNumber}
-                      </span>
-                    )}
-                    {customer.fdrMaturityDate && (
-                      <span className="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-800 border border-purple-200">
-                        এফডিআর মেয়াদ: {formatBanglaDate(customer.fdrMaturityDate)}
-                      </span>
-                    )}
-                    {customer.nidImageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setShowNidPreview(true)}
-                        className="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <IdCard className="w-3 h-3" />
-                        <span>NID ছবি দেখুন</span>
-                      </button>
+                {(customer.samityCenter ||
+                  customer.fieldOfficer ||
+                  customer.nidNumber ||
+                  customer.fatherName ||
+                  customer.motherName ||
+                  customer.dateOfBirth ||
+                  customer.nidAddress ||
+                  customer.nomineeName ||
+                  customer.guarantorName ||
+                  customer.fdrMaturityDate) && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-600 items-center">
+                      {customer.samityCenter && (
+                        <span className="px-2 py-0.5 rounded-lg bg-indigo-50/70 text-indigo-800 border border-indigo-100">
+                          কেন্দ্র: {customer.samityCenter}
+                        </span>
+                      )}
+                      {customer.fieldOfficer && (
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                          মাঠকর্মী: {customer.fieldOfficer}
+                        </span>
+                      )}
+                      {customer.nidNumber && (
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                          NID: {customer.nidNumber}
+                        </span>
+                      )}
+                      {customer.dateOfBirth && (
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                          জন্ম: {formatBanglaDate(customer.dateOfBirth)}
+                        </span>
+                      )}
+                      {customer.fatherName && (
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                          পিতা: {customer.fatherName}
+                        </span>
+                      )}
+                      {customer.motherName && (
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                          মাতা: {customer.motherName}
+                        </span>
+                      )}
+                      {customer.nidAddress && (
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                          NID ঠিকানা: {customer.nidAddress}
+                        </span>
+                      )}
+                      {customer.fdrMaturityDate && (
+                        <span className="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-800 border border-purple-200">
+                          এফডিআর মেয়াদ: {formatBanglaDate(customer.fdrMaturityDate)}
+                        </span>
+                      )}
+                    </div>
+
+                    {(customer.nomineeName || customer.nomineePhotoUrl || customer.guarantorName || customer.guarantorPhotoUrl) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        {(customer.nomineeName || customer.nomineePhotoUrl || customer.nomineePhone || customer.nomineeNid) && (
+                          <div className="p-2 rounded-xl bg-teal-50/60 border border-teal-200/80 flex items-center gap-2.5">
+                            {customer.nomineePhotoUrl && (
+                              <img
+                                src={customer.nomineePhotoUrl}
+                                alt={customer.nomineeName || 'নমিনি'}
+                                className="w-10 h-10 rounded-lg object-cover border border-teal-200 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0 text-slate-700">
+                              <p className="font-black text-teal-900 truncate">
+                                নমিনি: {customer.nomineeName || '—'}
+                                {customer.nomineeRelation ? ` (${customer.nomineeRelation})` : ''}
+                              </p>
+                              <p className="text-[10.5px] truncate">
+                                {customer.nomineePhone ? `মোবাইল: ${customer.nomineePhone}` : ''}
+                                {customer.nomineeNid ? ` • NID: ${customer.nomineeNid}` : ''}
+                              </p>
+                              {customer.nomineeAddress && (
+                                <p className="text-[10px] text-slate-500 truncate">{customer.nomineeAddress}</p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {(customer.guarantorName || customer.guarantorPhotoUrl || customer.guarantorPhone || customer.guarantorNid) && (
+                          <div className="p-2 rounded-xl bg-amber-50/60 border border-amber-200/80 flex items-center gap-2.5">
+                            {customer.guarantorPhotoUrl && (
+                              <img
+                                src={customer.guarantorPhotoUrl}
+                                alt={customer.guarantorName || 'জামিনদার'}
+                                className="w-10 h-10 rounded-lg object-cover border border-amber-200 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0 text-slate-700">
+                              <p className="font-black text-amber-900 truncate">
+                                জামিনদার: {customer.guarantorName || '—'}
+                                {customer.guarantorRelation ? ` (${customer.guarantorRelation})` : ''}
+                              </p>
+                              <p className="text-[10.5px] truncate">
+                                {customer.guarantorPhone ? `মোবাইল: ${customer.guarantorPhone}` : ''}
+                                {customer.guarantorNid ? ` • NID: ${customer.guarantorNid}` : ''}
+                              </p>
+                              {(customer.guarantorOccupation || customer.guarantorAddress) && (
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  {[customer.guarantorOccupation, customer.guarantorAddress].filter(Boolean).join(' • ')}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -550,39 +619,6 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           </div>
         </section>
       </main>
-
-      {/* NID Image Preview Modal */}
-      {showNidPreview && customer.nidImageUrl && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setShowNidPreview(false)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-800">
-                {customer.name} — জাতীয় পরিচয়পত্র (NID){customer.nidNumber ? `: ${customer.nidNumber}` : ''}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowNidPreview(false)}
-                className="w-7 h-7 rounded-lg bg-slate-200/80 text-slate-700 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 bg-slate-100 flex items-center justify-center">
-              <img
-                src={customer.nidImageUrl}
-                alt="NID কার্ড"
-                className="max-h-[70vh] w-auto rounded-xl border border-slate-300 shadow-sm object-contain"
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

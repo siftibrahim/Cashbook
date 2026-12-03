@@ -986,10 +986,24 @@ export const App: React.FC = () => {
     samityCenter?: string;
     fieldOfficer?: string;
     nidNumber?: string;
+    fatherName?: string;
+    motherName?: string;
+    dateOfBirth?: string;
+    nidAddress?: string;
     nomineeName?: string;
+    nomineeRelation?: string;
     nomineePhone?: string;
+    nomineeNid?: string;
+    nomineeAddress?: string;
+    nomineePhotoUrl?: string;
+    guarantorName?: string;
+    guarantorRelation?: string;
+    guarantorPhone?: string;
+    guarantorNid?: string;
+    guarantorOccupation?: string;
+    guarantorAddress?: string;
+    guarantorPhotoUrl?: string;
     photoUrl?: string;
-    nidImageUrl?: string;
     installmentFrequency?: 'daily' | 'weekly' | 'monthly';
     installmentAmount?: number;
     savingsBalance?: number;
@@ -1042,10 +1056,24 @@ export const App: React.FC = () => {
       ...(resolvedCenter !== undefined ? { samityCenter: resolvedCenter } : {}),
       ...(resolvedOfficer !== undefined ? { fieldOfficer: resolvedOfficer } : {}),
       ...(data.nidNumber !== undefined ? { nidNumber: data.nidNumber } : {}),
+      ...(data.fatherName !== undefined ? { fatherName: data.fatherName } : {}),
+      ...(data.motherName !== undefined ? { motherName: data.motherName } : {}),
+      ...(data.dateOfBirth !== undefined ? { dateOfBirth: data.dateOfBirth } : {}),
+      ...(data.nidAddress !== undefined ? { nidAddress: data.nidAddress } : {}),
       ...(data.nomineeName !== undefined ? { nomineeName: data.nomineeName } : {}),
+      ...(data.nomineeRelation !== undefined ? { nomineeRelation: data.nomineeRelation } : {}),
       ...(data.nomineePhone !== undefined ? { nomineePhone: data.nomineePhone } : {}),
+      ...(data.nomineeNid !== undefined ? { nomineeNid: data.nomineeNid } : {}),
+      ...(data.nomineeAddress !== undefined ? { nomineeAddress: data.nomineeAddress } : {}),
+      ...(data.nomineePhotoUrl !== undefined ? { nomineePhotoUrl: data.nomineePhotoUrl } : {}),
+      ...(data.guarantorName !== undefined ? { guarantorName: data.guarantorName } : {}),
+      ...(data.guarantorRelation !== undefined ? { guarantorRelation: data.guarantorRelation } : {}),
+      ...(data.guarantorPhone !== undefined ? { guarantorPhone: data.guarantorPhone } : {}),
+      ...(data.guarantorNid !== undefined ? { guarantorNid: data.guarantorNid } : {}),
+      ...(data.guarantorOccupation !== undefined ? { guarantorOccupation: data.guarantorOccupation } : {}),
+      ...(data.guarantorAddress !== undefined ? { guarantorAddress: data.guarantorAddress } : {}),
+      ...(data.guarantorPhotoUrl !== undefined ? { guarantorPhotoUrl: data.guarantorPhotoUrl } : {}),
       ...(data.photoUrl !== undefined ? { photoUrl: data.photoUrl } : {}),
-      ...(data.nidImageUrl !== undefined ? { nidImageUrl: data.nidImageUrl } : {}),
       ...(data.installmentFrequency !== undefined ? { installmentFrequency: data.installmentFrequency } : {}),
       ...(data.installmentAmount !== undefined ? { installmentAmount: data.installmentAmount } : {}),
       ...(data.savingsBalance !== undefined ? { savingsBalance: data.savingsBalance } : {}),

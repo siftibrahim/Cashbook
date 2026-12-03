@@ -20,10 +20,24 @@ interface CustomerModalProps {
     samityCenter?: string;
     fieldOfficer?: string;
     nidNumber?: string;
+    fatherName?: string;
+    motherName?: string;
+    dateOfBirth?: string;
+    nidAddress?: string;
     nomineeName?: string;
+    nomineeRelation?: string;
     nomineePhone?: string;
+    nomineeNid?: string;
+    nomineeAddress?: string;
+    nomineePhotoUrl?: string;
+    guarantorName?: string;
+    guarantorRelation?: string;
+    guarantorPhone?: string;
+    guarantorNid?: string;
+    guarantorOccupation?: string;
+    guarantorAddress?: string;
+    guarantorPhotoUrl?: string;
     photoUrl?: string;
-    nidImageUrl?: string;
     installmentFrequency?: 'daily' | 'weekly' | 'monthly';
     installmentAmount?: number;
     savingsBalance?: number;
@@ -91,15 +105,31 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const [samityCenter, setSamityCenter] = useState('');
   const [fieldOfficer, setFieldOfficer] = useState('');
   const [nidNumber, setNidNumber] = useState('');
+  const [fatherName, setFatherName] = useState('');
+  const [motherName, setMotherName] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [nidAddress, setNidAddress] = useState('');
   const [nomineeName, setNomineeName] = useState('');
+  const [nomineeRelation, setNomineeRelation] = useState('');
   const [nomineePhone, setNomineePhone] = useState('');
+  const [nomineeNid, setNomineeNid] = useState('');
+  const [nomineeAddress, setNomineeAddress] = useState('');
+  const [nomineePhotoUrl, setNomineePhotoUrl] = useState('');
+  const [guarantorName, setGuarantorName] = useState('');
+  const [guarantorRelation, setGuarantorRelation] = useState('');
+  const [guarantorPhone, setGuarantorPhone] = useState('');
+  const [guarantorNid, setGuarantorNid] = useState('');
+  const [guarantorOccupation, setGuarantorOccupation] = useState('');
+  const [guarantorAddress, setGuarantorAddress] = useState('');
+  const [guarantorPhotoUrl, setGuarantorPhotoUrl] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
-  const [nidImageUrl, setNidImageUrl] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [uploadingNid, setUploadingNid] = useState(false);
+  const [uploadingNomineePhoto, setUploadingNomineePhoto] = useState(false);
+  const [uploadingGuarantorPhoto, setUploadingGuarantorPhoto] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const nidInputRef = useRef<HTMLInputElement>(null);
+  const nomineePhotoInputRef = useRef<HTMLInputElement>(null);
+  const guarantorPhotoInputRef = useRef<HTMLInputElement>(null);
 
   const [installmentFrequency, setInstallmentFrequency] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
   const [installmentAmount, setInstallmentAmount] = useState('');
@@ -163,10 +193,24 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       );
       setFieldOfficer(initialEditCustomer.fieldOfficer || (isFieldOfficer ? officerName : ''));
       setNidNumber(initialEditCustomer.nidNumber || '');
+      setFatherName(initialEditCustomer.fatherName || '');
+      setMotherName(initialEditCustomer.motherName || '');
+      setDateOfBirth(initialEditCustomer.dateOfBirth || '');
+      setNidAddress(initialEditCustomer.nidAddress || '');
       setNomineeName(initialEditCustomer.nomineeName || '');
+      setNomineeRelation(initialEditCustomer.nomineeRelation || '');
       setNomineePhone(initialEditCustomer.nomineePhone || '');
+      setNomineeNid(initialEditCustomer.nomineeNid || '');
+      setNomineeAddress(initialEditCustomer.nomineeAddress || '');
+      setNomineePhotoUrl(initialEditCustomer.nomineePhotoUrl || '');
+      setGuarantorName(initialEditCustomer.guarantorName || '');
+      setGuarantorRelation(initialEditCustomer.guarantorRelation || '');
+      setGuarantorPhone(initialEditCustomer.guarantorPhone || '');
+      setGuarantorNid(initialEditCustomer.guarantorNid || '');
+      setGuarantorOccupation(initialEditCustomer.guarantorOccupation || '');
+      setGuarantorAddress(initialEditCustomer.guarantorAddress || '');
+      setGuarantorPhotoUrl(initialEditCustomer.guarantorPhotoUrl || '');
       setPhotoUrl(initialEditCustomer.photoUrl || '');
-      setNidImageUrl(initialEditCustomer.nidImageUrl || '');
       setInstallmentFrequency(initialEditCustomer.installmentFrequency || 'weekly');
       setInstallmentAmount(initialEditCustomer.installmentAmount ? String(initialEditCustomer.installmentAmount) : '');
       setSavingsBalance(initialEditCustomer.savingsBalance !== undefined ? String(initialEditCustomer.savingsBalance) : '0');
@@ -192,10 +236,24 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       setSamityCenter(isFieldOfficer && officerAssignedCenters.length > 0 ? officerAssignedCenters[0] : '');
       setFieldOfficer(isFieldOfficer ? officerName : '');
       setNidNumber('');
+      setFatherName('');
+      setMotherName('');
+      setDateOfBirth('');
+      setNidAddress('');
       setNomineeName('');
+      setNomineeRelation('');
       setNomineePhone('');
+      setNomineeNid('');
+      setNomineeAddress('');
+      setNomineePhotoUrl('');
+      setGuarantorName('');
+      setGuarantorRelation('');
+      setGuarantorPhone('');
+      setGuarantorNid('');
+      setGuarantorOccupation('');
+      setGuarantorAddress('');
+      setGuarantorPhotoUrl('');
       setPhotoUrl('');
-      setNidImageUrl('');
       setInstallmentFrequency('weekly');
       setInstallmentAmount('');
       setSavingsBalance('0');
@@ -250,27 +308,35 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const rawPhone = phone.trim();
   const normPhone = normalizePhoneNumber(rawPhone);
   const isPhoneValid = normPhone.length === 11 && normPhone.startsWith('01') && !duplicateCustomer;
-  const isFormValid = name.trim().length > 0 && isPhoneValid && !uploadingPhoto && !uploadingNid;
+  const isFormValid =
+    name.trim().length > 0 &&
+    isPhoneValid &&
+    !uploadingPhoto &&
+    !uploadingNomineePhoto &&
+    !uploadingGuarantorPhoto;
 
   const handleImagePick = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    kind: 'member_photo' | 'member_nid'
+    kind: 'member_photo' | 'nominee_photo' | 'guarantor_photo'
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setMediaError(null);
     if (kind === 'member_photo') setUploadingPhoto(true);
-    else setUploadingNid(true);
+    else if (kind === 'nominee_photo') setUploadingNomineePhoto(true);
+    else setUploadingGuarantorPhoto(true);
     try {
       const res = await compressAndUploadImage(file, kind);
       if (kind === 'member_photo') setPhotoUrl(res.url);
-      else setNidImageUrl(res.url);
+      else if (kind === 'nominee_photo') setNomineePhotoUrl(res.url);
+      else setGuarantorPhotoUrl(res.url);
     } catch (err: any) {
       setMediaError(err?.message || 'ছবি আপলোড করতে সমস্যা হয়েছে');
     } finally {
       if (kind === 'member_photo') setUploadingPhoto(false);
-      else setUploadingNid(false);
+      else if (kind === 'nominee_photo') setUploadingNomineePhoto(false);
+      else setUploadingGuarantorPhoto(false);
     }
   };
 
@@ -299,10 +365,24 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
             samityCenter: samityCenter.trim(),
             fieldOfficer: fieldOfficer.trim(),
             nidNumber: nidNumber.trim(),
+            fatherName: fatherName.trim(),
+            motherName: motherName.trim(),
+            dateOfBirth: dateOfBirth.trim(),
+            nidAddress: nidAddress.trim(),
             nomineeName: nomineeName.trim(),
+            nomineeRelation: nomineeRelation.trim(),
             nomineePhone: nomineePhone.trim(),
+            nomineeNid: nomineeNid.trim(),
+            nomineeAddress: nomineeAddress.trim(),
+            nomineePhotoUrl: nomineePhotoUrl.trim(),
+            guarantorName: guarantorName.trim(),
+            guarantorRelation: guarantorRelation.trim(),
+            guarantorPhone: guarantorPhone.trim(),
+            guarantorNid: guarantorNid.trim(),
+            guarantorOccupation: guarantorOccupation.trim(),
+            guarantorAddress: guarantorAddress.trim(),
+            guarantorPhotoUrl: guarantorPhotoUrl.trim(),
             photoUrl: photoUrl.trim(),
-            nidImageUrl: nidImageUrl.trim(),
             installmentFrequency,
             installmentAmount: parseFloat(installmentAmount) || 0,
             savingsBalance: parseFloat(savingsBalance) || 0,
@@ -681,128 +761,379 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">জাতীয় পরিচয়পত্র (NID) নং</label>
-                  <input
-                    type="text"
-                    value={nidNumber}
-                    onFocus={handleInputFocus}
-                    onChange={(e) => setNidNumber(e.target.value)}
-                    placeholder="যেমন: ১৯৯০১২৩৪৫৬৭৮৯"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">নমিনি / জামিনদারের নাম</label>
-                  <input
-                    type="text"
-                    value={nomineeName}
-                    onFocus={handleInputFocus}
-                    onChange={(e) => setNomineeName(e.target.value)}
-                    placeholder="যেমন: মোছা. রহিমা বেগম"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800 bg-white"
-                  />
-                </div>
-                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="p-2.5 rounded-xl bg-white border border-indigo-200/80 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                        <Camera className="w-3.5 h-3.5 text-indigo-600" />
-                        সদস্যের ছবি (KYC)
-                      </span>
-                      {photoUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setPhotoUrl('')}
-                          className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" /> মুছুন
-                        </button>
-                      )}
+                {/* জাতীয় পরিচয়পত্র (NID) ডকুমেন্ট তথ্য (ছবি নয়, শুধু ডাটা) */}
+                <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-indigo-200/80 space-y-2.5">
+                  <p className="text-[11px] font-black text-indigo-900">
+                    জাতীয় পরিচয়পত্রের (NID) সকল তথ্য (শুধুমাত্র ডাটা সংরক্ষণ — কার্ডের ছবি আপলোড নয়)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">NID নম্বর (১০/১৩/১৭ ডিজিট)</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={nidNumber}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setNidNumber(normalizeToEnglishDigits(e.target.value))}
+                        placeholder="যেমন: 1990123456789"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
                     </div>
-                    <input
-                      ref={photoInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleImagePick(e, 'member_photo')}
-                    />
-                    <div className="flex items-center gap-2.5">
-                      {photoUrl ? (
-                        <img
-                          src={photoUrl}
-                          alt="সদস্য"
-                          className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
-                          <Camera className="w-5 h-5" />
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        disabled={uploadingPhoto}
-                        onClick={() => photoInputRef.current?.click()}
-                        className="flex-1 py-2 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
-                      >
-                        {uploadingPhoto ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
-                        )}
-                        <span>{photoUrl ? 'পরিবর্তন করুন' : 'ছবি আপলোড'}</span>
-                      </button>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">জন্ম তারিখ (NID অনুযায়ী)</label>
+                      <input
+                        type="date"
+                        value={dateOfBirth}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setDateOfBirth(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">পিতার নাম</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={fatherName}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setFatherName(e.target.value)}
+                        placeholder="NID অনুযায়ী পিতার নাম"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">মাতার নাম</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={motherName}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setMotherName(e.target.value)}
+                        placeholder="NID অনুযায়ী মাতার নাম"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">স্থায়ী ঠিকানা (NID অনুযায়ী)</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={nidAddress}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setNidAddress(e.target.value)}
+                        placeholder="গ্রাম/ওয়ার্ড, ডাকঘর, উপজেলা, জেলা"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
                     </div>
                   </div>
+                </div>
 
-                  <div className="p-2.5 rounded-xl bg-white border border-indigo-200/80 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                        <Upload className="w-3.5 h-3.5 text-teal-600" />
-                        NID কার্ডের ছবি
-                      </span>
-                      {nidImageUrl && (
+                {/* নমিনির সকল তথ্য */}
+                <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-teal-200/80 space-y-2.5">
+                  <p className="text-[11px] font-black text-teal-900">নমিনির সকল তথ্য (Nominee Info)</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">নমিনির পূর্ণ নাম</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={nomineeName}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setNomineeName(e.target.value)}
+                        placeholder="যেমন: মোছা. রহিমা বেগম"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">সদস্যের সাথে সম্পর্ক</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={nomineeRelation}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setNomineeRelation(e.target.value)}
+                        placeholder="যেমন: স্ত্রী / স্বামী / পিতা / মাতা"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">নমিনির মোবাইল নং</label>
+                      <input
+                        type="tel"
+                        maxLength={11}
+                        autoComplete="off"
+                        value={nomineePhone}
+                        onFocus={handleInputFocus}
+                        onChange={(e) =>
+                          setNomineePhone(normalizeToEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 11))
+                        }
+                        placeholder="যেমন: 017XXXXXXXX"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">নমিনির NID নম্বর</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={nomineeNid}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setNomineeNid(normalizeToEnglishDigits(e.target.value))}
+                        placeholder="নমিনির জাতীয় পরিচয়পত্র নং"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">নমিনির ঠিকানা</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={nomineeAddress}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setNomineeAddress(e.target.value)}
+                        placeholder="নমিনির বর্তমান/স্থায়ী ঠিকানা"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* জামিনদারের সকল তথ্য */}
+                <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-amber-200/80 space-y-2.5">
+                  <p className="text-[11px] font-black text-amber-900">জামিনদারের সকল তথ্য (Guarantor Info)</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">জামিনদারের পূর্ণ নাম</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={guarantorName}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setGuarantorName(e.target.value)}
+                        placeholder="যেমন: মো. করিম মিয়া"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">সম্পর্ক / পরিচয়</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={guarantorRelation}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setGuarantorRelation(e.target.value)}
+                        placeholder="যেমন: ভাই / প্রতিবেশী / ব্যবসায়ী"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">জামিনদারের মোবাইল নং</label>
+                      <input
+                        type="tel"
+                        maxLength={11}
+                        autoComplete="off"
+                        value={guarantorPhone}
+                        onFocus={handleInputFocus}
+                        onChange={(e) =>
+                          setGuarantorPhone(normalizeToEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 11))
+                        }
+                        placeholder="যেমন: 017XXXXXXXX"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">জামিনদারের NID নম্বর</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={guarantorNid}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setGuarantorNid(normalizeToEnglishDigits(e.target.value))}
+                        placeholder="জামিনদারের জাতীয় পরিচয়পত্র নং"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">জামিনদারের পেশা</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={guarantorOccupation}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setGuarantorOccupation(e.target.value)}
+                        placeholder="যেমন: ব্যবসা / চাকরি"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">জামিনদারের ঠিকানা</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={guarantorAddress}
+                        onFocus={handleInputFocus}
+                        onChange={(e) => setGuarantorAddress(e.target.value)}
+                        placeholder="জামিনদারের পূর্ণ ঠিকানা"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* শুধুমাত্র ৩টি প্রোফাইল ছবি: ঋণগ্রহীতা, নমিনি, জামিনদার */}
+                <div className="sm:col-span-2 p-3 rounded-xl bg-white border border-indigo-200/80 space-y-2.5">
+                  <div>
+                    <p className="text-[11px] font-black text-slate-800">
+                      প্রোফাইল ছবি (শুধুমাত্র ঋণগ্রহীতা, নমিনি ও জামিনদারের ১টি করে ছবি)
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      সুরক্ষার কারণে NID কার্ড বা অন্য কোনো ডকুমেন্টের ছবি আপলোড করা যাবে না।
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {/* 1. Borrower Photo */}
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-indigo-200/70 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                          <Camera className="w-3.5 h-3.5 text-indigo-600" />
+                          ঋণগ্রহীতার ছবি
+                        </span>
+                        {photoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoUrl('')}
+                            className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> মুছুন
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleImagePick(e, 'member_photo')}
+                      />
+                      <div className="flex items-center gap-2">
+                        {photoUrl ? (
+                          <img
+                            src={photoUrl}
+                            alt="ঋণগ্রহীতা"
+                            className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                            <Camera className="w-4 h-4" />
+                          </div>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setNidImageUrl('')}
-                          className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
+                          disabled={uploadingPhoto}
+                          onClick={() => photoInputRef.current?.click()}
+                          className="flex-1 py-2 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
                         >
-                          <Trash2 className="w-3 h-3" /> মুছুন
+                          {uploadingPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                          <span>{photoUrl ? 'পরিবর্তন' : 'ছবি দিন'}</span>
                         </button>
-                      )}
+                      </div>
                     </div>
-                    <input
-                      ref={nidInputRef}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleImagePick(e, 'member_nid')}
-                    />
-                    <div className="flex items-center gap-2.5">
-                      {nidImageUrl ? (
-                        <img
-                          src={nidImageUrl}
-                          alt="NID"
-                          className="w-16 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-12 rounded-lg bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-[10px] font-bold shrink-0">
-                          NID
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        disabled={uploadingNid}
-                        onClick={() => nidInputRef.current?.click()}
-                        className="flex-1 py-2 px-2.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
-                      >
-                        {uploadingNid ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
+
+                    {/* 2. Nominee Photo */}
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-teal-200/70 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                          <Camera className="w-3.5 h-3.5 text-teal-600" />
+                          নমিনির ছবি
+                        </span>
+                        {nomineePhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setNomineePhotoUrl('')}
+                            className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> মুছুন
+                          </button>
                         )}
-                        <span>{nidImageUrl ? 'পরিবর্তন করুন' : 'NID আপলোড'}</span>
-                      </button>
+                      </div>
+                      <input
+                        ref={nomineePhotoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleImagePick(e, 'nominee_photo')}
+                      />
+                      <div className="flex items-center gap-2">
+                        {nomineePhotoUrl ? (
+                          <img
+                            src={nomineePhotoUrl}
+                            alt="নমিনি"
+                            className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                            <Camera className="w-4 h-4" />
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={uploadingNomineePhoto}
+                          onClick={() => nomineePhotoInputRef.current?.click()}
+                          className="flex-1 py-2 px-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                        >
+                          {uploadingNomineePhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                          <span>{nomineePhotoUrl ? 'পরিবর্তন' : 'ছবি দিন'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3. Guarantor Photo */}
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-amber-200/70 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                          <Camera className="w-3.5 h-3.5 text-amber-600" />
+                          জামিনদারের ছবি
+                        </span>
+                        {guarantorPhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setGuarantorPhotoUrl('')}
+                            className="text-[10px] text-rose-600 font-bold flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> মুছুন
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={guarantorPhotoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleImagePick(e, 'guarantor_photo')}
+                      />
+                      <div className="flex items-center gap-2">
+                        {guarantorPhotoUrl ? (
+                          <img
+                            src={guarantorPhotoUrl}
+                            alt="জামিনদার"
+                            className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                            <Camera className="w-4 h-4" />
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={uploadingGuarantorPhoto}
+                          onClick={() => guarantorPhotoInputRef.current?.click()}
+                          className="flex-1 py-2 px-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                        >
+                          {uploadingGuarantorPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                          <span>{guarantorPhotoUrl ? 'পরিবর্তন' : 'ছবি দিন'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -811,18 +1142,6 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
                     {mediaError}
                   </p>
                 )}
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">নমিনি / জামিনদারের মোবাইল নম্বর</label>
-                  <input
-                    type="tel"
-                    maxLength={11}
-                    value={nomineePhone}
-                    onFocus={handleInputFocus}
-                    onChange={(e) => setNomineePhone(normalizeToEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 11))}
-                    placeholder="যেমন: 017XXXXXXXX"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
-                  />
-                </div>
               </div>
             </div>
           )}

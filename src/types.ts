@@ -75,11 +75,25 @@ export interface Customer {
   memberNo?: string;
   samityCenter?: string; // কেন্দ্র / গ্রুপ / এলাকা
   fieldOfficer?: string; // মাঠকর্মী / অফিসার
-  nidNumber?: string; // জাতীয় পরিচয়পত্র নং
-  nomineeName?: string; // নমিনি / জামিনদারের নাম
-  nomineePhone?: string; // নমিনি / জামিনদারের মোবাইল
-  photoUrl?: string; // সদস্যের ছবি URL / Base64
-  nidImageUrl?: string; // এনআইডি কার্ডের ছবি URL / Base64
+  nidNumber?: string; // জাতীয় পরিচয়পত্র (NID) নং
+  fatherName?: string; // পিতার নাম (NID অনুযায়ী)
+  motherName?: string; // মাতার নাম (NID অনুযায়ী)
+  dateOfBirth?: string; // জন্ম তারিখ (YYYY-MM-DD)
+  nidAddress?: string; // NID অনুযায়ী স্থায়ী ঠিকানা
+  nomineeName?: string; // নমিনির পূর্ণ নাম
+  nomineeRelation?: string; // নমিনির সাথে সম্পর্ক
+  nomineePhone?: string; // নমিনির মোবাইল নং
+  nomineeNid?: string; // নমিনির NID নং
+  nomineeAddress?: string; // নমিনির ঠিকানা
+  nomineePhotoUrl?: string; // নমিনির ১টি প্রোফাইল ছবি
+  guarantorName?: string; // জামিনদারের পূর্ণ নাম
+  guarantorRelation?: string; // জামিনদারের সাথে সম্পর্ক
+  guarantorPhone?: string; // জামিনদারের মোবাইল নং
+  guarantorNid?: string; // জামিনদারের NID নং
+  guarantorOccupation?: string; // জামিনদারের পেশা
+  guarantorAddress?: string; // জামিনদারের ঠিকানা
+  guarantorPhotoUrl?: string; // জামিনদারের ১টি প্রোফাইল ছবি
+  photoUrl?: string; // ঋণগ্রহীতা / সদস্যের ১টি প্রোফাইল ছবি
   installmentFrequency?: 'daily' | 'weekly' | 'monthly';
   installmentAmount?: number;
   savingsBalance?: number;
