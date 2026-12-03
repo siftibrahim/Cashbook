@@ -162,6 +162,9 @@ export function initTvRemoteNavigation(): () => void {
   const handleKeyDown = (e: KeyboardEvent) => {
     const key = e.key;
     const keyCode = e.keyCode || e.which;
+    if (e.isComposing || keyCode === 229 || key === 'Process') {
+      return;
+    }
 
     // TV Remote specific key codes:
     // 38 = Up, 40 = Down, 37 = Left, 39 = Right

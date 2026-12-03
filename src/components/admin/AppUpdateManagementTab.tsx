@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AppUpdateConfig } from '../../types/adminTypes';
 import {
   DownloadCloud,
@@ -35,16 +35,30 @@ export const AppUpdateManagementTab: React.FC<AppUpdateManagementTabProps> = ({
   );
   const [saving, setSaving] = useState(false);
 
+  const lastConfigSigRef = useRef<string>('');
+
   useEffect(() => {
-    if (config) {
-      setVersionName(config.versionName || '2.4.0');
-      setVersionCode(config.versionCode || 24);
-      setMinRequiredVersion(config.minRequiredVersion || '2.0.0');
-      setIsForceUpdate(config.isForceUpdate || false);
-      setUpdateTitle(config.updateTitle || 'খাতা অ্যাপের নতুন সংস্করণ উপলব্ধ!');
-      setReleaseNotes(config.releaseNotes || '');
-      setDownloadUrl(config.downloadUrl || '');
-    }
+    if (!config) return;
+    const sig = JSON.stringify({
+      versionName: config.versionName || '',
+      versionCode: config.versionCode || 0,
+      minRequiredVersion: config.minRequiredVersion || '',
+      isForceUpdate: Boolean(config.isForceUpdate),
+      updateTitle: config.updateTitle || '',
+      releaseNotes: config.releaseNotes || '',
+      downloadUrl: config.downloadUrl || '',
+      updatedAt: config.updatedAt || 0,
+    });
+    if (sig === lastConfigSigRef.current) return;
+    lastConfigSigRef.current = sig;
+
+    setVersionName(config.versionName || '2.4.0');
+    setVersionCode(config.versionCode || 24);
+    setMinRequiredVersion(config.minRequiredVersion || '2.0.0');
+    setIsForceUpdate(config.isForceUpdate || false);
+    setUpdateTitle(config.updateTitle || 'খাতা অ্যাপের নতুন সংস্করণ উপলব্ধ!');
+    setReleaseNotes(config.releaseNotes || '');
+    setDownloadUrl(config.downloadUrl || '');
   }, [config]);
 
   const handleSubmit = async (e: React.FormEvent) => {

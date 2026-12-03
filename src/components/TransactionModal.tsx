@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Customer, PaymentMethod, InvoiceItem, StoreProfile } from '../types';
 import { getTodayDateString, formatMoney } from '../utils/storage';
 import { getBusinessProfile } from '../utils/businessProfile';
@@ -55,25 +55,43 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [itemUnit, setItemUnit] = useState(biz.terms.defaultUnit);
   const [itemPrice, setItemPrice] = useState('');
 
+  const wasOpenRef = useRef(false);
+  const prevTargetKeyRef = useRef('');
+
   useEffect(() => {
-    if (isOpen) {
-      setAmount(
-        type === 'payment' && biz.features.isNgoSomity && customer?.installmentAmount
-          ? String(customer.installmentAmount)
-          : ''
-      );
-      setSavingsAmount('');
-      setDescription('');
-      setDate(getTodayDateString());
-      setPaymentMethod('cash');
-      setIsItemized(false);
-      setItems([]);
-      setItemName('');
-      setItemQty('1');
-      setItemUnit(biz.terms.defaultUnit);
-      setItemPrice('');
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      prevTargetKeyRef.current = '';
+      return;
     }
-  }, [isOpen, type, biz.features.isNgoSomity, biz.terms.defaultUnit, customer?.installmentAmount]);
+
+    const targetKey = `${customer?.id || ''}_${type}`;
+    const justOpened = !wasOpenRef.current;
+    const switchedTarget = targetKey !== prevTargetKeyRef.current;
+
+    if (!justOpened && !switchedTarget) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    prevTargetKeyRef.current = targetKey;
+
+    setAmount(
+      type === 'payment' && biz.features.isNgoSomity && customer?.installmentAmount
+        ? String(customer.installmentAmount)
+        : ''
+    );
+    setSavingsAmount('');
+    setDescription('');
+    setDate(getTodayDateString());
+    setPaymentMethod('cash');
+    setIsItemized(false);
+    setItems([]);
+    setItemName('');
+    setItemQty('1');
+    setItemUnit(biz.terms.defaultUnit);
+    setItemPrice('');
+  }, [isOpen, type, customer?.id, biz.features.isNgoSomity, biz.terms.defaultUnit, customer?.installmentAmount]);
 
   if (!isOpen || !customer) return null;
 
@@ -155,8 +173,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const target = e.currentTarget;
     setTimeout(() => {
-      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (document.activeElement === target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }, 150);
   };
 

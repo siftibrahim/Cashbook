@@ -47,6 +47,9 @@ export const UserSupportModal: React.FC<UserSupportModalProps> = ({
   const userEmail = currentUser?.email || undefined;
   const shopName = store.name || 'TWING হিসাবি';
 
+  const lastMsgsJsonRef = useRef<string>('');
+  const prevLastMsgKeyRef = useRef<string>('');
+
   // Real-time message subscription
   useEffect(() => {
     if (!isOpen || !userId) return;
@@ -55,8 +58,12 @@ export const UserSupportModal: React.FC<UserSupportModalProps> = ({
     markSupportMessagesAsReadByUser(userId);
 
     const unsubscribe = subscribeToUserSupportMessages(userId, (msgs) => {
-      setMessages(msgs);
-      markSupportMessagesAsReadByUser(userId);
+      const json = JSON.stringify(msgs || []);
+      if (json !== lastMsgsJsonRef.current) {
+        lastMsgsJsonRef.current = json;
+        setMessages(msgs);
+        markSupportMessagesAsReadByUser(userId);
+      }
     });
 
     return () => {
@@ -64,9 +71,16 @@ export const UserSupportModal: React.FC<UserSupportModalProps> = ({
     };
   }, [isOpen, userId]);
 
-  // Auto-scroll to latest message
+  // Auto-scroll only when opening or new messages arrive
   useEffect(() => {
-    if (isOpen && messagesEndRef.current) {
+    if (!isOpen) {
+      prevLastMsgKeyRef.current = '';
+      return;
+    }
+    const lastMsg = messages[messages.length - 1];
+    const msgKey = `${messages.length}:${lastMsg?.id || ''}`;
+    if (msgKey !== prevLastMsgKeyRef.current && messagesEndRef.current) {
+      prevLastMsgKeyRef.current = msgKey;
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen]);

@@ -68,36 +68,59 @@ export const QrGeneratorModal: React.FC<QrGeneratorModalProps> = ({
   const [copied, setCopied] = useState(false);
   const printableLabelRef = useRef<HTMLDivElement>(null);
 
+  const wasOpenRef = useRef(false);
+  const prevInitProdIdRef = useRef<string | null>(null);
+  const prevInitCustIdRef = useRef<string | null>(null);
+
   // Initialize from props
   useEffect(() => {
-    if (isOpen) {
-      if (initialProduct) {
-        setActiveTab('product');
-        setSelectedProductId(initialProduct.id);
-        setCustomProdName(initialProduct.name);
-        setCustomProdSku(initialProduct.sku || initialProduct.id);
-        setCustomProdPrice(initialProduct.salePrice.toString());
-      } else if (products.length > 0 && !selectedProductId) {
-        const first = products[0];
-        setSelectedProductId(first.id);
-        setCustomProdName(first.name);
-        setCustomProdSku(first.sku || first.id);
-        setCustomProdPrice(first.salePrice.toString());
-      }
-
-      if (initialCustomer) {
-        setActiveTab('customer');
-        setSelectedCustomerId(initialCustomer.id);
-      } else if (customers.length > 0 && !selectedCustomerId) {
-        setSelectedCustomerId(customers[0].id);
-      }
-
-      // Initialize payment phone number from store
-      const initialStorePayNum =
-        store.bkashNumber || store.nagadNumber || store.rocketNumber || store.phone || '01306908115';
-      setPayNumber(initialStorePayNum);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      prevInitProdIdRef.current = null;
+      prevInitCustIdRef.current = null;
+      return;
     }
-  }, [isOpen, initialProduct, initialCustomer, products, customers, store]);
+
+    const curProdId = initialProduct?.id || null;
+    const curCustId = initialCustomer?.id || null;
+    const justOpened = !wasOpenRef.current;
+    const switchedInitial =
+      curProdId !== prevInitProdIdRef.current || curCustId !== prevInitCustIdRef.current;
+
+    if (!justOpened && !switchedInitial) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    prevInitProdIdRef.current = curProdId;
+    prevInitCustIdRef.current = curCustId;
+
+    if (initialProduct) {
+      setActiveTab('product');
+      setSelectedProductId(initialProduct.id);
+      setCustomProdName(initialProduct.name);
+      setCustomProdSku(initialProduct.sku || initialProduct.id);
+      setCustomProdPrice(initialProduct.salePrice.toString());
+    } else if (products.length > 0 && !selectedProductId) {
+      const first = products[0];
+      setSelectedProductId(first.id);
+      setCustomProdName(first.name);
+      setCustomProdSku(first.sku || first.id);
+      setCustomProdPrice(first.salePrice.toString());
+    }
+
+    if (initialCustomer) {
+      setActiveTab('customer');
+      setSelectedCustomerId(initialCustomer.id);
+    } else if (customers.length > 0 && !selectedCustomerId) {
+      setSelectedCustomerId(customers[0].id);
+    }
+
+    // Initialize payment phone number from store
+    const initialStorePayNum =
+      store.bkashNumber || store.nagadNumber || store.rocketNumber || store.phone || '01306908115';
+    setPayNumber(initialStorePayNum);
+  }, [isOpen, initialProduct, initialCustomer, products, customers, store, selectedProductId, selectedCustomerId]);
 
   // Generate Product QR Code
   useEffect(() => {

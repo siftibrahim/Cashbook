@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import {
   Customer,
   Transaction,
@@ -11,6 +11,8 @@ import {
   Product,
   NavTab,
   SupplierAccount,
+  GarmentsSalaryConfig,
+  GarmentsDailyEntry,
 } from './types';
 import {
   loadCustomers,
@@ -65,6 +67,7 @@ import { DashboardView } from './components/DashboardView';
 import { PosSalesView } from './components/PosSalesView';
 import { InventoryView } from './components/InventoryView';
 import { SomityWorkspaceView } from './components/SomityWorkspaceView';
+import { GarmentsOvertimeView } from './components/GarmentsOvertimeView';
 import { CustomerList } from './components/CustomerList';
 import { CustomerDetail } from './components/CustomerDetail';
 import { CustomerModal, normalizePhoneNumber } from './components/CustomerModal';
@@ -616,22 +619,31 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!isLoggedIn) return;
 
+    let lastStoreJson = '';
+    let lastCustomersJson = '';
+    let lastTxJson = '';
+    let lastExpensesJson = '';
+
     // 1. Subscribe to Store Profile
     const unsubStore = subscribeToStoreProfile(
       (cloudProfile) => {
         if (cloudProfile && cloudProfile.name) {
-          const user = getStoredUser();
-          const userShop = user?.shopName || (user as any)?.shop_name;
-          const isGeneric = cloudProfile.name === 'আমার দোকান' || cloudProfile.name === 'TWING হিসাবি';
-          const resolvedName = (!isGeneric || !userShop) ? cloudProfile.name : userShop;
-          setStore((prev) => ({
-            ...prev,
-            ...cloudProfile,
-            name: resolvedName,
-            businessType: normalizeBusinessCategory(
-              cloudProfile.businessType || prev.businessType || user?.businessType || 'grocery'
-            ),
-          }));
+          const json = JSON.stringify(cloudProfile);
+          if (json !== lastStoreJson) {
+            lastStoreJson = json;
+            const user = getStoredUser();
+            const userShop = user?.shopName || (user as any)?.shop_name;
+            const isGeneric = cloudProfile.name === 'আমার দোকান' || cloudProfile.name === 'TWING হিসাবি';
+            const resolvedName = (!isGeneric || !userShop) ? cloudProfile.name : userShop;
+            setStore((prev) => ({
+              ...prev,
+              ...cloudProfile,
+              name: resolvedName,
+              businessType: normalizeBusinessCategory(
+                cloudProfile.businessType || prev.businessType || user?.businessType || 'grocery'
+              ),
+            }));
+          }
           setIsCloudSynced(true);
         }
       },
@@ -641,7 +653,12 @@ export const App: React.FC = () => {
     // 2. Subscribe to Customers (Strict per-user data)
     const unsubCustomers = subscribeToCustomers(
       (cloudCustomers) => {
-        setCustomers(cloudCustomers || []);
+        const list = cloudCustomers || [];
+        const json = JSON.stringify(list);
+        if (json !== lastCustomersJson) {
+          lastCustomersJson = json;
+          setCustomers(list);
+        }
         setIsCloudSynced(true);
       },
       () => setIsCloudSynced(false)
@@ -650,7 +667,12 @@ export const App: React.FC = () => {
     // 3. Subscribe to Transactions (Strict per-user data)
     const unsubTransactions = subscribeToTransactions(
       (cloudTxs) => {
-        setTransactions(cloudTxs || {});
+        const map = cloudTxs || {};
+        const json = JSON.stringify(map);
+        if (json !== lastTxJson) {
+          lastTxJson = json;
+          setTransactions(map);
+        }
         setIsCloudSynced(true);
       },
       () => setIsCloudSynced(false)
@@ -659,7 +681,12 @@ export const App: React.FC = () => {
     // 4. Subscribe to Daily Expenses
     const unsubExpenses = subscribeToExpenses(
       (cloudExpenses) => {
-        setExpenses(cloudExpenses || []);
+        const list = cloudExpenses || [];
+        const json = JSON.stringify(list);
+        if (json !== lastExpensesJson) {
+          lastExpensesJson = json;
+          setExpenses(list);
+        }
         setIsCloudSynced(true);
       },
       () => setIsCloudSynced(false)
@@ -678,14 +705,33 @@ export const App: React.FC = () => {
   // Support messages, announcements, app update and notification polling
   useEffect(() => {
     if (!isLoggedIn || !currentUserId) return;
+    let lastSupportJson = '';
+    let lastAnnJson = '';
+    let lastAppCfgJson = '';
+    let lastNotifsJson = '';
+
     const unsubSupport = subscribeToUserSupportMessages(currentUserId, (msgs) => {
-      setUserSupportMessages(msgs);
+      const json = JSON.stringify(msgs || []);
+      if (json !== lastSupportJson) {
+        lastSupportJson = json;
+        setUserSupportMessages(msgs);
+      }
     });
     const unsubAnnouncements = subscribeToAnnouncements((anns) => {
-      setAnnouncements(anns);
+      const json = JSON.stringify(anns || []);
+      if (json !== lastAnnJson) {
+        lastAnnJson = json;
+        setAnnouncements(anns);
+      }
     });
     const unsubAppConfig = subscribeToAppUpdateConfig((cfg) => {
-      if (cfg) setAppConfig(cfg);
+      if (cfg) {
+        const json = JSON.stringify(cfg);
+        if (json !== lastAppCfgJson) {
+          lastAppCfgJson = json;
+          setAppConfig(cfg);
+        }
+      }
     });
 
     const fetchNotifs = async () => {
@@ -693,7 +739,11 @@ export const App: React.FC = () => {
       try {
         const notifs = await notificationApi.getNotifications();
         if (Array.isArray(notifs)) {
-          setUserNotifications(notifs);
+          const json = JSON.stringify(notifs);
+          if (json !== lastNotifsJson) {
+            lastNotifsJson = json;
+            setUserNotifications(notifs);
+          }
         }
       } catch (err) {
         console.warn('Notification fetch error:', err);
@@ -854,9 +904,19 @@ export const App: React.FC = () => {
 
   const currentUser = getStoredUser();
   const isFieldOfficer = currentUser?.role === 'field_officer';
-  const officerAssignedCenters: string[] = Array.isArray(currentUser?.assignedCenters)
-    ? currentUser.assignedCenters.map((c: any) => String(c || '').trim()).filter(Boolean)
-    : [];
+  const assignedCentersKey = Array.isArray(currentUser?.assignedCenters)
+    ? JSON.stringify(currentUser.assignedCenters)
+    : '[]';
+  const officerAssignedCenters: string[] = useMemo(() => {
+    try {
+      const parsed = JSON.parse(assignedCentersKey);
+      return Array.isArray(parsed)
+        ? parsed.map((c: any) => String(c || '').trim()).filter(Boolean)
+        : [];
+    } catch {
+      return [];
+    }
+  }, [assignedCentersKey]);
   const canOfficerDisburseLoan = !isFieldOfficer || Boolean(currentUser?.canDisburseLoan);
   const canOfficerWithdrawSavings = !isFieldOfficer || Boolean(currentUser?.canWithdrawSavings);
 
@@ -2175,21 +2235,43 @@ export const App: React.FC = () => {
     showToast('ব্যাকআপ সফলভাবে ক্লাউডে সিঙ্ক হয়েছে!');
   };
 
+  const handleUpdateGarmentsData = async (
+    nextConfig: GarmentsSalaryConfig,
+    nextEntries: Record<string, GarmentsDailyEntry>
+  ) => {
+    const lockedType = normalizeBusinessCategory(store.businessType);
+    const updatedStore: StoreProfile = {
+      ...store,
+      businessType: lockedType,
+      garmentsConfig: nextConfig,
+      garmentsEntries: nextEntries,
+    };
+    setStore(updatedStore);
+    saveStoreProfile(updatedStore);
+    await saveStoreProfileToCloud(updatedStore);
+  };
+
   const handleSaveStore = async (updatedStore: StoreProfile) => {
     if (isFieldOfficer) {
       showToast('⚠️ মাঠকর্মী অ্যাকাউন্ট থেকে প্রতিষ্ঠান সেটিংস পরিবর্তন করা যাবে না।');
       return;
     }
-    setStore(updatedStore);
-    saveStoreProfile(updatedStore);
+    const lockedType = normalizeBusinessCategory(store.businessType);
+    const safeUpdatedStore: StoreProfile = {
+      ...store,
+      ...updatedStore,
+      businessType: lockedType,
+    };
+    setStore(safeUpdatedStore);
+    saveStoreProfile(safeUpdatedStore);
     const u = getStoredUser();
     if (u) {
       setStoredUser({
         ...u,
-        businessType: normalizeBusinessCategory(updatedStore.businessType),
+        businessType: lockedType,
       });
     }
-    await saveStoreProfileToCloud(updatedStore);
+    await saveStoreProfileToCloud(safeUpdatedStore);
     showToast('প্রতিষ্ঠানের সেটিংস ক্লাউডে সংরক্ষিত হয়েছে!');
   };
 
@@ -2284,7 +2366,11 @@ export const App: React.FC = () => {
               onOpenSettings={isFieldOfficer ? undefined : () => setIsSettingsModalOpen(true)}
               onOpenNotifications={() => setIsNotificationModalOpen(true)}
               onOpenPermissions={() => setIsPermissionsModalOpen(true)}
-              onOpenSms={isFieldOfficer ? undefined : () => handleOpenSms()}
+              onOpenSms={
+                isFieldOfficer || getBusinessProfile(store.businessType).features.isGarmentsWorker
+                  ? undefined
+                  : () => handleOpenSms()
+              }
               unreadNotificationsCount={unreadNotificationsCount}
               smsBalance={userSmsBalance}
               isFieldOfficer={isFieldOfficer}
@@ -2368,167 +2454,191 @@ export const App: React.FC = () => {
                       transition={{ duration: 0.2, ease: 'easeOut' }}
                       className="w-full flex-1 flex flex-col min-h-0"
                     >
-                      {activeTab === 'dashboard' && (
-                        <DashboardView
-                          customers={customers}
-                          transactions={transactions}
+                      {getBusinessProfile(store.businessType).features.isGarmentsWorker ? (
+                        <GarmentsOvertimeView
+                          mode={
+                            activeTab === 'pos'
+                              ? 'calendar'
+                              : activeTab === 'inventory'
+                              ? 'salary'
+                              : 'dashboard'
+                          }
                           store={store}
-                          onOpenNewCustomer={() => {
-                            setEditingCustomer(null);
-                            setIsCustomerModalOpen(true);
-                          }}
-                          onNavigateToTab={(tab) => {
-                            setActiveCustomerId(null);
-                            if (tab === 'cashbook') {
-                              setIsCashbookModalOpen(true);
-                            } else {
-                              setActiveTab(tab);
-                            }
-                          }}
-                          onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
+                          onUpdateGarmentsData={handleUpdateGarmentsData}
                           onOpenCashbook={() => setIsCashbookModalOpen(true)}
-                          onOpenReport={() => setIsReportModalOpen(true)}
-                          onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
                           onOpenSettings={() => setIsSettingsModalOpen(true)}
-                          expenses={expenses}
-                          products={products}
-                          onOpenSms={() => handleOpenSms()}
-                          onOpenSuppliers={() => setIsSupplierModalOpen(true)}
-                          smsBalance={userSmsBalance}
-                          pendingSmsPurchaseInfo={pendingSmsPurchaseInfo}
-                          onRefreshSmsStatus={handleRefreshSmsStatus}
-                          onSelectCustomer={(id) => setActiveCustomerId(id)}
+                          onShowToast={showToast}
+                          onNavigateSubView={(view) =>
+                            setActiveTab(
+                              view === 'calendar' ? 'pos' : view === 'salary' ? 'inventory' : 'dashboard'
+                            )
+                          }
                         />
+                      ) : (
+                        <>
+                          {activeTab === 'dashboard' && (
+                            <DashboardView
+                              customers={customers}
+                              transactions={transactions}
+                              store={store}
+                              onOpenNewCustomer={() => {
+                                setEditingCustomer(null);
+                                setIsCustomerModalOpen(true);
+                              }}
+                              onNavigateToTab={(tab) => {
+                                setActiveCustomerId(null);
+                                if (tab === 'cashbook') {
+                                  setIsCashbookModalOpen(true);
+                                } else {
+                                  setActiveTab(tab);
+                                }
+                              }}
+                              onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
+                              onOpenCashbook={() => setIsCashbookModalOpen(true)}
+                              onOpenReport={() => setIsReportModalOpen(true)}
+                              onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                              onOpenSettings={() => setIsSettingsModalOpen(true)}
+                              expenses={expenses}
+                              products={products}
+                              onOpenSms={() => handleOpenSms()}
+                              onOpenSuppliers={() => setIsSupplierModalOpen(true)}
+                              smsBalance={userSmsBalance}
+                              pendingSmsPurchaseInfo={pendingSmsPurchaseInfo}
+                              onRefreshSmsStatus={handleRefreshSmsStatus}
+                              onSelectCustomer={(id) => setActiveCustomerId(id)}
+                            />
+                          )}
+
+                          {activeTab === 'customers' && (
+                            <CustomerList
+                              customers={customers}
+                              store={store}
+                              searchQuery={searchQuery}
+                              onSearchChange={setSearchQuery}
+                              filter={filter}
+                              onFilterChange={setFilter}
+                              onSelectCustomer={(id) => setActiveCustomerId(id)}
+                              onOpenNewCustomer={() => {
+                                setEditingCustomer(null);
+                                setIsCustomerModalOpen(true);
+                              }}
+                              onOpenSettings={() => setIsSettingsModalOpen(true)}
+                              onOpenReport={() => setIsReportModalOpen(true)}
+                              onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
+                              onOpenCashbook={() => setIsCashbookModalOpen(true)}
+                              highDueLimit={store.highDueLimit}
+                              onQuickTagada={(e, c) => {
+                                e.stopPropagation();
+                                setTagadaCustomer(c);
+                                setIsTagadaModalOpen(true);
+                              }}
+                            />
+                          )}
+
+                          {(activeTab === 'pos' || activeTab === 'inventory') &&
+                            getBusinessProfile(store.businessType).features.isNgoSomity && (
+                              <SomityWorkspaceView
+                                mode={activeTab === 'pos' ? 'collect' : 'passbook'}
+                                store={store}
+                                customers={customers}
+                                transactions={transactions}
+                                isFieldOfficer={isFieldOfficer}
+                                officerAssignedCenters={officerAssignedCenters}
+                                canOfficerDisburseLoan={canOfficerDisburseLoan}
+                                canOfficerWithdrawSavings={canOfficerWithdrawSavings}
+                                onSomityTransaction={handleSomityTransaction}
+                                onBatchDividend={handleSomityBatchDividend}
+                                onBatchReschedule={handleSomityBatchReschedule}
+                                onSelectCustomer={(id) => setActiveCustomerId(id)}
+                                onAddCustomer={() => {
+                                  setEditingCustomer(null);
+                                  setIsCustomerModalOpen(true);
+                                }}
+                                onOpenTagada={(c) => {
+                                  setTagadaCustomer(c);
+                                  setIsTagadaModalOpen(true);
+                                }}
+                                onShowToast={showToast}
+                                onBackToDashboard={() => setActiveTab('dashboard')}
+                              />
+                            )}
+
+                          {activeTab === 'pos' &&
+                            !getBusinessProfile(store.businessType).features.isNgoSomity && (
+                              <PosSalesView
+                                customers={customers}
+                                products={products}
+                                store={store}
+                                scannedProductToAdd={scannedProductForPos}
+                                onClearScannedProduct={() => setScannedProductForPos(null)}
+                                onCompleteSale={handleCompletePosSale}
+                                onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                                onOpenScanner={() => handleOpenScanner('pos')}
+                                onOpenSms={(phone, msg, name) =>
+                                  handleOpenSms({ phone, message: msg, customerName: name })
+                                }
+                                onOpenInvoiceModal={(data) => {
+                                  const finalCustomerBal =
+                                    data.customerBalanceAfter !== undefined
+                                      ? data.customerBalanceAfter
+                                      : (data.prevBalance || 0) + data.dueAmount;
+
+                                  setInvoiceTx({
+                                    id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                                    customerId: data.customerId || 'pos_instant',
+                                    type: 'sale',
+                                    amount: data.netAmount,
+                                    description: 'পিওএস বিক্রয়',
+                                    subtotal: data.totalAmount,
+                                    discount: data.discount,
+                                    netAmount: data.netAmount,
+                                    paidAmount: data.paidAmount,
+                                    dueAmount: data.dueAmount,
+                                    prevBalance: data.prevBalance || 0,
+                                    date: data.date,
+                                    time: data.time,
+                                    balanceAfter: finalCustomerBal,
+                                    createdAt: Date.now(),
+                                    items: data.items,
+                                    receiptNo: data.receiptNo,
+                                    paymentMethod: data.paymentMethod,
+                                  });
+                                  setInvoiceCustomer({
+                                    id: data.customerId || 'pos_instant',
+                                    name: data.customerName,
+                                    phone: data.customerPhone,
+                                    address: data.customerAddress,
+                                    balance: finalCustomerBal,
+                                    category: 'retail',
+                                    createdAt: Date.now(),
+                                    updatedAt: Date.now(),
+                                  });
+                                  setIsInvoiceModalOpen(true);
+                                }}
+                                onShowToast={showToast}
+                              />
+                            )}
+
+                          {activeTab === 'inventory' &&
+                            !getBusinessProfile(store.businessType).features.isNgoSomity && (
+                              <InventoryView
+                                products={products}
+                                store={store}
+                                onAddProduct={handleAddProduct}
+                                onUpdateProduct={handleUpdateProduct}
+                                onDeleteProduct={handleDeleteProduct}
+                                initialSku={initialSkuForInventory}
+                                highlightedProductId={highlightedProductId}
+                                onClearInitialSku={() => setInitialSkuForInventory(null)}
+                                onClearHighlightedProduct={() => setHighlightedProductId(null)}
+                                onOpenScanner={() => handleOpenScanner('inventory')}
+                                onOpenQrGenerator={() => setIsQrModalOpen(true)}
+                                onOpenProductQr={(p) => handleOpenProductQr(p)}
+                                onShowToast={showToast}
+                              />
+                            )}
+                        </>
                       )}
-
-                      {activeTab === 'customers' && (
-                        <CustomerList
-                          customers={customers}
-                          store={store}
-                          searchQuery={searchQuery}
-                          onSearchChange={setSearchQuery}
-                          filter={filter}
-                          onFilterChange={setFilter}
-                          onSelectCustomer={(id) => setActiveCustomerId(id)}
-                          onOpenNewCustomer={() => {
-                            setEditingCustomer(null);
-                            setIsCustomerModalOpen(true);
-                          }}
-                          onOpenSettings={() => setIsSettingsModalOpen(true)}
-                          onOpenReport={() => setIsReportModalOpen(true)}
-                          onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
-                          onOpenCashbook={() => setIsCashbookModalOpen(true)}
-                          highDueLimit={store.highDueLimit}
-                          onQuickTagada={(e, c) => {
-                            e.stopPropagation();
-                            setTagadaCustomer(c);
-                            setIsTagadaModalOpen(true);
-                          }}
-                        />
-                      )}
-
-                      {(activeTab === 'pos' || activeTab === 'inventory') &&
-                        getBusinessProfile(store.businessType).features.isNgoSomity && (
-                          <SomityWorkspaceView
-                            mode={activeTab === 'pos' ? 'collect' : 'passbook'}
-                            store={store}
-                            customers={customers}
-                            transactions={transactions}
-                            isFieldOfficer={isFieldOfficer}
-                            officerAssignedCenters={officerAssignedCenters}
-                            canOfficerDisburseLoan={canOfficerDisburseLoan}
-                            canOfficerWithdrawSavings={canOfficerWithdrawSavings}
-                            onSomityTransaction={handleSomityTransaction}
-                            onBatchDividend={handleSomityBatchDividend}
-                            onBatchReschedule={handleSomityBatchReschedule}
-                            onSelectCustomer={(id) => setActiveCustomerId(id)}
-                            onAddCustomer={() => {
-                              setEditingCustomer(null);
-                              setIsCustomerModalOpen(true);
-                            }}
-                            onOpenTagada={(c) => {
-                              setTagadaCustomer(c);
-                              setIsTagadaModalOpen(true);
-                            }}
-                            onShowToast={showToast}
-                            onBackToDashboard={() => setActiveTab('dashboard')}
-                          />
-                        )}
-
-                      {activeTab === 'pos' &&
-                        !getBusinessProfile(store.businessType).features.isNgoSomity && (
-                          <PosSalesView
-                            customers={customers}
-                            products={products}
-                            store={store}
-                            scannedProductToAdd={scannedProductForPos}
-                            onClearScannedProduct={() => setScannedProductForPos(null)}
-                            onCompleteSale={handleCompletePosSale}
-                            onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
-                            onOpenScanner={() => handleOpenScanner('pos')}
-                            onOpenSms={(phone, msg, name) =>
-                              handleOpenSms({ phone, message: msg, customerName: name })
-                            }
-                            onOpenInvoiceModal={(data) => {
-                              const finalCustomerBal =
-                                data.customerBalanceAfter !== undefined
-                                  ? data.customerBalanceAfter
-                                  : (data.prevBalance || 0) + data.dueAmount;
-
-                              setInvoiceTx({
-                                id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-                                customerId: data.customerId || 'pos_instant',
-                                type: 'sale',
-                                amount: data.netAmount,
-                                description: 'পিওএস বিক্রয়',
-                                subtotal: data.totalAmount,
-                                discount: data.discount,
-                                netAmount: data.netAmount,
-                                paidAmount: data.paidAmount,
-                                dueAmount: data.dueAmount,
-                                prevBalance: data.prevBalance || 0,
-                                date: data.date,
-                                time: data.time,
-                                balanceAfter: finalCustomerBal,
-                                createdAt: Date.now(),
-                                items: data.items,
-                                receiptNo: data.receiptNo,
-                                paymentMethod: data.paymentMethod,
-                              });
-                              setInvoiceCustomer({
-                                id: data.customerId || 'pos_instant',
-                                name: data.customerName,
-                                phone: data.customerPhone,
-                                address: data.customerAddress,
-                                balance: finalCustomerBal,
-                                category: 'retail',
-                                createdAt: Date.now(),
-                                updatedAt: Date.now(),
-                              });
-                              setIsInvoiceModalOpen(true);
-                            }}
-                            onShowToast={showToast}
-                          />
-                        )}
-
-                      {activeTab === 'inventory' &&
-                        !getBusinessProfile(store.businessType).features.isNgoSomity && (
-                          <InventoryView
-                            products={products}
-                            store={store}
-                            onAddProduct={handleAddProduct}
-                            onUpdateProduct={handleUpdateProduct}
-                            onDeleteProduct={handleDeleteProduct}
-                            initialSku={initialSkuForInventory}
-                            highlightedProductId={highlightedProductId}
-                            onClearInitialSku={() => setInitialSkuForInventory(null)}
-                            onClearHighlightedProduct={() => setHighlightedProductId(null)}
-                            onOpenScanner={() => handleOpenScanner('inventory')}
-                            onOpenQrGenerator={() => setIsQrModalOpen(true)}
-                            onOpenProductQr={(p) => handleOpenProductQr(p)}
-                            onShowToast={showToast}
-                          />
-                        )}
                     </motion.div>
                   </AnimatePresence>
                 </main>
@@ -2568,9 +2678,14 @@ export const App: React.FC = () => {
                     setActiveTab(tab);
                   }
                 }}
-                customerDueCount={customers.filter((c) => Number(c.balance || 0) > 0).length}
+                customerDueCount={
+                  getBusinessProfile(store.businessType).features.isGarmentsWorker
+                    ? 0
+                    : customers.filter((c) => Number(c.balance || 0) > 0).length
+                }
                 lowStockCount={
-                  getBusinessProfile(store.businessType).features.isNgoSomity
+                  getBusinessProfile(store.businessType).features.isNgoSomity ||
+                  getBusinessProfile(store.businessType).features.isGarmentsWorker
                     ? 0
                     : products.filter((p) => Number(p.stock || 0) <= Number(p.minStockAlert || 10)).length
                 }

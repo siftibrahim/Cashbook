@@ -141,8 +141,11 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const target = e.currentTarget;
     setTimeout(() => {
-      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (document.activeElement === target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }, 150);
   };
 

@@ -19,6 +19,55 @@ import { SubscriptionEngine } from '../services/subscriptionEngine';
 
 const router = Router();
 
+function normalizeAllowedBusinessType(raw?: any): string {
+  const v = String(raw || '').trim().toLowerCase();
+  if (
+    v === 'garments_worker' ||
+    v === 'garments' ||
+    v === 'overtime' ||
+    v.includes('গার্মেন্টস') ||
+    v.includes('ওভারটাইম') ||
+    v.includes('শ্রমিক') ||
+    v.includes('হাজিরা')
+  ) {
+    return 'garments_worker';
+  }
+  if (v === 'pharmacy' || v.includes('ফার্মেসি') || v.includes('ওষুধ') || v.includes('মেডিকেল')) {
+    return 'pharmacy';
+  }
+  if (
+    v === 'hardware' ||
+    v.includes('হার্ডওয়্যার') ||
+    v.includes('হার্ডওয়্যার') ||
+    v.includes('ইলেকট্রিক') ||
+    v.includes('ইলেকট্রনিক্স') ||
+    v.includes('স্যানিটারি')
+  ) {
+    return 'hardware';
+  }
+  if (
+    v === 'ngo_somity' ||
+    v === 'ngo' ||
+    v === 'somity' ||
+    v.includes('এনজিও') ||
+    v.includes('সমিতি') ||
+    v.includes('কিস্তি') ||
+    v.includes('মাইক্রোফাইন্যান্স')
+  ) {
+    return 'ngo_somity';
+  }
+  if (
+    v === 'dealer' ||
+    v.includes('ডিলার') ||
+    v.includes('পাইকারি') ||
+    v.includes('হোলসেল') ||
+    v.includes('ডিস্ট্রিবিউশন')
+  ) {
+    return 'dealer';
+  }
+  return 'grocery';
+}
+
 /**
  * GET /api/store/profile
  */
@@ -53,7 +102,13 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
 
     const userSnap = await col(COLLECTIONS.USERS).doc(userId).get();
     const userDoc = userSnap.exists ? userSnap.data() : null;
-    const resolvedBizType = profileRow?.businessType || userDoc?.businessType || 'grocery';
+    const rawBizType =
+      (profileRow?.businessType && profileRow.businessType !== 'জেনারেল স্টোর' ? profileRow.businessType : '') ||
+      (userDoc?.businessType && userDoc.businessType !== 'জেনারেল স্টোর' ? userDoc.businessType : '') ||
+      profileRow?.businessType ||
+      userDoc?.businessType ||
+      'grocery';
+    const resolvedBizType = normalizeAllowedBusinessType(rawBizType);
 
     if (!profileRow || profileRow.name === 'আমার দোকান' || profileRow.owner === 'দোকান মালিক' || profileRow.phone === '০১XXXXXXXXX') {
       if (userDoc) {
@@ -101,6 +156,8 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
             defaultCreditLimit: Number(profileRow?.defaultCreditLimit) || 10000,
             logoUrl: profileRow?.logoUrl || '',
             ...(Array.isArray(profileRow?.suppliers) ? { suppliers: profileRow.suppliers } : {}),
+            ...(profileRow?.garmentsConfig ? { garmentsConfig: profileRow.garmentsConfig } : {}),
+            ...(profileRow?.garmentsEntries ? { garmentsEntries: profileRow.garmentsEntries } : {}),
             subscriptionExpiresAt: subExpiresAt,
             subscriptionPlan: subPlan,
             subscriptionStatus: subStatus,
@@ -131,6 +188,8 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
           defaultCreditLimit: Number(profileRow.defaultCreditLimit) || 10000,
           logoUrl: profileRow.logoUrl || '',
           ...(Array.isArray(profileRow.suppliers) ? { suppliers: profileRow.suppliers } : {}),
+          ...(profileRow.garmentsConfig ? { garmentsConfig: profileRow.garmentsConfig } : {}),
+          ...(profileRow.garmentsEntries ? { garmentsEntries: profileRow.garmentsEntries } : {}),
           subscriptionExpiresAt: subExpiresAt,
           subscriptionPlan: subPlan,
           subscriptionStatus: subStatus,
@@ -188,6 +247,8 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
       defaultCreditLimit,
       logoUrl,
       suppliers,
+      garmentsConfig,
+      garmentsEntries,
     } = req.body;
 
     await ensureUserDoc(userId, {
@@ -198,10 +259,32 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
     });
 
     const storeRef = col(COLLECTIONS.STORE_PROFILES).doc(userId);
-    const existingSnap = await storeRef.get();
+    const [existingSnap, userSnap] = await Promise.all([
+      storeRef.get(),
+      col(COLLECTIONS.USERS).doc(userId).get(),
+    ]);
     const existingLogo = existingSnap.exists ? existingSnap.data()?.logoUrl || '' : '';
-    const existingBizType = existingSnap.exists ? existingSnap.data()?.businessType : undefined;
-    const resolvedBizType = businessType !== undefined ? businessType : existingBizType || 'grocery';
+    const existingStoreBiz = existingSnap.exists ? existingSnap.data()?.businessType : '';
+    const existingUserBiz = userSnap.exists ? userSnap.data()?.businessType : '';
+    const existingRawBiz =
+      (existingStoreBiz && existingStoreBiz !== 'জেনারেল স্টোর' ? existingStoreBiz : '') ||
+      (existingUserBiz && existingUserBiz !== 'জেনারেল স্টোর' ? existingUserBiz : '') ||
+      '';
+
+    let resolvedBizType: string;
+    if (existingRawBiz) {
+      resolvedBizType = normalizeAllowedBusinessType(existingRawBiz);
+      if (businessType !== undefined && String(businessType).trim() !== '') {
+        const requestedBizType = normalizeAllowedBusinessType(businessType);
+        if (requestedBizType !== resolvedBizType) {
+          return res.status(403).json({
+            error: '🔒 অ্যাকাউন্ট খোলার সময় নির্ধারিত ক্যাটাগরি পরবর্তীতে পরিবর্তন করা যাবে না।',
+          });
+        }
+      }
+    } else {
+      resolvedBizType = normalizeAllowedBusinessType(businessType);
+    }
 
     await storeRef.set(
       {
@@ -226,6 +309,8 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
         defaultCreditLimit: Number(defaultCreditLimit) || 10000,
         logoUrl: logoUrl || existingLogo || '',
         ...(Array.isArray(suppliers) ? { suppliers } : {}),
+        ...(garmentsConfig && typeof garmentsConfig === 'object' ? { garmentsConfig } : {}),
+        ...(garmentsEntries && typeof garmentsEntries === 'object' ? { garmentsEntries } : {}),
         updatedAt: Date.now(),
       },
       { merge: true }
@@ -234,13 +319,13 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
     const userUpdates: Record<string, any> = {};
     if (name) userUpdates.shopName = name;
     if (logoUrl) userUpdates.avatarUrl = logoUrl;
-    if (businessType !== undefined) userUpdates.businessType = resolvedBizType;
+    if (!existingRawBiz && resolvedBizType) userUpdates.businessType = resolvedBizType;
     if (Object.keys(userUpdates).length > 0) {
       await col(COLLECTIONS.USERS).doc(userId).set(userUpdates, { merge: true });
     }
 
     return res.json({
-      message: '✅ দোকান প্রোফাইল সফলভাবে আপডেট হয়েছে',
+      message: '✅ প্রোফাইল সফলভাবে আপডেট হয়েছে',
       logoUrl: logoUrl || existingLogo,
       businessType: resolvedBizType,
     });
@@ -376,6 +461,19 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
     const ops: BatchWriteOperation[] = [];
 
     if (store) {
+      const [existingStoreSnap, existingUserSnap] = await Promise.all([
+        col(COLLECTIONS.STORE_PROFILES).doc(userId).get(),
+        col(COLLECTIONS.USERS).doc(userId).get(),
+      ]);
+      const lockedStoreBiz = existingStoreSnap.exists ? existingStoreSnap.data()?.businessType : '';
+      const lockedUserBiz = existingUserSnap.exists ? existingUserSnap.data()?.businessType : '';
+      const lockedRaw =
+        (lockedStoreBiz && lockedStoreBiz !== 'জেনারেল স্টোর' ? lockedStoreBiz : '') ||
+        (lockedUserBiz && lockedUserBiz !== 'জেনারেল স্টোর' ? lockedUserBiz : '') ||
+        store.businessType ||
+        'grocery';
+      const lockedBizType = normalizeAllowedBusinessType(lockedRaw);
+
       ops.push({
         type: 'set',
         ref: col(COLLECTIONS.STORE_PROFILES).doc(userId),
@@ -386,8 +484,14 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
           owner: store.owner || store.name || 'মালিক',
           phone: store.phone || '০১৭০০০০০০০০',
           address: store.address || '',
-          ...(store.businessType ? { businessType: store.businessType } : {}),
+          businessType: lockedBizType,
           ...(Array.isArray(store.suppliers) ? { suppliers: store.suppliers } : {}),
+          ...(store.garmentsConfig && typeof store.garmentsConfig === 'object'
+            ? { garmentsConfig: store.garmentsConfig }
+            : {}),
+          ...(store.garmentsEntries && typeof store.garmentsEntries === 'object'
+            ? { garmentsEntries: store.garmentsEntries }
+            : {}),
           currencySymbol: store.currencySymbol || '৳',
           themeColor: store.themeColor || 'teal',
           updatedAt: now,

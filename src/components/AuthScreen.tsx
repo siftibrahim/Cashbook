@@ -26,6 +26,7 @@ import {
   Wrench,
   Landmark,
   Truck,
+  Clock,
 } from 'lucide-react';
 import { ADMIN_EMAIL } from '../services/adminService';
 import { authApi } from '../services/apiService';
@@ -78,11 +79,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [regSessionToken, setRegSessionToken] = useState('');
   const [regMaskedPhone, setRegMaskedPhone] = useState('');
   const [regCountdown, setRegCountdown] = useState(0);
+  const [regPhoneDuplicateMsg, setRegPhoneDuplicateMsg] = useState('');
 
   const selectedBizProfile = getBusinessProfile(regBusinessType);
 
-  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck', className = 'w-4 h-4') => {
+  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock', className = 'w-4 h-4') => {
     switch (iconKey) {
+      case 'clock':
+        return <Clock className={className} />;
       case 'pill':
         return <Pill className={className} />;
       case 'wrench':
@@ -248,8 +252,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    const target = e.currentTarget;
     setTimeout(() => {
-      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (document.activeElement === target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }, 150);
   };
 
@@ -452,11 +459,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     const cleanPin = toEnglishDigits(regPin.trim());
 
     if (!cleanShop) {
-      setErrorMsg('অনুগ্রহ করে দোকানের নাম লিখুন');
+      setErrorMsg(`অনুগ্রহ করে ${selectedBizProfile.terms.orgNameLabel} লিখুন`);
       return;
     }
     if (!cleanPhone || cleanPhone.length !== 11 || !cleanPhone.startsWith('01')) {
       setErrorMsg('❌ অনুগ্রহ করে ১১-সংখ্যার সঠিক বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)');
+      return;
+    }
+    if (regPhoneDuplicateMsg) {
+      setErrorMsg(regPhoneDuplicateMsg);
       return;
     }
     if (!cleanPin || cleanPin.length < 4) {
@@ -1188,13 +1199,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       <span>মোবাইল নম্বর ও পিন দিয়ে সহজ রেজিস্ট্রেশন</span>
                     </p>
                     <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                      ইমেইলের প্রয়োজন নেই। শুধুমাত্র ১১ ডিজিটের মোবাইল নম্বর ও গোপন পিন দিয়ে দোকান খুলুন।
+                      ইমেইলের প্রয়োজন নেই। একটি মোবাইল নম্বর দিয়ে শুধুমাত্র একটিই অ্যাকাউন্ট খোলা যাবে।
                     </p>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                      ব্যবসার ধরন / ক্যাটাগরি বেছে নিন <span className="text-emerald-400">*</span>
+                      ব্যবসা / কাজের ধরন (ক্যাটাগরি) বেছে নিন <span className="text-emerald-400">*</span>
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {BUSINESS_CATEGORIES.map((cat) => {
@@ -1208,7 +1219,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               isSelected
                                 ? 'border-emerald-400 bg-emerald-500/15 shadow-sm ring-1 ring-emerald-400/50'
                                 : 'border-slate-700/90 bg-slate-900/70 hover:border-slate-600 hover:bg-slate-900'
-                            } ${cat.id === 'dealer' ? 'sm:col-span-2' : ''}`}
+                            }`}
                           >
                             <div
                               className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
@@ -1243,6 +1254,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </span>
                       ))}
                     </div>
+                    <p className="text-[10.5px] text-amber-300/90 font-semibold mt-1.5 flex items-center gap-1">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      <span>সতর্কতা: অ্যাকাউন্ট খোলার পর এই ক্যাটাগরি আর পরিবর্তন করা যাবে না।</span>
+                    </p>
                   </div>
 
                   <div>
@@ -1292,14 +1307,36 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         maxLength={15}
                         value={regPhone}
                         onFocus={handleInputFocus}
-                        onChange={(e) => setRegPhone(e.target.value)}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setRegPhone(v);
+                          setRegPhoneDuplicateMsg('');
+                          const digits = toEnglishDigits(v).replace(/\D/g, '');
+                          const normalized =
+                            digits.startsWith('8801') && digits.length >= 13
+                              ? digits.slice(2, 13)
+                              : digits;
+                          if (normalized.length === 11 && normalized.startsWith('01')) {
+                            authApi.checkRegistrationPhone(normalized).then((chk) => {
+                              if (!chk.available && chk.message) {
+                                setRegPhoneDuplicateMsg(chk.message);
+                              }
+                            });
+                          }
+                        }}
                         placeholder="০১XXXXXXXXX (১১ ডিজিট)"
                         className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500 font-medium tracking-wide"
                       />
                     </div>
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      💡 এই নম্বরে তাৎক্ষণিক SMS-এর মাধ্যমে ৬-সংখ্যার ভেরিফিকেশন কোড পাঠানো হবে।
-                    </p>
+                    {regPhoneDuplicateMsg ? (
+                      <p className="text-[11px] text-rose-400 font-bold mt-1.5 bg-rose-950/40 border border-rose-500/30 rounded-xl p-2">
+                        {regPhoneDuplicateMsg}
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        💡 একটি মোবাইল নম্বর দিয়ে একবারই অ্যাকাউন্ট খোলা যাবে (SMS OTP যাচাইকৃত)।
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -1423,12 +1460,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     {loading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                        <span>দোকান অ্যাকাউন্ট তৈরি হচ্ছে...</span>
+                        <span>অ্যাকাউন্ট তৈরি হচ্ছে...</span>
                       </>
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4 text-slate-950" />
-                        <span>OTP যাচাই করে দোকান চালু করুন</span>
+                        <span>OTP যাচাই করে অ্যাকাউন্ট চালু করুন</span>
                       </>
                     )}
                   </button>

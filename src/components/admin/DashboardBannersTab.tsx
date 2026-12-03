@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   DashboardBannerSettings,
   DashboardBannerItem,
@@ -118,11 +118,26 @@ export const DashboardBannersTab: React.FC<DashboardBannersTabProps> = ({
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [previewSlideIndex, setPreviewSlideIndex] = useState(0);
 
+  const editingBannerIdRef = useRef<string | null>(null);
+  const lastRemoteJsonRef = useRef<string>('');
+
+  useEffect(() => {
+    editingBannerIdRef.current = editingBannerId;
+  }, [editingBannerId]);
+
   // Subscribe to real-time banner settings
   useEffect(() => {
     const unsubscribe = subscribeToDashboardBanners((updated) => {
       if (updated && Array.isArray(updated.banners)) {
-        setSettings(updated);
+        const remoteJson = JSON.stringify(updated);
+        if (remoteJson === lastRemoteJsonRef.current) {
+          setIsLoading(false);
+          return;
+        }
+        lastRemoteJsonRef.current = remoteJson;
+        if (!editingBannerIdRef.current) {
+          setSettings(updated);
+        }
         setIsLoading(false);
       }
     });

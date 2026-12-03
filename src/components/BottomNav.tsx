@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { NavTab } from '../types';
 import { getBusinessProfile } from '../utils/businessProfile';
-import { LayoutGrid, Users, ShoppingBag, Package, Wallet, Headphones, HandCoins, BookOpen, Receipt } from 'lucide-react';
+import { LayoutGrid, Users, ShoppingBag, Package, Wallet, Headphones, HandCoins, BookOpen, Receipt, Clock, Calculator } from 'lucide-react';
 
 interface BottomNavProps {
   activeTab: NavTab;
@@ -112,46 +112,86 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     : ShoppingBag;
   const invIcon = biz.features.isNgoSomity ? BookOpen : Package;
 
-  const tabs = [
-    {
-      id: 'dashboard' as NavTab,
-      label: 'ড্যাশবোর্ড',
-      icon: LayoutGrid,
-    },
-    {
-      id: 'customers' as NavTab,
-      label: biz.terms.navCustomers,
-      icon: Users,
-      badge: customerDueCount > 0 ? customerDueCount : undefined,
-      badgeColor: 'bg-red-600',
-    },
-    {
-      id: 'pos' as NavTab,
-      label: biz.terms.navPos,
-      icon: posIcon,
-      isCenter: true,
-    },
-    {
-      id: 'inventory' as NavTab,
-      label: biz.terms.navInventory,
-      icon: invIcon,
-      badge: lowStockCount > 0 ? lowStockCount : undefined,
-      badgeColor: 'bg-amber-500',
-    },
-    {
-      id: 'cashbook' as NavTab,
-      label: 'ক্যাশবুক',
-      icon: Wallet,
-    },
-    {
-      id: 'support' as NavTab,
-      label: 'সাপোর্ট',
-      icon: Headphones,
-      badge: unreadSupportCount > 0 ? unreadSupportCount : undefined,
-      badgeColor: 'bg-teal-600',
-      isAction: true,
-    },
-  ];
+  const tabs: Array<{
+    id: NavTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+    badgeColor?: string;
+    isCenter?: boolean;
+    isAction?: boolean;
+  }> = biz.features.isGarmentsWorker
+    ? [
+        {
+          id: 'dashboard' as NavTab,
+          label: 'ড্যাশবোর্ড',
+          icon: LayoutGrid,
+        },
+        {
+          id: 'pos' as NavTab,
+          label: biz.terms.navPos,
+          icon: Clock,
+          isCenter: true,
+        },
+        {
+          id: 'inventory' as NavTab,
+          label: biz.terms.navInventory,
+          icon: Calculator,
+        },
+        {
+          id: 'cashbook' as NavTab,
+          label: 'ক্যাশবুক',
+          icon: Wallet,
+        },
+        {
+          id: 'support' as NavTab,
+          label: 'সাপোর্ট',
+          icon: Headphones,
+          badge: unreadSupportCount > 0 ? unreadSupportCount : undefined,
+          badgeColor: 'bg-teal-600',
+          isAction: true,
+        },
+      ]
+    : [
+        {
+          id: 'dashboard' as NavTab,
+          label: 'ড্যাশবোর্ড',
+          icon: LayoutGrid,
+        },
+        {
+          id: 'customers' as NavTab,
+          label: biz.terms.navCustomers,
+          icon: Users,
+          badge: customerDueCount > 0 ? customerDueCount : undefined,
+          badgeColor: 'bg-red-600',
+        },
+        {
+          id: 'pos' as NavTab,
+          label: biz.terms.navPos,
+          icon: posIcon,
+          isCenter: true,
+        },
+        {
+          id: 'inventory' as NavTab,
+          label: biz.terms.navInventory,
+          icon: invIcon,
+          badge: lowStockCount > 0 ? lowStockCount : undefined,
+          badgeColor: 'bg-amber-500',
+        },
+        {
+          id: 'cashbook' as NavTab,
+          label: 'ক্যাশবুক',
+          icon: Wallet,
+        },
+        {
+          id: 'support' as NavTab,
+          label: 'সাপোর্ট',
+          icon: Headphones,
+          badge: unreadSupportCount > 0 ? unreadSupportCount : undefined,
+          badgeColor: 'bg-teal-600',
+          isAction: true,
+        },
+      ];
 
   if (isKeyboardVisible) {
     return null;
@@ -174,7 +214,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       id="bottom-navbar"
       className="w-full bg-white/98 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-1 sm:px-2 pt-1 pb-[env(safe-area-inset-bottom,0px)] flex items-center justify-around no-print shrink-0 relative z-30 select-none transition-all"
     >
-      <div className="w-full max-w-6xl mx-auto grid grid-cols-6 items-center gap-0.5 sm:gap-1">
+      <div
+        className={`w-full max-w-6xl mx-auto grid ${
+          biz.features.isGarmentsWorker ? 'grid-cols-5' : 'grid-cols-6'
+        } items-center gap-0.5 sm:gap-1`}
+      >
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

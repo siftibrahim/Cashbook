@@ -6,7 +6,7 @@ export interface BusinessCategoryConfig {
   shortBadgeBn: string;
   subtitleBn: string;
   highlightsBn: string[];
-  iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck';
+  iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock';
   badgeClasses: string;
   darkCardClasses: string;
   terms: {
@@ -65,6 +65,7 @@ export interface BusinessCategoryConfig {
     hasWarrantyAndModel: boolean;
     isNgoSomity: boolean;
     isDealer: boolean;
+    isGarmentsWorker: boolean;
   };
 }
 
@@ -143,6 +144,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       hasWarrantyAndModel: false,
       isNgoSomity: false,
       isDealer: false,
+      isGarmentsWorker: false,
     },
   },
   {
@@ -219,6 +221,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       hasWarrantyAndModel: false,
       isNgoSomity: false,
       isDealer: false,
+      isGarmentsWorker: false,
     },
   },
   {
@@ -295,6 +298,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       hasWarrantyAndModel: true,
       isNgoSomity: false,
       isDealer: false,
+      isGarmentsWorker: false,
     },
   },
   {
@@ -362,6 +366,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       hasWarrantyAndModel: false,
       isNgoSomity: true,
       isDealer: false,
+      isGarmentsWorker: false,
     },
   },
   {
@@ -437,6 +442,75 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       hasWarrantyAndModel: false,
       isNgoSomity: false,
       isDealer: true,
+      isGarmentsWorker: false,
+    },
+  },
+  {
+    id: 'garments_worker',
+    labelBn: 'গার্মেন্টস শ্রমিক (ওভারটাইম ও হাজিরা)',
+    shortBadgeBn: 'ওভারটাইম ও হাজিরা',
+    subtitleBn: 'দৈনিক হাজিরা, ওভারটাইম (OT) ঘণ্টা, টিফিন/নাইট বিল ও স্বয়ংক্রিয় বেতন হিসাব',
+    highlightsBn: ['দৈনিক ওভারটাইম ও হাজিরা', 'স্বয়ংক্রিয় বেসিক ও OT রেট', 'মাসিক ক্যালেন্ডার ও বেতন স্লিপ'],
+    iconKey: 'clock',
+    badgeClasses: 'bg-rose-50 text-rose-800 border-rose-200',
+    darkCardClasses: 'border-rose-400/60 bg-rose-500/15 text-rose-300',
+    terms: {
+      orgNameLabel: 'কারখানা / গার্মেন্টসের নাম',
+      orgNamePlaceholder: 'যেমন: হা-মীম গ্রুপ / স্ট্যান্ডার্ড গার্মেন্টস',
+      ownerLabel: 'আপনার নাম',
+      customerSingular: 'দিন',
+      customerPlural: 'হাজিরা রেকর্ড',
+      addCustomerBtn: '+ আজকের হাজিরা',
+      walkInName: 'কর্মী',
+      dueLabel: 'মোট অগ্রিম কর্তন',
+      dueSubLabel: 'অগ্রিম ও ছুটি কর্তন',
+      collectedLabel: 'সম্ভাব্য মোট বেতন',
+      totalAccountsLabel: 'মোট উপস্থিত দিন',
+      saleActionTitle: 'অগ্রিম / কর্তন',
+      saleActionSub: '(অগ্রিম টাকা)',
+      paymentActionTitle: 'ওভারটাইম যোগ',
+      paymentActionSub: '(দৈনিক হাজিরা ও OT)',
+      dueItemLabel: 'অনুপস্থিত',
+      paidItemLabel: 'উপস্থিত',
+      navCustomers: 'হাজিরা',
+      navPos: 'হাজিরা/OT',
+      navInventory: 'বেতন সেটআপ',
+      posHeaderTitle: 'দৈনিক হাজিরা ও ওভারটাইম খাতা',
+      posHeaderSubtitle: 'তারিখ অনুযায়ী উপস্থিতি ও ওভারটাইম ঘণ্টা লিখুন',
+      posActionBtn: 'হাজিরা লিখুন',
+      inventoryHeaderTitle: 'বেতন কাঠামো ও ওভারটাইম রেট সেটআপ',
+      addItemBtn: 'সেভ করুন',
+      itemLabel: 'হিসাব',
+      serviceDueTitle: 'হাজিরা খাতা',
+      servicePosTitle: 'দৈনিক ওভারটাইম',
+      serviceCustomerListTitle: 'মাসিক ক্যালেন্ডার',
+      serviceStockTitle: 'বেতন সেটআপ',
+      serviceReportTitle: 'বেতন স্লিপ',
+      defaultCategory: 'ওভারটাইম',
+      defaultUnit: 'ঘণ্টা',
+      defaultUnits: ['ঘণ্টা', 'দিন'],
+      defaultProductCategories: ['উপস্থিত', 'ওভারটাইম', 'নাইট বিল', 'টিফিন বিল'],
+      defaultCreditLimit: 0,
+      sampleItemPlaceholder: 'যেমন: ২ ঘণ্টা ওভারটাইম',
+      sampleTxSalePlaceholder: 'যেমন: ২ ঘণ্টা OT + টিফিন বিল',
+      accountCategoryLabel: 'হাজিরার ধরন',
+      accountCategoryAllLabel: 'সকল ধরন',
+      accountCategoryOptions: {
+        regular: 'উপস্থিত',
+        vip: 'ছুটির দিনে ডিউটি',
+        retail: 'সবেতন ছুটি',
+        wholesale: 'অনুপস্থিত',
+      },
+      creditLimitLabel: 'অগ্রিম সীমা',
+      creditLimitUsageLabel: 'অগ্রিম',
+      creditLimitShortLabel: 'অগ্রিম',
+    },
+    features: {
+      hasExpiryAndBatch: false,
+      hasWarrantyAndModel: false,
+      isNgoSomity: false,
+      isDealer: false,
+      isGarmentsWorker: true,
     },
   },
 ];
@@ -445,6 +519,17 @@ export function normalizeBusinessCategory(raw?: string | null): BusinessCategory
   if (!raw) return 'grocery';
   const v = String(raw).trim().toLowerCase();
 
+  if (
+    v === 'garments_worker' ||
+    v === 'garments' ||
+    v === 'overtime' ||
+    v.includes('গার্মেন্টস') ||
+    v.includes('ওভারটাইম') ||
+    v.includes('শ্রমিক') ||
+    v.includes('হাজিরা')
+  ) {
+    return 'garments_worker';
+  }
   if (v === 'pharmacy' || v.includes('ফার্মেসি') || v.includes('ওষুধ') || v.includes('মেডিকেল')) {
     return 'pharmacy';
   }

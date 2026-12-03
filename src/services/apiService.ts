@@ -204,6 +204,17 @@ function isFallbackEligible(err: any): boolean {
 
 // ---------------- AUTH API ----------------
 export const authApi = {
+  async checkRegistrationPhone(phone: string): Promise<{ available: boolean; invalid?: boolean; message?: string }> {
+    try {
+      return await apiRequest<{ available: boolean; invalid?: boolean; message?: string }>('/auth/check-registration-phone', {
+        method: 'POST',
+        body: JSON.stringify({ phone }),
+      });
+    } catch {
+      return { available: true };
+    }
+  },
+
   async sendRegistrationOtp(params: {
     shopName: string;
     name?: string;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Customer, Transaction, PaymentMethod, InvoiceItem } from '../types';
 import { formatMoney, getPaymentMethodLabel, getTodayDateString, getCurrentTimeString } from '../utils/storage';
 import {
@@ -66,42 +66,61 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   const [feeAmount, setFeeAmount] = useState<string>('0');
   const [fineAmount, setFineAmount] = useState<string>('0');
 
+  const wasOpenRef = useRef(false);
+  const prevTxIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (transaction) {
-      const hasItems = Array.isArray(transaction.items) && transaction.items.length > 0;
-      const initialItems = hasItems ? JSON.parse(JSON.stringify(transaction.items)) : [];
-      setItems(initialItems);
-
-      // Determine initial subtotal and total
-      const initialSubtotal = hasItems
-        ? initialItems.reduce((s: number, it: InvoiceItem) => s + (Number(it.total) || 0), 0)
-        : (transaction.subtotal !== undefined ? transaction.subtotal : transaction.amount || 0);
-
-      setAmount(initialSubtotal.toString());
-      setDescription(transaction.description || '');
-      setDate(transaction.date || getTodayDateString());
-      setTime(transaction.time || getCurrentTimeString());
-      setPaymentMethod(transaction.paymentMethod || 'cash');
-
-      const disc = transaction.discount !== undefined ? transaction.discount.toString() : '0';
-      setDiscount(disc);
-
-      const paid =
-        transaction.paidAmount !== undefined
-          ? transaction.paidAmount.toString()
-          : transaction.type === 'payment'
-          ? transaction.amount.toString()
-          : '0';
-      setPaidAmount(paid);
-
-      setSavingsAmount(String(transaction.savingsAmount || 0));
-      setDpsAmount(String(transaction.dpsAmount || 0));
-      setFdrAmount(String(transaction.fdrAmount || 0));
-      setShareAmount(String(transaction.shareAmount || 0));
-      setFeeAmount(String(transaction.feeAmount || 0));
-      setFineAmount(String(transaction.fineAmount || 0));
+    if (!isOpen || !transaction) {
+      if (!isOpen) {
+        wasOpenRef.current = false;
+        prevTxIdRef.current = null;
+      }
+      return;
     }
-  }, [transaction]);
+
+    const justOpened = !wasOpenRef.current;
+    const switchedTx = transaction.id !== prevTxIdRef.current;
+
+    if (!justOpened && !switchedTx) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    prevTxIdRef.current = transaction.id;
+
+    const hasItems = Array.isArray(transaction.items) && transaction.items.length > 0;
+    const initialItems = hasItems ? JSON.parse(JSON.stringify(transaction.items)) : [];
+    setItems(initialItems);
+
+    // Determine initial subtotal and total
+    const initialSubtotal = hasItems
+      ? initialItems.reduce((s: number, it: InvoiceItem) => s + (Number(it.total) || 0), 0)
+      : (transaction.subtotal !== undefined ? transaction.subtotal : transaction.amount || 0);
+
+    setAmount(initialSubtotal.toString());
+    setDescription(transaction.description || '');
+    setDate(transaction.date || getTodayDateString());
+    setTime(transaction.time || getCurrentTimeString());
+    setPaymentMethod(transaction.paymentMethod || 'cash');
+
+    const disc = transaction.discount !== undefined ? transaction.discount.toString() : '0';
+    setDiscount(disc);
+
+    const paid =
+      transaction.paidAmount !== undefined
+        ? transaction.paidAmount.toString()
+        : transaction.type === 'payment'
+        ? transaction.amount.toString()
+        : '0';
+    setPaidAmount(paid);
+
+    setSavingsAmount(String(transaction.savingsAmount || 0));
+    setDpsAmount(String(transaction.dpsAmount || 0));
+    setFdrAmount(String(transaction.fdrAmount || 0));
+    setShareAmount(String(transaction.shareAmount || 0));
+    setFeeAmount(String(transaction.feeAmount || 0));
+    setFineAmount(String(transaction.fineAmount || 0));
+  }, [isOpen, transaction]);
 
   if (!isOpen || !transaction || !customer) return null;
 

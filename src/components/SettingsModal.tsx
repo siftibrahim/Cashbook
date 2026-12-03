@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StoreProfile, Customer, Transaction, DailyExpense, PrintPaperSize, ThemeColor, BusinessCategoryId } from '../types';
 import { authApi, getStoredUser } from '../services/apiService';
 import { BUSINESS_CATEGORIES, normalizeBusinessCategory, getBusinessProfile } from '../utils/businessProfile';
@@ -31,6 +31,7 @@ import {
   Wrench,
   Landmark,
   Truck,
+  Clock,
 } from 'lucide-react';
 import { playPaymentChime } from '../utils/audio';
 import { SUPPORT_CONTACT } from '../types/adminTypes';
@@ -116,42 +117,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (isOpen) {
-      const bizCat = normalizeBusinessCategory(store.businessType);
-      const bizDefLimit = getBusinessProfile(bizCat).terms.defaultCreditLimit;
-      const storedLimit = store.defaultCreditLimit !== undefined ? Number(store.defaultCreditLimit) : bizDefLimit;
-      setBusinessType(bizCat);
-      setName(store.name || '');
-      setOwner(store.owner || '');
-      setPhone(store.phone || '');
-      setAddress(store.address || '');
-      setFooterNote(store.footerNote || 'আমাদের সাথে থাকার জন্য ধন্যবাদ! আবার আসবেন।');
-      setCurrencySymbol(store.currencySymbol || '৳');
-      setHighDueLimit(store.highDueLimit ?? 5000);
-      setIsDefaultUnlimited(storedLimit === 0);
-      setDefaultCreditLimit(storedLimit > 0 ? storedLimit : bizDefLimit);
-      setTagadaTemplate(
-        store.tagadaTemplate ||
-          'আসসালামু আলাইকুম {customer}, {store}-এ আপনার বর্তমান বকেয়া {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
-      );
-      setBkashNumber(store.bkashNumber || '');
-      setNagadNumber(store.nagadNumber || '');
-      setRocketNumber(store.rocketNumber || '');
-      setThemeColor(store.themeColor || 'teal');
-      setEnableSoundEffects(store.enableSoundEffects !== false);
-      setPrintPaperSize(store.printPaperSize || 'thermal_80');
-      setShowQrOnInvoice(store.showQrOnInvoice !== false);
-      setLogoUrl(store.logoUrl || '');
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
     }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
+    const bizCat = normalizeBusinessCategory(store.businessType);
+    const bizDefLimit = getBusinessProfile(bizCat).terms.defaultCreditLimit;
+    const storedLimit = store.defaultCreditLimit !== undefined ? Number(store.defaultCreditLimit) : bizDefLimit;
+    setBusinessType(bizCat);
+    setName(store.name || '');
+    setOwner(store.owner || '');
+    setPhone(store.phone || '');
+    setAddress(store.address || '');
+    setFooterNote(store.footerNote || 'আমাদের সাথে থাকার জন্য ধন্যবাদ! আবার আসবেন।');
+    setCurrencySymbol(store.currencySymbol || '৳');
+    setHighDueLimit(store.highDueLimit ?? 5000);
+    setIsDefaultUnlimited(storedLimit === 0);
+    setDefaultCreditLimit(storedLimit > 0 ? storedLimit : bizDefLimit);
+    setTagadaTemplate(
+      store.tagadaTemplate ||
+        'আসসালামু আলাইকুম {customer}, {store}-এ আপনার বর্তমান বকেয়া {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
+    );
+    setBkashNumber(store.bkashNumber || '');
+    setNagadNumber(store.nagadNumber || '');
+    setRocketNumber(store.rocketNumber || '');
+    setThemeColor(store.themeColor || 'teal');
+    setEnableSoundEffects(store.enableSoundEffects !== false);
+    setPrintPaperSize(store.printPaperSize || 'thermal_80');
+    setShowQrOnInvoice(store.showQrOnInvoice !== false);
+    setLogoUrl(store.logoUrl || '');
   }, [isOpen, store]);
 
   if (!isOpen) return null;
 
   const activeBizProfile = getBusinessProfile(businessType);
 
-  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck', className = 'w-4 h-4') => {
+  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock', className = 'w-4 h-4') => {
     switch (iconKey) {
+      case 'clock':
+        return <Clock className={className} />;
       case 'pill':
         return <Pill className={className} />;
       case 'wrench':
@@ -178,12 +188,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const resolvedDefaultLimit = isDefaultUnlimited
         ? 0
         : Math.max(0, Number(defaultCreditLimit) || 0);
+      const lockedCategory = normalizeBusinessCategory(store.businessType);
       const updated: StoreProfile = {
+        ...store,
         name: name.trim(),
         owner: owner.trim(),
         phone: phone.trim(),
         address: address.trim(),
-        businessType,
+        businessType: lockedCategory,
         footerNote: footerNote.trim(),
         currencySymbol: currencySymbol.trim() || '৳',
         highDueLimit: Math.max(0, Number(highDueLimit) || 0),
@@ -345,8 +357,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    const target = e.currentTarget;
     setTimeout(() => {
-      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (document.activeElement === target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }, 150);
   };
 
@@ -367,7 +382,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
               </h2>
               <p className="text-xs text-teal-100 font-medium">
-                {activeBizProfile.features.isNgoSomity
+                {activeBizProfile.features.isGarmentsWorker
+                  ? 'কারখানা ও কর্মী প্রোফাইল, ব্যাকআপ এবং নিরাপত্তা সেটিংস'
+                  : activeBizProfile.features.isNgoSomity
                   ? 'সমিতি প্রোফাইল, MFS পেমেন্ট, কিস্তি রিমাইন্ডার ও প্রিন্ট লেআউট'
                   : 'প্রতিষ্ঠান প্রোফাইল, MFS পেমেন্ট, তাগাদা টেমপ্লেট ও প্রিন্ট লেআউট'}
               </p>
@@ -394,60 +411,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Store className="w-4 h-4" />
-            <span>{activeBizProfile.features.isNgoSomity ? 'সমিতি প্রোফাইল' : 'প্রতিষ্ঠান প্রোফাইল'}</span>
+            <span>
+              {activeBizProfile.features.isGarmentsWorker
+                ? 'কর্মী ও কারখানা'
+                : activeBizProfile.features.isNgoSomity
+                ? 'সমিতি প্রোফাইল'
+                : 'প্রতিষ্ঠান প্রোফাইল'}
+            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('mfs')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'mfs'
-                ? 'bg-[#00695C] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>MFS ও কিউআর</span>
-          </button>
+          {!activeBizProfile.features.isGarmentsWorker && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('mfs')}
+                className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'mfs'
+                    ? 'bg-[#00695C] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>MFS ও কিউআর</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('tagada')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'tagada'
-                ? 'bg-[#00695C] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>তাগাদা মেসেজ</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('tagada')}
+                className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'tagada'
+                    ? 'bg-[#00695C] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>তাগাদা মেসেজ</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('print')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'print'
-                ? 'bg-[#00695C] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <Printer className="w-4 h-4" />
-            <span>রসিদ ও প্রিন্ট</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('print')}
+                className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'print'
+                    ? 'bg-[#00695C] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <Printer className="w-4 h-4" />
+                <span>রসিদ ও প্রিন্ট</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('limits_sound')}
-            className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'limits_sound'
-                ? 'bg-[#00695C] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <Volume2 className="w-4 h-4" />
-            <span>লিমিট ও সাউন্ড</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('limits_sound')}
+                className={`px-3 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'limits_sound'
+                    ? 'bg-[#00695C] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>লিমিট ও সাউন্ড</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -512,42 +539,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
-              {/* Business Category / Mode Switcher */}
+              {/* Locked Account Category Display (Cannot switch categories after signup) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  ব্যবসার ধরন / সফটওয়্যার মোড নির্বাচন করুন
+                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-slate-500" />
+                  <span>অ্যাকাউন্টের নির্ধারিত ক্যাটাগরি (পরিবর্তনযোগ্য নয়)</span>
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {BUSINESS_CATEGORIES.map((cat) => {
-                    const isSelected = businessType === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setBusinessType(cat.id)}
-                        className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
-                          isSelected
-                            ? 'border-[#00695C] bg-teal-50/80 ring-1 ring-[#00695C]/30 shadow-xs'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        } ${cat.id === 'dealer' ? 'sm:col-span-2' : ''}`}
-                      >
-                        <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                            isSelected ? cat.badgeClasses : 'bg-slate-100 text-slate-500 border-slate-200'
-                          }`}
-                        >
-                          {renderCategoryIcon(cat.iconKey, 'w-4 h-4')}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-bold text-slate-800 truncate">{cat.labelBn}</span>
-                            {isSelected && <CheckCircle className="w-3.5 h-3.5 text-[#00695C] shrink-0" />}
-                          </div>
-                          <p className="text-[11px] text-slate-500 leading-snug mt-0.5">{cat.subtitleBn}</p>
-                        </div>
-                      </button>
-                    );
-                  })}
+                <div className="p-3 rounded-xl border border-teal-200 bg-teal-50/70 flex items-start gap-3">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${activeBizProfile.badgeClasses}`}
+                  >
+                    {renderCategoryIcon(activeBizProfile.iconKey, 'w-4.5 h-4.5')}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-xs sm:text-sm font-black text-slate-800">
+                        {activeBizProfile.labelBn}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-white">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>স্থায়ীভাবে নির্ধারিত</span>
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">{activeBizProfile.subtitleBn}</p>
+                    <p className="text-[10.5px] text-amber-700 font-semibold mt-1">
+                      নিরাপত্তা ও হিসাবের সঠিকতার জন্য অ্যাকাউন্ট খোলার সময় নির্ধারিত ক্যাটাগরি পরিবর্তন করা যায় না।
+                    </p>
+                  </div>
                 </div>
               </div>
 

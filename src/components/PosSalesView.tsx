@@ -112,13 +112,20 @@ export const PosSalesView: React.FC<PosSalesViewProps> = ({
   // Cart items (starts empty so each business starts with a clean slate)
   const [items, setItems] = useState<InvoiceItem[]>([]);
 
-  // Sync default walk-in name and unit when business type changes
+  const prevBizIdRef = React.useRef(biz.id);
+  const prevWalkInDefaultRef = React.useRef(biz.terms.walkInName);
+
+  // Sync default walk-in name and unit only when business type actually switches
   React.useEffect(() => {
-    setNewItemUnit(biz.terms.defaultUnit);
-    if (!selectedCustomerId) {
-      setWalkInName(biz.terms.walkInName);
+    if (prevBizIdRef.current !== biz.id) {
+      setNewItemUnit(biz.terms.defaultUnit);
+      setWalkInName((prev) =>
+        !prev.trim() || prev === prevWalkInDefaultRef.current ? biz.terms.walkInName : prev
+      );
+      prevBizIdRef.current = biz.id;
+      prevWalkInDefaultRef.current = biz.terms.walkInName;
     }
-  }, [biz.id, biz.terms.defaultUnit, biz.terms.walkInName, selectedCustomerId]);
+  }, [biz.id, biz.terms.defaultUnit, biz.terms.walkInName]);
 
   // Automatically add scanned product into cart (with pharmacy expiry check)
   React.useEffect(() => {

@@ -202,6 +202,60 @@ function mergeDocsById(snaps: FirebaseFirestore.QuerySnapshot[]): any[] {
   return Array.from(map.values());
 }
 
+function normalizeAllowedBusinessType(raw?: any): string {
+  const v = String(raw || '').trim().toLowerCase();
+  if (
+    v === 'garments_worker' ||
+    v === 'garments' ||
+    v === 'overtime' ||
+    v.includes('গার্মেন্টস') ||
+    v.includes('ওভারটাইম') ||
+    v.includes('শ্রমিক') ||
+    v.includes('হাজিরা')
+  ) {
+    return 'garments_worker';
+  }
+  if (v === 'pharmacy' || v.includes('ফার্মেসি') || v.includes('ওষুধ') || v.includes('মেডিকেল')) {
+    return 'pharmacy';
+  }
+  if (
+    v === 'hardware' ||
+    v.includes('হার্ডওয়্যার') ||
+    v.includes('হার্ডওয়্যার') ||
+    v.includes('ইলেকট্রিক') ||
+    v.includes('ইলেকট্রনিক্স') ||
+    v.includes('স্যানিটারি')
+  ) {
+    return 'hardware';
+  }
+  if (
+    v === 'ngo_somity' ||
+    v === 'ngo' ||
+    v === 'somity' ||
+    v.includes('এনজিও') ||
+    v.includes('সমিতি') ||
+    v.includes('কিস্তি') ||
+    v.includes('মাইক্রোফাইন্যান্স')
+  ) {
+    return 'ngo_somity';
+  }
+  if (
+    v === 'dealer' ||
+    v.includes('ডিলার') ||
+    v.includes('পাইকারি') ||
+    v.includes('হোলসেল') ||
+    v.includes('ডিস্ট্রিবিউশন')
+  ) {
+    return 'dealer';
+  }
+  return 'grocery';
+}
+
+function toBanglaDigits(str: string): string {
+  const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(str || '').replace(/[0-9]/g, (d) => bn[parseInt(d, 10)] ?? d);
+}
+
 async function queryUserCandidates(params: {
   rawIdentifier?: string;
   cleanEmail?: string;
@@ -214,11 +268,14 @@ async function queryUserCandidates(params: {
     new Set(
       [
         cleanPhone,
+        cleanPhone ? toBanglaDigits(cleanPhone) : '',
         rawIdentifier.trim(),
         clean10,
         clean10 ? `0${clean10}` : '',
         cleanPhone ? `88${cleanPhone}` : '',
         cleanPhone ? `+88${cleanPhone}` : '',
+        clean10 ? `880${clean10}` : '',
+        clean10 ? `+880${clean10}` : '',
       ].filter((v) => v && v.length >= 6)
     )
   ).slice(0, 10);
@@ -376,7 +433,7 @@ router.post('/send-registration-otp', async (req, res) => {
     const cleanShop = (shopName || '').trim();
 
     if (!cleanShop) {
-      return res.status(400).json({ error: 'দোকানের নাম আবশ্যক' });
+      return res.status(400).json({ error: 'প্রতিষ্ঠান / কারখানা / দোকানের নাম আবশ্যক' });
     }
     if (!rawPhone) {
       return res.status(400).json({ error: '১১-সংখ্যার মোবাইল নম্বর আবশ্যক' });
@@ -421,7 +478,7 @@ router.post('/send-registration-otp', async (req, res) => {
 
     if (exists) {
       return res.status(400).json({
-        error: `❌ "${cleanPhone}" নম্বরটি দিয়ে ইতিমধ্যে একটি দোকান অ্যাকাউন্ট খোলা রয়েছে। অনুগ্রহ করে লগইন করুন।`,
+        error: `❌ "${cleanPhone}" নম্বরটি দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট খোলা রয়েছে। একটি মোবাইল নম্বর দিয়ে দ্বিতীয়বার অ্যাকাউন্ট খোলা যাবে না — অনুগ্রহ করে লগইন করুন।`,
       });
     }
 
@@ -470,8 +527,48 @@ router.post('/send-registration-otp', async (req, res) => {
   }
 });
 
+router.post('/check-registration-phone', async (req, res) => {
+  try {
+    const rawPhone = String(req.body?.phone || '').trim();
+    const cleanPhone = normalizePhone(rawPhone);
+    if (!cleanPhone || cleanPhone.length !== 11 || !cleanPhone.startsWith('01')) {
+      return res.json({ available: false, invalid: true });
+    }
+    const saCfg = await getDynamicSuperAdminConfig();
+    if (isDynamicSuperAdminIdentifier(cleanPhone, saCfg)) {
+      return res.json({
+        available: false,
+        message: '❌ এই নম্বরটি সংরক্ষিত। একটি নম্বর দিয়ে দ্বিতীয়বার অ্যাকাউন্ট খোলা যাবে না।',
+      });
+    }
+    const clean10 = cleanPhone.slice(-10);
+    const legacyDerivedEmail = `${cleanPhone}@twing.com`;
+    const candidateUsers = await queryUserCandidates({
+      rawIdentifier: rawPhone,
+      cleanEmail: legacyDerivedEmail,
+      cleanPhone,
+      clean10,
+      phoneDerivedEmail: legacyDerivedEmail,
+    });
+    const exists = candidateUsers.find((u) => {
+      const uPhone = normalizePhone(u.phone || '');
+      const uEmail = (u.email || '').toLowerCase().trim();
+      return uPhone === cleanPhone || (clean10 && uPhone.endsWith(clean10)) || uEmail === legacyDerivedEmail;
+    });
+    if (exists) {
+      return res.json({
+        available: false,
+        message: `❌ "${cleanPhone}" নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট খোলা রয়েছে। একটি নম্বর দিয়ে দ্বিতীয়বার অ্যাকাউন্ট করা যাবে না — অনুগ্রহ করে লগইন করুন।`,
+      });
+    }
+    return res.json({ available: true });
+  } catch {
+    return res.json({ available: true });
+  }
+});
+
 /**
- * 1. User Registration (New Shop with 11-digit Mobile, PIN & OTP Verification)
+ * 1. User Registration (New Account with 11-digit Mobile, PIN & OTP Verification)
  */
 router.post('/register', async (req, res) => {
   try {
@@ -479,10 +576,10 @@ router.post('/register', async (req, res) => {
     const rawPass = (password || pin || '').trim();
     const rawPhone = (phone || '').trim();
     const cleanShop = (shopName || '').trim();
-    const cleanName = (name || cleanShop || 'দোকান মালিক').trim();
+    const cleanName = (name || cleanShop || 'ব্যবহারকারী').trim();
 
     if (!cleanShop) {
-      return res.status(400).json({ error: 'দোকানের নাম আবশ্যক' });
+      return res.status(400).json({ error: 'প্রতিষ্ঠান / কারখানা / দোকানের নাম আবশ্যক' });
     }
     if (!rawPhone) {
       return res.status(400).json({ error: '১১-সংখ্যার মোবাইল নম্বর আবশ্যক' });
@@ -558,20 +655,28 @@ router.post('/register', async (req, res) => {
 
     const cleanEmail = email && String(email).includes('@') ? sanitizeAutoEmail(email) : '';
     const legacyDerivedEmail = `${cleanPhone}@twing.com`;
+    const clean10 = cleanPhone.slice(-10);
     const candidateUsers = await queryUserCandidates({
       rawIdentifier: rawPhone,
       cleanEmail,
       cleanPhone,
-      clean10: cleanPhone.slice(-10),
+      clean10,
       phoneDerivedEmail: legacyDerivedEmail,
     });
-    const exists = candidateUsers.find(
-      (u) =>
-        normalizePhone(u.phone || '') === cleanPhone ||
-        (cleanEmail && (u.email || '').toLowerCase().trim() === cleanEmail)
-    );
+    const exists = candidateUsers.find((u) => {
+      const uPhone = normalizePhone(u.phone || '');
+      const uEmail = (u.email || '').toLowerCase().trim();
+      return (
+        uPhone === cleanPhone ||
+        (clean10 && uPhone.endsWith(clean10)) ||
+        uEmail === legacyDerivedEmail ||
+        (cleanEmail && uEmail === cleanEmail)
+      );
+    });
     if (exists) {
-      return res.status(400).json({ error: 'এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। দয়া করে লগইন করুন।' });
+      return res.status(400).json({
+        error: '❌ এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। একটি মোবাইল নম্বর দিয়ে দ্বিতীয়বার অ্যাকাউন্ট খোলা যাবে না — দয়া করে লগইন করুন।',
+      });
     }
 
     await otpRef.delete().catch(() => {});
@@ -582,7 +687,7 @@ router.post('/register', async (req, res) => {
     const subscriptionExpiresAt = now + 36500 * 86400000;
     const initialStatus = 'active';
 
-    const resolvedBusinessType = businessType || 'grocery';
+    const resolvedBusinessType = normalizeAllowedBusinessType(businessType);
 
     await col(COLLECTIONS.USERS).doc(userId).set({
       id: userId,
@@ -611,7 +716,7 @@ router.post('/register', async (req, res) => {
     await col(COLLECTIONS.STORE_PROFILES)
       .doc(userId)
       .set({
-        id: 'store_' + userId,
+        id: userId,
         userId,
         name: cleanShop,
         owner: cleanName,
@@ -653,7 +758,10 @@ router.post('/register', async (req, res) => {
     });
 
     return res.status(201).json({
-      message: '🎉 আপনার দোকান সফলভাবে খোলা হয়েছে! কোনো সাবস্ক্রিপশন ছাড়াই সম্পূর্ণ ফ্রি ব্যবহার করুন।',
+      message:
+        resolvedBusinessType === 'garments_worker'
+          ? '🎉 আপনার ওভারটাইম ও হাজিরা খাতা সফলভাবে তৈরি হয়েছে!'
+          : '🎉 আপনার অ্যাকাউন্ট সফলভাবে খোলা হয়েছে! কোনো সাবস্ক্রিপশন ছাড়াই সম্পূর্ণ ফ্রি ব্যবহার করুন।',
       token,
       user: {
         id: userId,

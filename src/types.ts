@@ -5,7 +5,8 @@ export type BusinessCategoryId =
   | 'pharmacy'
   | 'hardware'
   | 'ngo_somity'
-  | 'dealer';
+  | 'dealer'
+  | 'garments_worker';
 
 export interface InvoiceItem {
   id: string;
@@ -164,6 +165,49 @@ export interface SupplierAccount {
   createdAt: number;
 }
 
+export type GarmentsDayStatus = 'present' | 'absent' | 'leave' | 'holiday' | 'offday_duty';
+
+export interface GarmentsSalaryConfig {
+  designation?: string;
+  cardNo?: string;
+  department?: string;
+  grossSalary: number;
+  basicFormulaMode: 'bd_law' | 'percent' | 'custom';
+  medicalAllowance: number;
+  transportAllowance: number;
+  foodAllowance: number;
+  basicPercent: number;
+  customBasicSalary: number;
+  otRateMode: 'auto_bd_law' | 'custom';
+  customOtRate: number;
+  regularDutyHours: number;
+  lunchBreakHours: number;
+  attendanceBonus: number;
+  attendanceBonusRule: 'strict_zero_absent' | 'reduce_per_absent' | 'always';
+  tiffinBillPerDay: number;
+  tiffinMinOtHours: number;
+  nightBillPerDay: number;
+  nightMinOtHours: number;
+  offdayDutyBonus: number;
+  offdayCountsAllAsOt: boolean;
+  absentDeductionMode: 'basic_per_30' | 'gross_per_30' | 'gross_per_month_days';
+  updatedAt?: number;
+}
+
+export interface GarmentsDailyEntry {
+  date: string; // YYYY-MM-DD
+  status: GarmentsDayStatus;
+  inTime?: string; // HH:mm
+  outTime?: string; // HH:mm
+  otHours: number;
+  hasTiffin?: boolean;
+  hasNightBill?: boolean;
+  extraAllowance?: number;
+  advanceTaken?: number;
+  note?: string;
+  updatedAt: number;
+}
+
 export interface StoreProfile {
   id?: string;
   name: string;
@@ -188,6 +232,8 @@ export interface StoreProfile {
   showQrOnInvoice?: boolean;
   defaultCreditLimit?: number;
   suppliers?: SupplierAccount[];
+  garmentsConfig?: GarmentsSalaryConfig;
+  garmentsEntries?: Record<string, GarmentsDailyEntry>;
 }
 
 export interface AppSettings {

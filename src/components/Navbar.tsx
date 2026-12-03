@@ -91,31 +91,42 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            title={biz.features.isNgoSomity ? 'সমিতি প্রোফাইল ও সেটিংস খুলুন' : 'প্রতিষ্ঠানের প্রোফাইল ও সেটিংস খুলুন'}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shrink-0 border border-emerald-400/40 shadow-xs cursor-pointer active:scale-95 transition bg-[#002B23] flex items-center justify-center"
-          >
-            {store.logoUrl ? (
-              <img
-                src={store.logoUrl}
-                alt={store.name || biz.terms.orgNameLabel}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <Store className="w-4.5 h-4.5 text-emerald-300" />
-            )}
-          </button>
+              title={
+                biz.features.isGarmentsWorker
+                  ? 'কর্মী ও কারখানা প্রোফাইল খুলুন'
+                  : biz.features.isNgoSomity
+                  ? 'সমিতি প্রোফাইল ও সেটিংস খুলুন'
+                  : 'প্রতিষ্ঠানের প্রোফাইল ও সেটিংস খুলুন'
+              }
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shrink-0 border border-emerald-400/40 shadow-xs cursor-pointer active:scale-95 transition bg-[#002B23] flex items-center justify-center"
+            >
+              {store.logoUrl ? (
+                <img
+                  src={store.logoUrl}
+                  alt={store.name || biz.terms.orgNameLabel}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Store className="w-4.5 h-4.5 text-emerald-300" />
+              )}
+            </button>
 
-          {/* Store Name & Phone (Plain text, smaller, vertically centered, no extra capsule/card) */}
-          <div className="flex flex-col justify-center min-w-0 leading-tight">
-            {/* Store Name with subtle online status dot */}
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h1
-                onClick={onOpenSettings}
-                title={store.name || biz.terms.orgNameLabel}
-                className="text-xs sm:text-sm font-bold text-white tracking-tight truncate cursor-pointer hover:text-emerald-200 transition max-w-[140px] xs:max-w-[200px] sm:max-w-[320px]"
-              >
-                {store.name || (biz.features.isNgoSomity ? 'আমার সমিতি' : 'আমার প্রতিষ্ঠান')}
-              </h1>
+            {/* Store Name & Phone (Plain text, smaller, vertically centered, no extra capsule/card) */}
+            <div className="flex flex-col justify-center min-w-0 leading-tight">
+              {/* Store Name with subtle online status dot */}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1
+                  onClick={onOpenSettings}
+                  title={store.name || biz.terms.orgNameLabel}
+                  className="text-xs sm:text-sm font-bold text-white tracking-tight truncate cursor-pointer hover:text-emerald-200 transition max-w-[140px] xs:max-w-[200px] sm:max-w-[320px]"
+                >
+                  {store.name ||
+                    (biz.features.isGarmentsWorker
+                      ? 'আমার ওভারটাইম খাতা'
+                      : biz.features.isNgoSomity
+                      ? 'আমার সমিতি'
+                      : 'আমার প্রতিষ্ঠান')}
+                </h1>
 
               {/* Online / Sync Status Dot */}
               <button
@@ -339,10 +350,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </div>
                       <div>
                         <span className="text-xs font-bold text-white block">
-                          {biz.features.isNgoSomity ? 'সমিতি / অফিস সেটিংস' : 'প্রতিষ্ঠান ও ব্যবসা সেটিংস'}
+                          {biz.features.isGarmentsWorker
+                            ? 'কর্মী ও কারখানা সেটিংস'
+                            : biz.features.isNgoSomity
+                            ? 'সমিতি / অফিস সেটিংস'
+                            : 'প্রতিষ্ঠান ও ব্যবসা সেটিংস'}
                         </span>
                         <span className="text-[10px] text-slate-400 block">
-                          {biz.features.isNgoSomity
+                          {biz.features.isGarmentsWorker
+                            ? 'প্রোফাইল, ব্যাকআপ ও নিরাপত্তা'
+                            : biz.features.isNgoSomity
                             ? 'প্রোফাইল, ঋণের সীমা ও প্রিন্টার'
                             : 'প্রোফাইল, ক্যাশমেমো ও প্রিন্টার'}
                         </span>

@@ -118,47 +118,67 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [duplicateCustomer, setDuplicateCustomer] = useState<Customer | null>(null);
 
+  const wasOpenRef = useRef(false);
+  const prevEditIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     setCurrentEditCustomer(initialEditCustomer);
   }, [initialEditCustomer, isOpen]);
 
   useEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      prevEditIdRef.current = null;
+      return;
+    }
+
+    const targetId = initialEditCustomer?.id || null;
+    const justOpened = !wasOpenRef.current;
+    const switchedTarget = targetId !== prevEditIdRef.current;
+
+    if (!justOpened && !switchedTarget) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    prevEditIdRef.current = targetId;
+
     const storeDef =
       store?.defaultCreditLimit !== undefined ? store.defaultCreditLimit : biz.terms.defaultCreditLimit;
-    if (currentEditCustomer) {
+    if (initialEditCustomer) {
       const custLimit =
-        currentEditCustomer.creditLimit !== undefined ? Number(currentEditCustomer.creditLimit) : storeDef;
-      setName(currentEditCustomer.name || '');
-      setPhone(currentEditCustomer.phone || '');
-      setAddress(currentEditCustomer.address || '');
-      setCategory(currentEditCustomer.category || 'regular');
+        initialEditCustomer.creditLimit !== undefined ? Number(initialEditCustomer.creditLimit) : storeDef;
+      setName(initialEditCustomer.name || '');
+      setPhone(initialEditCustomer.phone || '');
+      setAddress(initialEditCustomer.address || '');
+      setCategory(initialEditCustomer.category || 'regular');
       setIsUnlimitedLimit(custLimit === 0);
       setCreditLimit(custLimit > 0 ? String(custLimit) : String(storeDef > 0 ? storeDef : 10000));
-      setNotes(currentEditCustomer.notes || '');
+      setNotes(initialEditCustomer.notes || '');
       setOpeningBalance('0');
-      setMemberNo(currentEditCustomer.memberNo || '');
+      setMemberNo(initialEditCustomer.memberNo || '');
       setSamityCenter(
-        currentEditCustomer.samityCenter ||
+        initialEditCustomer.samityCenter ||
           (isFieldOfficer && officerAssignedCenters.length > 0 ? officerAssignedCenters[0] : '')
       );
-      setFieldOfficer(currentEditCustomer.fieldOfficer || (isFieldOfficer ? officerName : ''));
-      setNidNumber(currentEditCustomer.nidNumber || '');
-      setNomineeName(currentEditCustomer.nomineeName || '');
-      setNomineePhone(currentEditCustomer.nomineePhone || '');
-      setPhotoUrl(currentEditCustomer.photoUrl || '');
-      setNidImageUrl(currentEditCustomer.nidImageUrl || '');
-      setInstallmentFrequency(currentEditCustomer.installmentFrequency || 'weekly');
-      setInstallmentAmount(currentEditCustomer.installmentAmount ? String(currentEditCustomer.installmentAmount) : '');
-      setSavingsBalance(currentEditCustomer.savingsBalance !== undefined ? String(currentEditCustomer.savingsBalance) : '0');
-      setDpsBalance(currentEditCustomer.dpsBalance !== undefined ? String(currentEditCustomer.dpsBalance) : '0');
-      setDpsMonthlyAmount(currentEditCustomer.dpsMonthlyAmount ? String(currentEditCustomer.dpsMonthlyAmount) : '');
-      setFdrBalance(currentEditCustomer.fdrBalance !== undefined ? String(currentEditCustomer.fdrBalance) : '0');
-      setFdrProfitRate(currentEditCustomer.fdrProfitRate ? String(currentEditCustomer.fdrProfitRate) : '');
-      setFdrMaturityDate(currentEditCustomer.fdrMaturityDate || '');
-      setShareBalance(currentEditCustomer.shareBalance !== undefined ? String(currentEditCustomer.shareBalance) : '0');
-      setNextInstallmentDate(currentEditCustomer.nextInstallmentDate || '');
-      setPartyShopName(currentEditCustomer.partyShopName || '');
-      setSrName(currentEditCustomer.srName || '');
+      setFieldOfficer(initialEditCustomer.fieldOfficer || (isFieldOfficer ? officerName : ''));
+      setNidNumber(initialEditCustomer.nidNumber || '');
+      setNomineeName(initialEditCustomer.nomineeName || '');
+      setNomineePhone(initialEditCustomer.nomineePhone || '');
+      setPhotoUrl(initialEditCustomer.photoUrl || '');
+      setNidImageUrl(initialEditCustomer.nidImageUrl || '');
+      setInstallmentFrequency(initialEditCustomer.installmentFrequency || 'weekly');
+      setInstallmentAmount(initialEditCustomer.installmentAmount ? String(initialEditCustomer.installmentAmount) : '');
+      setSavingsBalance(initialEditCustomer.savingsBalance !== undefined ? String(initialEditCustomer.savingsBalance) : '0');
+      setDpsBalance(initialEditCustomer.dpsBalance !== undefined ? String(initialEditCustomer.dpsBalance) : '0');
+      setDpsMonthlyAmount(initialEditCustomer.dpsMonthlyAmount ? String(initialEditCustomer.dpsMonthlyAmount) : '');
+      setFdrBalance(initialEditCustomer.fdrBalance !== undefined ? String(initialEditCustomer.fdrBalance) : '0');
+      setFdrProfitRate(initialEditCustomer.fdrProfitRate ? String(initialEditCustomer.fdrProfitRate) : '');
+      setFdrMaturityDate(initialEditCustomer.fdrMaturityDate || '');
+      setShareBalance(initialEditCustomer.shareBalance !== undefined ? String(initialEditCustomer.shareBalance) : '0');
+      setNextInstallmentDate(initialEditCustomer.nextInstallmentDate || '');
+      setPartyShopName(initialEditCustomer.partyShopName || '');
+      setSrName(initialEditCustomer.srName || '');
     } else {
       setName('');
       setPhone('');
@@ -192,7 +212,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
     setPhoneError(null);
     setDuplicateCustomer(null);
     setMediaError(null);
-  }, [currentEditCustomer, isOpen, biz.terms.defaultCreditLimit, store?.defaultCreditLimit, isFieldOfficer, officerAssignedCenters, officerName]);
+  }, [initialEditCustomer, isOpen, biz.terms.defaultCreditLimit, store?.defaultCreditLimit, isFieldOfficer, officerAssignedCenters, officerName]);
 
   // Real-time 11-digit & duplicate validation
   useEffect(() => {
@@ -311,8 +331,11 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const target = e.currentTarget;
     setTimeout(() => {
-      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (document.activeElement === target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }, 150);
   };
 
@@ -344,7 +367,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4 pb-36 sm:pb-2 flex-1">
+        <form onSubmit={handleSubmit} autoComplete="off" className="mt-4 space-y-4 pb-36 sm:pb-2 flex-1">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               {biz.terms.customerSingular}-এর নাম <span className="text-red-500">*</span>
@@ -352,6 +375,7 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
             <input
               type="text"
               required
+              autoComplete="off"
               value={name}
               onFocus={handleInputFocus}
               onChange={(e) => setName(e.target.value)}

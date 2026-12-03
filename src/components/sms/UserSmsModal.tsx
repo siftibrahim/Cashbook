@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { userSmsApi, subscriptionApi } from '../../services/apiService';
 import { SmsPackageItem, UserSmsLog, SystemPaymentSettings } from '../../types/adminTypes';
 import { formatMoney } from '../../utils/storage';
@@ -83,21 +83,28 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [isGatewayLoading, setIsGatewayLoading] = useState(false);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (isOpen) {
-      loadData();
-      if (initialTab) setActiveTab(initialTab);
-      if (initialPhone) setPhone(initialPhone);
-      if (initialMessage) {
-        setMessage(initialMessage);
-      } else if (customerName && dueAmount !== undefined && dueAmount > 0) {
-        const orgFallback = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
-        setMessage(
-          biz.features.isNgoSomity
-            ? `আসসালামু আলাইকুম ${customerName}, ${orgFallback}-এ আপনার চলমান ঋণ স্থিতি ${currencySymbol} ${formatMoney(dueAmount)}। নির্ধারিত কিস্তি পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
-            : `আসসালামু আলাইকুম ${customerName} ভাই, ${orgFallback}-এ আপনার বর্তমান বকেয়া বাকি ${currencySymbol} ${formatMoney(dueAmount)}। সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
-        );
-      }
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
+    loadData();
+    if (initialTab) setActiveTab(initialTab);
+    if (initialPhone) setPhone(initialPhone);
+    if (initialMessage) {
+      setMessage(initialMessage);
+    } else if (customerName && dueAmount !== undefined && dueAmount > 0) {
+      const orgFallback = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
+      setMessage(
+        biz.features.isNgoSomity
+          ? `আসসালামু আলাইকুম ${customerName}, ${orgFallback}-এ আপনার চলমান ঋণ স্থিতি ${currencySymbol} ${formatMoney(dueAmount)}। নির্ধারিত কিস্তি পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
+          : `আসসালামু আলাইকুম ${customerName} ভাই, ${orgFallback}-এ আপনার বর্তমান বকেয়া বাকি ${currencySymbol} ${formatMoney(dueAmount)}। সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
+      );
     }
   }, [isOpen, initialPhone, initialMessage, initialTab, customerName, dueAmount, storeName, currencySymbol, biz.features.isNgoSomity]);
 
