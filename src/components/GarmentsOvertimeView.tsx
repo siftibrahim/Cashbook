@@ -15,6 +15,7 @@ import {
   isGlobalFeatureEnabled,
   subscribeActivePlatformConfig,
 } from '../utils/businessProfile';
+import { AdBanner } from './ads/AdBanner';
 import {
   AlarmClock,
   BadgeCheck,
@@ -946,18 +947,30 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
               </p>
             </div>
 
-            <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-              <p className="text-[10.5px] text-emerald-200 font-bold flex items-center gap-1">
-                <BadgeCheck className="w-3.5 h-3.5" />
-                <span>মাসিক বেতন ও হাজিরা</span>
-              </p>
-              <p className="text-lg font-black text-white mt-0.5">
-                {currency}{formatMoney(summary.gross > 0 ? summary.netPayableSalary : 0)}
-              </p>
-              <p className="text-[10px] text-emerald-100/85 mt-1">
-                উপ: {summary.presentDays + summary.offdayDutyDays} দিন • অনু: {summary.absentDays} দিন
-                {summary.totalDeductions > 0 ? ` • কর্তন: -${currency}${formatMoney(summary.totalDeductions)}` : ''}
-              </p>
+            <div className="bg-white/10 rounded-2xl p-3 border border-white/10 flex flex-col justify-between">
+              <div>
+                <p className="text-[10.5px] text-emerald-200 font-bold flex items-center gap-1">
+                  <BadgeCheck className="w-3.5 h-3.5" />
+                  <span>মাসিক বেতন ও হাজিরা</span>
+                </p>
+                <div className="mt-1 space-y-0.5 pb-1.5 border-b border-white/10">
+                  <p className="text-xs sm:text-[13px] font-black text-white">
+                    মাসিক মূল বেতন: {currency}{formatMoney(summary.gross)}
+                  </p>
+                  <p className="text-[10px] text-emerald-100/90 font-semibold">
+                    বেসিক (শ্রম আইন): {currency}{formatMoney(summary.basicSalary)}
+                  </p>
+                </div>
+              </div>
+              <div className="pt-1.5">
+                <p className="text-base font-black text-amber-200">
+                  মোট প্রাপ্য: {currency}{formatMoney(summary.gross > 0 ? summary.netPayableSalary : 0)}
+                </p>
+                <p className="text-[10px] text-emerald-100/85 mt-0.5">
+                  উপ: {summary.presentDays + summary.offdayDutyDays} দিন • অনু: {summary.absentDays} দিন
+                  {summary.totalDeductions > 0 ? ` • কর্তন: -${currency}${formatMoney(summary.totalDeductions)}` : ''}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -1017,6 +1030,11 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
             )}
           </div>
         )}
+      </div>
+
+      {/* Super Admin Controlled Banner Ad Below Hero */}
+      <div className="relative w-full">
+        <AdBanner placement="below_banner" />
       </div>
 
       {/* Dynamic Super Admin Notice & Custom Options for Garments Category */}
@@ -1182,6 +1200,11 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* Middle Banner Ad */}
+          <div className="relative w-full">
+            <AdBanner placement="above_services" />
           </div>
 
           {/* Quick Action Shortcut Cards */}
@@ -1563,6 +1586,11 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
           </button>
         </form>
       )}
+
+      {/* Bottom Banner Ad */}
+      <div className="relative w-full">
+        <AdBanner placement="dashboard_bottom" />
+      </div>
     </div>
   );
 };
