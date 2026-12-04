@@ -7,10 +7,17 @@ import {
   Mail,
   Phone,
   ShieldCheck,
+  Sparkles,
+  Store,
+  Clock,
+  Landmark,
+  Pill,
+  Wrench,
+  MessageCircle,
   X,
 } from 'lucide-react';
 
-export type PublicPageTab = 'about' | 'privacy' | 'terms' | 'contact';
+export type PublicPageTab = 'features' | 'about' | 'privacy' | 'terms' | 'contact';
 
 interface PublicLegalPagesModalProps {
   activeTab: PublicPageTab | null;
@@ -26,6 +33,7 @@ export const PublicLegalPagesModal: React.FC<PublicLegalPagesModalProps> = ({
   if (!activeTab) return null;
 
   const tabs: Array<{ id: PublicPageTab; label: string; icon: React.ReactNode }> = [
+    { id: 'features', label: 'সকল ফিউচার', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'about', label: 'আমাদের সম্পর্কে', icon: <Building2 className="w-3.5 h-3.5" /> },
     { id: 'privacy', label: 'প্রাইভেসি পলিসি', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
     { id: 'terms', label: 'শর্তাবলী', icon: <FileText className="w-3.5 h-3.5" /> },
@@ -95,35 +103,108 @@ export const PublicLegalPagesModal: React.FC<PublicLegalPagesModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
+          {activeTab === 'features' && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-lg font-black text-white">
+                  TwingHisabi-এর সকল আধুনিক ফিউচার (All Features)
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  দোকান, ফার্মেসি, ডিলার, সার্ভিস সেন্টার, সমিতি/এনজিও এবং গার্মেন্টস কর্মীদের দৈনন্দিন কাজের জন্য এক ছাদের নিচে সকল সমাধান।
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+                  <p className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Store className="w-4 h-4" />
+                    <span>ডিজিটাল বাকি খাতা ও দ্রুত POS</span>
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    কাস্টমার ও সাপ্লায়ার খাতা, বারকোড স্ক্যানারসহ নগদ ও বাকি বিক্রি, স্টক ম্যানেজমেন্ট, দৈনিক ক্যাশবুক ও লাভ-ক্ষতি হিসাব।
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+                  <p className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Landmark className="w-4 h-4" />
+                    <span>সমিতি / এনজিও ও মাঠকর্মী নিয়ন্ত্রণ</span>
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    সদস্য, জামিনদার ও নমিনির তথ্য ও প্রোফাইল ছবি, দৈনিক/সাপ্তাহিক/মাসিক ঋণ-কিস্তি ও সঞ্চয় আদায় এবং মাঠকর্মীদের (Field Officer) লাইভ মনিটরিং।
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+                  <p className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4" />
+                    <span>গার্মেন্টস ওভারটাইম ও বেতন হিসাব</span>
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    বাংলাদেশ শ্রম আইন অনুযায়ী মূল ও মোট বেতন আলাদা রেখে দৈনিক ওভারটাইম (OT) ঘন্টা ও টাকা, উপস্থিতি, কর্তন ও পে-স্লিপ হিসাব।
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+                  <p className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Pill className="w-4 h-4" />
+                    <span>ফার্মেসি, ডিলার ও সার্ভিসিং মোড</span>
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    ওষুধের ব্যাচ ও মেয়াদ সতর্কতা, পাতা/বক্স ইউনিট, হার্ডওয়্যার পাইকারি খাতা এবং মোবাইল/ইলেকট্রনিক্স IMEI ও ওয়ারেন্টি ট্র্যাকিং।
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+                  <p className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <Wrench className="w-4 h-4" />
+                    <span>A4 / থার্মাল প্রিন্ট ও SMS তাগাদা</span>
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    A4 ইনভয়েস, 58mm/80mm ব্লুটুথ থার্মাল মেমো, QR-ভেরিফায়েড ডিজিটাল রসিদ, WhatsApp শেয়ার ও অনুমোদিত টেমপ্লেটে বকেয়া SMS তাগাদা।
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+                  <p className="font-bold text-emerald-400 flex items-center gap-1.5">
+                    <MessageCircle className="w-4 h-4" />
+                    <span>মেসেঞ্জার সাপোর্ট ও ক্লাউড ব্যাকআপ</span>
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    সুপার অ্যাডমিনের সাথে রিয়েল-টাইম মেসেঞ্জার চ্যাট (সিন রিসিপ্টসহ), এনক্রিপ্টেড Firebase ক্লাউড ব্যাকআপ এবং মোবাইল/ডেস্কটপ/টিভি PWA সাপোর্ট।
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'about' && (
             <div className="space-y-4">
               <h3 className="text-lg font-black text-white">
                 TwingHisabi সম্পর্কে (About TwingHisabi)
               </h3>
               <p>
-                <strong>TwingHisabi (twinghisabi.site)</strong> হলো বাংলাদেশের ক্ষুদ্র ও মাঝারি ব্যবসায়ী,
-                দোকানদার, এনজিও/সমিতি, ফার্মেসি, সার্ভিস সেন্টার এবং গার্মেন্টস কর্মীদের জন্য তৈরি একটি আধুনিক
-                ডিজিটাল হিসাব ও ব্যবসা ব্যবস্থাপনা প্ল্যাটফর্ম।
+                <strong>TwingHisabi (twinghisabi.site)</strong> হলো বাংলাদেশের খুচরা ও পাইকারি ব্যবসায়ী,
+                ফার্মেসি, সার্ভিস সেন্টার, এনজিও/সমিতি এবং গার্মেন্টস কর্মীদের জন্য তৈরি একটি পূর্ণাঙ্গ
+                ডিজিটাল হিসাব, POS, ঋণ-কিস্তি ও ওভারটাইম ব্যবস্থাপনা প্ল্যাটফর্ম।
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-slate-700/70 space-y-1.5">
                   <p className="font-bold text-emerald-400 flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>ব্যবসা ও দোকানের হিসাব</span>
+                    <span>দোকান, ফার্মেসি, ডিলার ও সার্ভিসিং</span>
                   </p>
                   <p className="text-xs text-slate-300">
-                    ডিজিটাল বাকি খাতা, কাস্টমার প্রোফাইল, দ্রুত POS বিক্রি, স্টক ব্যবস্থাপনা, ক্যাশ মেমো প্রিন্ট
-                    (A4 ও থার্মাল ব্লুটুথ) এবং এক ক্লিকে SMS তাগাদা।
+                    ডিজিটাল বাকি খাতা, কাস্টমার ও সাপ্লায়ার প্রোফাইল, বারকোড POS বিক্রি, ব্যাচ/মেয়াদ ও ওয়ারেন্টি ট্র্যাকিং, A4 ও থার্মাল ব্লুটুথ মেমো প্রিন্ট এবং নিরাপদ SMS তাগাদা।
                   </p>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-slate-700/70 space-y-1.5">
                   <p className="font-bold text-emerald-400 flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>সমিতি ও গার্মেন্টস ওভারটাইম</span>
+                    <span>সমিতি মাঠকর্মী, গার্মেন্টস OT ও মেসেঞ্জার সাপোর্ট</span>
                   </p>
                   <p className="text-xs text-slate-300">
-                    সমিতির ঋণ, কিস্তি, সঞ্চয় ও মাঠকর্মী নিয়ন্ত্রণ এবং বাংলাদেশ শ্রম আইন ও গেজেট অনুযায়ী
-                    গার্মেন্টস কর্মীদের দৈনিক হাজিরা, ওভারটাইম ও বেতন হিসাব।
+                    সমিতির ঋণ-কিস্তি, সঞ্চয় ও মাঠকর্মী নিয়ন্ত্রণ, বাংলাদেশ শ্রম আইন অনুযায়ী গার্মেন্টস কর্মীদের ওভারটাইম-বেতন হিসাব এবং রিয়েল-টাইম মেসেঞ্জার লাইভ সাপোর্ট।
                   </p>
                 </div>
               </div>

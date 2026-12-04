@@ -34,6 +34,8 @@ import {
   Landmark,
   Truck,
   Clock,
+  MessageCircle,
+  Printer,
 } from 'lucide-react';
 import { ADMIN_EMAIL } from '../services/adminService';
 import { authApi, platformConfigApi } from '../services/apiService';
@@ -67,6 +69,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [publicModalTab, setPublicModalTab] = useState<PublicPageTab | null>(() => {
     if (typeof window === 'undefined') return null;
     const p = window.location.pathname.toLowerCase();
+    if (p === '/features' || p === '/all-features') return 'features';
     if (p === '/privacy-policy' || p === '/privacy') return 'privacy';
     if (p === '/terms' || p === '/terms-of-service') return 'terms';
     if (p === '/about') return 'about';
@@ -78,6 +81,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setPublicModalTab(tab);
     try {
       const pathMap: Record<PublicPageTab, string> = {
+        features: '/features',
         about: '/about',
         privacy: '/privacy-policy',
         terms: '/terms',
@@ -91,7 +95,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setPublicModalTab(null);
     try {
       const p = window.location.pathname.toLowerCase();
-      if (['/about', '/privacy-policy', '/privacy', '/terms', '/terms-of-service', '/contact'].includes(p)) {
+      if (['/features', '/all-features', '/about', '/privacy-policy', '/privacy', '/terms', '/terms-of-service', '/contact'].includes(p)) {
         window.history.pushState(null, '', '/');
       }
     } catch {}
@@ -776,48 +780,78 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="space-y-3">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
               <Sparkles className="w-4 h-4 text-emerald-400" />
-              <span>স্মার্ট ডিজিটাল খাতা ও POS সফটওয়্যার</span>
+              <span>৬টি ব্যবসা মোড • ডিজিটাল খাতা, POS, সমিতি ও গার্মেন্টস OT</span>
             </div>
             <h2 className="text-3xl xl:text-4xl font-black text-white leading-tight tracking-tight">
-              দোকানের দৈনন্দিন হিসাব <br />
+              দোকান থেকে সমিতি ও গার্মেন্টস <br />
               <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 bg-clip-text text-transparent">
-                ১০০% নির্ভুল ও সহজ
+                সব হিসাব এখন এক অ্যাপেই
               </span>
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              বাকি খাতা, নগদ বিক্রি, কাস্টমার তালিকা ও অটোমেটিক SMS তাগাদা পাঠান নিমেষেই। মোবাইল, কম্পিউটার বা ট্যাবলেট—সব ডিসপ্লেতেই সহজে ব্যবহারযোগ্য।
+              বাকি খাতা, বারকোড POS ও A4/থার্মাল মেমো প্রিন্ট, সমিতির ঋণ-কিস্তি ও মাঠকর্মী নিয়ন্ত্রণ, গার্মেন্টস কর্মীদের শ্রম আইন অনুযায়ী ওভারটাইম-বেতন হিসাব, ফার্মেসি-সার্ভিস-ডিলার মোড, SMS তাগাদা এবং মেসেঞ্জার লাইভ সাপোর্ট।
             </p>
           </div>
 
           {/* Feature List Cards */}
-          <div className="space-y-3">
-            <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30">
-                <Store className="w-5 h-5" />
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30">
+                <Store className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">ডিজিটাল খাতা ও দ্রুত POS বিক্রি</h4>
-                <p className="text-xs text-slate-400 mt-0.5">খুচরা ও বাকি বিক্রি, মেমো প্রিন্ট ও দৈনিক ক্যাশ হিসাব</p>
+                <h4 className="text-xs font-bold text-white">বাকি খাতা, POS ও ক্যাশবুক</h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">দোকান ও সাপ্লায়ার খাতা, বারকোড POS বিক্রি ও লাভ-ক্ষতি রিপোর্ট</p>
               </div>
             </div>
 
-            <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
-              <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0 border border-teal-500/30">
-                <Smartphone className="w-5 h-5" />
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+                <Landmark className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">ফ্রি SMS বাকি তাগাদা</h4>
-                <p className="text-xs text-slate-400 mt-0.5">এক ক্লিকে বকেয়া গ্রাহকদের মোবাইলে সরাসরি SMS তাগাদা</p>
+                <h4 className="text-xs font-bold text-white">সমিতি, ঋণ-কিস্তি ও মাঠকর্মী</h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">সদস্য-জামিনদার-নমিনি, কিস্তি-সঞ্চয় আদায় ও মাঠকর্মী কন্ট্রোল</p>
               </div>
             </div>
 
-            <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/30">
-                <ShieldCheck className="w-5 h-5" />
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+              <div className="w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center shrink-0 border border-cyan-500/30">
+                <Clock className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">১০০% ক্লাউড ডাটা নিরাপত্তা</h4>
-                <p className="text-xs text-slate-400 mt-0.5">মোবাইল হারালেও ডাটা নিরাপদ, ক্লাউডে আজীবন সংরক্ষিত</p>
+                <h4 className="text-xs font-bold text-white">গার্মেন্টস ওভারটাইম ও বেতন</h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">শ্রম আইন অনুযায়ী মূল ও মোট বেতন, দৈনিক OT ও পে-স্লিপ হিসাব</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+              <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center shrink-0 border border-purple-500/30">
+                <Pill className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-white">ফার্মেসি, ডিলার ও সার্ভিসিং</h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">ব্যাচ-মেয়াদ সতর্কতা, পাইকারি খাতা ও IMEI ওয়ারেন্টি ট্র্যাকিং</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+              <div className="w-9 h-9 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0 border border-teal-500/30">
+                <Printer className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-white">A4/থার্মাল প্রিন্ট ও SMS তাগাদা</h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">ব্লুটুথ রসিদ প্রিন্ট, QR ডিজিটাল মেমো ও অনুমোদিত SMS তাগাদা</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+              <div className="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/30">
+                <MessageCircle className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-white">মেসেঞ্জার সাপোর্ট ও ক্লাউড ব্যাকআপ</h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">রিয়েল-টাইম লাইভ চ্যাট ও আজীবন সুরক্ষিত Firebase ক্লাউড ডাটা</p>
               </div>
             </div>
           </div>
@@ -1874,31 +1908,70 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       </div>
     </div>
 
-    {/* Public Platform Information & AdSense-Compliant Footer (Visible on Mobile & Desktop) */}
-    <div className="w-full max-w-md lg:max-w-5xl xl:max-w-6xl mt-6 space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:hidden">
-        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
-          <h3 className="text-xs font-black text-emerald-400">ডিজিটাল খাতা ও POS</h3>
-          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-            বাকি খাতা, নগদ বিক্রি, ক্যাশ মেমো প্রিন্ট ও এক ক্লিকে SMS তাগাদা পাঠান সহজেই।
-          </p>
+    {/* Public Platform Features Directory & SEO-Rich Footer (Visible on Mobile & Desktop) */}
+    <section aria-label="TwingHisabi Features Overview" className="w-full max-w-md lg:max-w-5xl xl:max-w-6xl mt-7 space-y-4">
+      <div className="bg-slate-900/60 border border-slate-800/90 rounded-3xl p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm sm:text-base font-black text-white">
+              TwingHisabi-এর সকল আধুনিক ফিউচার ও সেবা
+            </h2>
+            <p className="text-[11px] sm:text-xs text-slate-400">
+              দোকানদার, ফার্মেসি, ডিলার, সার্ভিস সেন্টার, সমিতি/এনজিও এবং গার্মেন্টস কর্মীদের জন্য ৬টি বিশেষায়িত মোড
+            </p>
+          </div>
+          <a
+            href="/features"
+            onClick={(e) => {
+              e.preventDefault();
+              openPublicPage('features');
+            }}
+            className="text-xs font-bold text-emerald-400 hover:underline cursor-pointer"
+          >
+            বিস্তারিত দেখুন →
+          </a>
         </div>
-        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
-          <h3 className="text-xs font-black text-emerald-400">সমিতি ও গার্মেন্টস হিসাব</h3>
-          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-            ঋণ-কিস্তি, মাঠকর্মী হিসাব এবং শ্রম আইন অনুযায়ী গার্মেন্টস ওভারটাইম ও বেতন হিসাব।
-          </p>
-        </div>
-        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
-          <h3 className="text-xs font-black text-emerald-400">সুরক্ষিত ক্লাউড ব্যাকআপ</h3>
-          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-            সকল লেনদেনের তথ্য এনক্রিপ্টেড ক্লাউড ডাটাবেজে নিরাপদে সংরক্ষিত থাকে।
-          </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <h3 className="text-xs font-black text-emerald-400">বাকি খাতা, POS ও প্রিন্টিং</h3>
+            <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+              কাস্টমার ও মহাজন খাতা, বারকোড POS বিলিং, স্টক, লাভ-ক্ষতি এবং A4 ও 58mm/80mm ব্লুটুথ থার্মাল মেমো প্রিন্ট।
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <h3 className="text-xs font-black text-emerald-400">সমিতি, ঋণ-কিস্তি ও মাঠকর্মী</h3>
+            <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+              সদস্য-জামিনদার-নমিনি প্রোফাইল, দৈনিক/সাপ্তাহিক/মাসিক কিস্তি-সঞ্চয় ও মাঠকর্মীর রিয়েল-টাইম কালেকশন নিয়ন্ত্রণ।
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <h3 className="text-xs font-black text-emerald-400">গার্মেন্টস ওভারটাইম ও বেতন</h3>
+            <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+              বাংলাদেশ শ্রম আইন অনুযায়ী মূল ও মোট বেতন, দৈনিক হাজিরা, ওভারটাইম (OT) ঘন্টা ও টাকা, কর্তন এবং পে-স্লিপ হিসাব।
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <h3 className="text-xs font-black text-emerald-400">ফার্মেসি, সার্ভিস, SMS ও সাপোর্ট</h3>
+            <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+              ওষুধের ব্যাচ-মেয়াদ, সার্ভিস IMEI-ওয়ারেন্টি, অনুমোদিত SMS তাগাদা, মেসেঞ্জার লাইভ সাপোর্ট ও নিরাপদ ক্লাউড ব্যাকআপ।
+            </p>
+          </div>
         </div>
       </div>
 
       <footer className="bg-slate-900/70 border border-slate-800/90 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 font-bold">
+          <a
+            href="/features"
+            onClick={(e) => {
+              e.preventDefault();
+              openPublicPage('features');
+            }}
+            className="text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+          >
+            সকল ফিউচার (Features)
+          </a>
           <a
             href="/about"
             onClick={(e) => {
@@ -1944,7 +2017,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           © ২০২৬ TwingHisabi • twinginfobd@gmail.com
         </p>
       </footer>
-    </div>
+    </section>
 
     <PublicLegalPagesModal
       activeTab={publicModalTab}
