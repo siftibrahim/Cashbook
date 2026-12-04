@@ -17,7 +17,6 @@ import {
 } from '../utils/businessProfile';
 import {
   AlarmClock,
-  Award,
   BadgeCheck,
   Banknote,
   Calculator,
@@ -30,7 +29,6 @@ import {
   Copy,
   ExternalLink,
   Factory,
-  IdCard,
   Moon,
   Printer,
   Save,
@@ -39,8 +37,12 @@ import {
   Trash2,
   TrendingUp,
   Wallet,
-  XCircle,
 } from 'lucide-react';
+
+const STATUTORY_MED = 750;
+const STATUTORY_TRANS = 450;
+const STATUTORY_FOOD = 1250;
+const STATUTORY_TOTAL_ALLOWANCE = STATUTORY_MED + STATUTORY_TRANS + STATUTORY_FOOD; // 2450
 
 export const DEFAULT_GARMENTS_CONFIG: GarmentsSalaryConfig = {
   designation: '',
@@ -48,9 +50,9 @@ export const DEFAULT_GARMENTS_CONFIG: GarmentsSalaryConfig = {
   department: '',
   grossSalary: 0,
   basicFormulaMode: 'bd_law',
-  medicalAllowance: 0,
-  transportAllowance: 0,
-  foodAllowance: 0,
+  medicalAllowance: STATUTORY_MED,
+  transportAllowance: STATUTORY_TRANS,
+  foodAllowance: STATUTORY_FOOD,
   basicPercent: 0,
   customBasicSalary: 0,
   otRateMode: 'auto_bd_law',
@@ -168,9 +170,18 @@ export function computeGarmentsSalaryBreakdown(
   const daysInMonth = getDaysInMonth(year, monthIdx);
 
   const gross = Math.max(0, Number(config.grossSalary) || 0);
-  const med = Math.max(0, Number(config.medicalAllowance) || 0);
-  const trans = Math.max(0, Number(config.transportAllowance) || 0);
-  const food = Math.max(0, Number(config.foodAllowance) || 0);
+  const isBdLawMode = !config.basicFormulaMode || config.basicFormulaMode === 'bd_law';
+  const savedMed = Math.max(0, Number(config.medicalAllowance) || 0);
+  const savedTrans = Math.max(0, Number(config.transportAllowance) || 0);
+  const savedFood = Math.max(0, Number(config.foodAllowance) || 0);
+  const hasSavedAllowances = savedMed + savedTrans + savedFood > 0;
+
+  // Bangladesh Labour Gazette statutory allowances (750 + 450 + 1250 = 2450)
+  const useStatutory = isBdLawMode || !hasSavedAllowances;
+  const med = useStatutory ? (gross > STATUTORY_TOTAL_ALLOWANCE ? STATUTORY_MED : 0) : savedMed;
+  const trans = useStatutory ? (gross > STATUTORY_TOTAL_ALLOWANCE ? STATUTORY_TRANS : 0) : savedTrans;
+  const food = useStatutory ? (gross > STATUTORY_TOTAL_ALLOWANCE ? STATUTORY_FOOD : 0) : savedFood;
+  const totalAllowances = med + trans + food;
 
   let basicSalary = 0;
   let houseRent = 0;
@@ -178,20 +189,23 @@ export function computeGarmentsSalaryBreakdown(
   if (gross <= 0) {
     basicSalary = config.basicFormulaMode === 'custom' ? Math.max(0, Number(config.customBasicSalary) || 0) : 0;
     houseRent = 0;
-  } else if (config.basicFormulaMode === 'bd_law') {
-    basicSalary = Math.max(0, Math.round((gross - (med + trans + food)) / 1.5));
-    houseRent = Math.max(0, gross - basicSalary - med - trans - food);
-  } else if (config.basicFormulaMode === 'percent') {
+  } else if (config.basicFormulaMode === 'percent' && Number(config.basicPercent) > 0) {
     const pct = Math.min(100, Math.max(0, Number(config.basicPercent) || 0));
-    basicSalary = pct > 0 ? Math.round((gross * pct) / 100) : 0;
-    houseRent = Math.max(0, gross - basicSalary - med - trans - food);
-  } else {
+    basicSalary = Math.round((gross * pct) / 100);
+    houseRent = Math.max(0, gross - basicSalary - totalAllowances);
+  } else if (config.basicFormulaMode === 'custom' && Number(config.customBasicSalary) > 0) {
     basicSalary = Math.max(0, Number(config.customBasicSalary) || 0);
-    houseRent = Math.max(0, gross - basicSalary - med - trans - food);
+    houseRent = Math.max(0, gross - basicSalary - totalAllowances);
+  } else {
+    // Bangladesh Labour Act Formula: Gross = Basic + 50% House Rent + 2450 Allowances
+    const taxableBase = gross - totalAllowances;
+    basicSalary = Math.max(0, Math.round((taxableBase > 0 ? taxableBase : gross) / 1.5));
+    houseRent = Math.max(0, gross - basicSalary - totalAllowances);
   }
 
+  // Bangladesh Labour Act Section 108: OT Rate = (Basic / 208) * 2 = Basic / 104
   const otRate =
-    config.otRateMode === 'custom'
+    config.otRateMode === 'custom' && Number(config.customOtRate) > 0
       ? Math.max(0, Number(config.customOtRate) || 0)
       : basicSalary > 0
       ? Number((basicSalary / 104).toFixed(2))
@@ -234,57 +248,31 @@ export function computeGarmentsSalaryBreakdown(
   const totalTiffinBill = Math.round(tiffinDays * (Number(config.tiffinBillPerDay) || 0));
   const totalNightBill = Math.round(nightDays * (Number(config.nightBillPerDay) || 0));
   const totalOffdayBonus = Math.round(offdayDutyDays * (Number(config.offdayDutyBonus) || 0));
+  const totalBills = totalTiffinBill + totalNightBill + totalOffdayBonus + totalExtraAllowance;
 
-  const configuredBonus = Math.max(0, Number(config.attendanceBonus) || 0);
+  // Attendance bonus is intentionally NOT pre-added (1 absence forfeits it)
+  const configuredBonus = 0;
+  const earnedAttendanceBonus = 0;
   const loggedDaysCount = presentDays + offdayDutyDays + absentDays + leaveDays + holidayDays;
-  let earnedAttendanceBonus = 0;
-  if (configuredBonus > 0 && loggedDaysCount > 0) {
-    if (config.attendanceBonusRule === 'strict_zero_absent') {
-      earnedAttendanceBonus = absentDays === 0 ? configuredBonus : 0;
-    } else if (config.attendanceBonusRule === 'reduce_per_absent') {
-      earnedAttendanceBonus = Math.max(0, Math.round(configuredBonus * (1 - absentDays * 0.5)));
-    } else {
-      earnedAttendanceBonus = configuredBonus;
-    }
-  }
 
-  let absentDeduction = 0;
-  if (absentDays > 0 && gross > 0) {
-    if (config.absentDeductionMode === 'basic_per_30') {
-      absentDeduction = Math.round((basicSalary / 30) * absentDays);
-    } else if (config.absentDeductionMode === 'gross_per_30') {
-      absentDeduction = Math.round((gross / 30) * absentDays);
-    } else {
-      absentDeduction = Math.round((gross / Math.max(1, daysInMonth)) * absentDays);
-    }
-  }
+  // Bangladesh Labour Act absent deduction: Basic / 30 per absent day
+  const absentDeduction =
+    absentDays > 0 && (basicSalary > 0 || gross > 0)
+      ? Math.round(((basicSalary > 0 ? basicSalary : gross) / 30) * absentDays)
+      : 0;
 
-  // Real earned salary strictly based on logged attendance days & OT so far
   const coveredDays = presentDays + offdayDutyDays + leaveDays + holidayDays;
   const earnedBaseSalary =
     gross > 0 && coveredDays > 0
       ? Math.min(gross, Math.round((gross / Math.max(1, daysInMonth)) * coveredDays))
       : 0;
 
-  const earnedTillNowGross =
-    earnedBaseSalary +
-    totalOtAmount +
-    totalTiffinBill +
-    totalNightBill +
-    totalOffdayBonus +
-    totalExtraAllowance;
-  const earnedTillNowNet = Math.max(0, earnedTillNowGross - totalAdvanceTaken);
+  // "এখন পর্যন্ত অর্জিত আয়": strictly cumulative daily OT pay + tiffin/night bills (no premature monthly bonus)
+  const earnedTillNowGross = totalOtAmount + totalBills;
+  const earnedTillNowNet = Math.max(0, earnedTillNowGross);
 
-  // Full-month projected net salary (Gross + logged OT + configured/earned bonus + bills - deductions)
-  const totalEarnings =
-    gross +
-    totalOtAmount +
-    earnedAttendanceBonus +
-    totalTiffinBill +
-    totalNightBill +
-    totalOffdayBonus +
-    totalExtraAllowance;
-
+  // Full-month payable salary (Fixed Gross + Cumulative OT + Bills - Absent Deduction - Advance)
+  const totalEarnings = gross + totalOtAmount + totalBills;
   const totalDeductions = absentDeduction + totalAdvanceTaken;
   const netPayableSalary = Math.max(0, totalEarnings - totalDeductions);
 
@@ -293,6 +281,10 @@ export function computeGarmentsSalaryBreakdown(
     gross,
     basicSalary,
     houseRent,
+    med,
+    trans,
+    food,
+    totalAllowances,
     otRate,
     monthEntries,
     presentDays,
@@ -314,6 +306,7 @@ export function computeGarmentsSalaryBreakdown(
     totalNightBill,
     totalOffdayBonus,
     totalExtraAllowance,
+    totalBills,
     earnedAttendanceBonus,
     absentDeduction,
     totalAdvanceTaken,
@@ -529,21 +522,26 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
     try {
       const sanitized: GarmentsSalaryConfig = {
         ...cfgDraft,
+        designation: '',
+        cardNo: '',
+        department: '',
         grossSalary: Math.max(0, Number(cfgDraft.grossSalary) || 0),
-        medicalAllowance: Math.max(0, Number(cfgDraft.medicalAllowance) || 0),
-        transportAllowance: Math.max(0, Number(cfgDraft.transportAllowance) || 0),
-        foodAllowance: Math.max(0, Number(cfgDraft.foodAllowance) || 0),
-        basicPercent: Math.min(100, Math.max(0, Number(cfgDraft.basicPercent) || 0)),
-        customBasicSalary: Math.max(0, Number(cfgDraft.customBasicSalary) || 0),
+        basicFormulaMode: 'bd_law',
+        medicalAllowance: STATUTORY_MED,
+        transportAllowance: STATUTORY_TRANS,
+        foodAllowance: STATUTORY_FOOD,
+        basicPercent: 0,
+        customBasicSalary: 0,
         customOtRate: Math.max(0, Number(cfgDraft.customOtRate) || 0),
         regularDutyHours: Math.max(1, Number(cfgDraft.regularDutyHours) || 8),
         lunchBreakHours: Math.max(0, Number(cfgDraft.lunchBreakHours) || 0),
-        attendanceBonus: Math.max(0, Number(cfgDraft.attendanceBonus) || 0),
+        attendanceBonus: 0,
         tiffinBillPerDay: Math.max(0, Number(cfgDraft.tiffinBillPerDay) || 0),
         tiffinMinOtHours: Math.max(0.5, Number(cfgDraft.tiffinMinOtHours) || 2),
         nightBillPerDay: Math.max(0, Number(cfgDraft.nightBillPerDay) || 0),
         nightMinOtHours: Math.max(0.5, Number(cfgDraft.nightMinOtHours) || 4),
         offdayDutyBonus: Math.max(0, Number(cfgDraft.offdayDutyBonus) || 0),
+        absentDeductionMode: 'basic_per_30',
         updatedAt: Date.now(),
       };
       await onUpdateGarmentsData(sanitized, entries);
@@ -558,26 +556,21 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
   const handleCopyPayslip = async () => {
     const lines = [
       `📄 মাসিক বেতন ও ওভারটাইম স্লিপ (${selMonthName})`,
-      `কারখানা: ${store.name || 'গার্মেন্টস কারখানা'}`,
-      `নাম: ${store.owner || 'শ্রমিক'} ${config.designation ? `(${config.designation})` : ''}`,
-      config.cardNo ? `কার্ড নং: ${config.cardNo}` : '',
+      `প্রতিষ্ঠান: ${store.name || 'গার্মেন্টস কারখানা'}`,
+      `নাম: ${store.owner || 'শ্রমিক'}`,
       `--------------------------------`,
       `মোট নির্ধারিত বেতন (Gross): ${currency}${formatMoney(summary.gross)}`,
       `মূল বেতন (Basic): ${currency}${formatMoney(summary.basicSalary)}`,
-      `ওভারটাইম রেট: ${currency}${summary.otRate}/ঘণ্টা`,
+      `ওভারটাইম রেট (শ্রম আইন): ${currency}${summary.otRate}/ঘণ্টা`,
       `মোট উপস্থিত: ${summary.presentDays} দিন | অফ-ডে ডিউটি: ${summary.offdayDutyDays} দিন | অনুপস্থিত: ${summary.absentDays} দিন`,
-      `এখন পর্যন্ত অর্জিত বেতন (${summary.coveredDays}/${summary.daysInMonth} দিন): ${currency}${formatMoney(summary.earnedBaseSalary)}`,
       `মোট ওভারটাইম: ${summary.totalOtHours} ঘণ্টা = ${currency}${formatMoney(summary.totalOtAmount)}`,
-      summary.earnedAttendanceBonus > 0 ? `হাজিরা বোনাস: ${currency}${formatMoney(summary.earnedAttendanceBonus)}` : '',
       summary.totalTiffinBill > 0 ? `টিফিন বিল (${summary.tiffinDays} দিন): ${currency}${formatMoney(summary.totalTiffinBill)}` : '',
       summary.totalNightBill > 0 ? `নাইট বিল (${summary.nightDays} দিন): ${currency}${formatMoney(summary.totalNightBill)}` : '',
-      summary.totalOffdayBonus > 0 ? `অফ-ডে বোনাস: ${currency}${formatMoney(summary.totalOffdayBonus)}` : '',
-      summary.totalExtraAllowance > 0 ? `অতিরিক্ত ভাতা: ${currency}${formatMoney(summary.totalExtraAllowance)}` : '',
       summary.absentDeduction > 0 ? `অনুপস্থিতি কর্তন: -${currency}${formatMoney(summary.absentDeduction)}` : '',
       summary.totalAdvanceTaken > 0 ? `অগ্রিম নেওয়া: -${currency}${formatMoney(summary.totalAdvanceTaken)}` : '',
       `--------------------------------`,
-      `এখন পর্যন্ত প্রকৃত অর্জিত নিট: ${currency}${formatMoney(summary.earnedTillNowNet)}`,
-      `পূর্ণ মাসের নিট বেতন (গ্রস + OT): ${currency}${formatMoney(summary.netPayableSalary)}`,
+      `এখন পর্যন্ত অর্জিত ওভারটাইম ও বিল: ${currency}${formatMoney(summary.earnedTillNowNet)} (${summary.totalOtHours} ঘণ্টা OT)`,
+      `মাস শেষে মোট প্রাপ্য (গ্রস + OT - কর্তন): ${currency}${formatMoney(summary.netPayableSalary)}`,
     ].filter(Boolean);
 
     try {
@@ -762,30 +755,36 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
             </span>
           </div>
 
-          {/* Tiffin & Night Bill Toggles */}
-          <div className="flex flex-wrap gap-3 pt-1">
-            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
-              <input
-                type="checkbox"
-                checked={hasTiffin}
-                onChange={(e) => setHasTiffin(e.target.checked)}
-                className="rounded text-emerald-600 focus:ring-emerald-500"
-              />
-              <Coffee className="w-3.5 h-3.5 text-amber-600" />
-              <span>টিফিন বিল ({currency}{config.tiffinBillPerDay || 0})</span>
-            </label>
+          {/* Tiffin & Night Bill Toggles (only shown if configured > 0) */}
+          {((config.tiffinBillPerDay || 0) > 0 || (config.nightBillPerDay || 0) > 0) && (
+            <div className="flex flex-wrap gap-3 pt-1">
+              {(config.tiffinBillPerDay || 0) > 0 && (
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={hasTiffin}
+                    onChange={(e) => setHasTiffin(e.target.checked)}
+                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <Coffee className="w-3.5 h-3.5 text-amber-600" />
+                  <span>টিফিন বিল ({currency}{config.tiffinBillPerDay})</span>
+                </label>
+              )}
 
-            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
-              <input
-                type="checkbox"
-                checked={hasNightBill}
-                onChange={(e) => setHasNightBill(e.target.checked)}
-                className="rounded text-indigo-600 focus:ring-indigo-500"
-              />
-              <Moon className="w-3.5 h-3.5 text-indigo-600" />
-              <span>নাইট বিল ({currency}{config.nightBillPerDay || 0})</span>
-            </label>
-          </div>
+              {(config.nightBillPerDay || 0) > 0 && (
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={hasNightBill}
+                    onChange={(e) => setHasNightBill(e.target.checked)}
+                    className="rounded text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <Moon className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>নাইট বিল ({currency}{config.nightBillPerDay})</span>
+                </label>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -887,8 +886,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100/80 truncate">
-                {store.owner || 'কর্মী'} {config.designation ? `• ${config.designation}` : ''}{' '}
-                {config.cardNo ? `• কার্ড: ${config.cardNo}` : ''}
+                {store.owner || 'কর্মী'} • সহজ ওভারটাইম ও হাজিরা হিসাব
               </p>
             </div>
           </div>
@@ -915,77 +913,52 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
           </div>
         </div>
 
-        {/* Live Real Salary Highlight */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3.5">
-          <div className="col-span-2 sm:col-span-1 bg-white/10 backdrop-blur-xs rounded-2xl p-3 border border-white/15">
-            <p className="text-[10.5px] text-emerald-200 font-bold flex items-center gap-1">
+        {/* Live Real Cumulative OT & Salary Highlight (3 Clean Cards, No ID/Bonus Clutter) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3.5">
+          <div className="bg-white/12 backdrop-blur-xs rounded-2xl p-3.5 border border-white/20">
+            <p className="text-[11px] text-emerald-200 font-bold flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>এখন পর্যন্ত অর্জিত আয়</span>
+              <span>এখন পর্যন্ত অর্জিত আয় (OT)</span>
             </p>
-            <p className="text-xl sm:text-2xl font-black text-white mt-0.5 tracking-tight">
+            <p className="text-2xl sm:text-3xl font-black text-white mt-0.5 tracking-tight">
               {currency}{formatMoney(summary.earnedTillNowNet)}
             </p>
-            <p className="text-[10px] text-emerald-100/85 mt-0.5 leading-snug">
-              {summary.gross > 0 ? (
-                <>
-                  নির্ধারিত গ্রস: {currency}{formatMoney(summary.gross)} • পূর্ণ মাস: {currency}{formatMoney(summary.netPayableSalary)}
-                </>
-              ) : (
-                <span className="text-amber-200 font-bold">বেতন সেটআপ থেকে মাসিক বেতন দিন</span>
-              )}
+            <p className="text-[10.5px] text-emerald-100/90 mt-1 leading-snug">
+              {summary.totalOtHours > 0
+                ? `${summary.totalOtHours} ঘণ্টা ওভারটাইম ${summary.totalBills > 0 ? `+ বিল ${currency}${formatMoney(summary.totalBills)}` : 'জমা হয়েছে'}`
+                : 'প্রতিদিনের ওভারটাইম যোগ করলে এখানে মোট টাকা জমবে'}
             </p>
           </div>
 
-          <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-            <p className="text-[10.5px] text-amber-200 font-bold flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
-              <span>মোট ওভারটাইম (OT)</span>
-            </p>
-            <p className="text-lg sm:text-xl font-black text-white mt-0.5">
-              {summary.totalOtHours} ঘণ্টা
-            </p>
-            <p className="text-[10px] text-amber-200 font-bold mt-0.5">
-              {summary.otRate > 0 ? `আয়: ${currency}${formatMoney(summary.totalOtAmount)}` : 'OT রেট সেট করা নেই'}
-            </p>
-          </div>
+          <div className="grid grid-cols-2 sm:col-span-2 gap-2.5">
+            <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
+              <p className="text-[10.5px] text-amber-200 font-bold flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                <span>মোট ওভারটাইম (OT)</span>
+              </p>
+              <p className="text-xl font-black text-white mt-0.5">
+                {summary.totalOtHours} ঘণ্টা
+              </p>
+              <p className="text-[10.5px] text-amber-200 font-bold mt-1">
+                {summary.otRate > 0
+                  ? `রেট: ${currency}${summary.otRate}/ঘণ্টা`
+                  : 'বেতন সেটআপ থেকে মাসিক বেতন দিন'}
+              </p>
+            </div>
 
-          <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-            <p className="text-[10.5px] text-sky-200 font-bold flex items-center gap-1">
-              <Award className="w-3.5 h-3.5" />
-              <span>বোনাস ও বিল</span>
-            </p>
-            <p className="text-lg sm:text-xl font-black text-white mt-0.5">
-              {currency}
-              {formatMoney(
-                summary.earnedAttendanceBonus +
-                  summary.totalTiffinBill +
-                  summary.totalNightBill +
-                  summary.totalOffdayBonus +
-                  summary.totalExtraAllowance
-              )}
-            </p>
-            <p className="text-[10px] text-sky-100/80 mt-0.5">
-              {summary.configuredBonus <= 0
-                ? 'বোনাস: সেট করা নেই'
-                : summary.loggedDaysCount === 0
-                ? `বোনাস: ${currency}${formatMoney(summary.configuredBonus)}`
-                : summary.earnedAttendanceBonus > 0
-                ? `বোনাস: ✅ ${currency}${formatMoney(summary.earnedAttendanceBonus)}`
-                : 'বোনাস: ❌ কাটা গেছে'}
-            </p>
-          </div>
-
-          <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-            <p className="text-[10.5px] text-emerald-200 font-bold flex items-center gap-1">
-              <BadgeCheck className="w-3.5 h-3.5" />
-              <span>হাজিরা সারসংক্ষেপ</span>
-            </p>
-            <p className="text-sm sm:text-base font-black text-white mt-1">
-              উপ: {summary.presentDays + summary.offdayDutyDays} দিন • অনু: {summary.absentDays}
-            </p>
-            <p className="text-[10px] text-rose-200 mt-0.5">
-              কর্তন/অগ্রিম: -{currency}{formatMoney(summary.totalDeductions)}
-            </p>
+            <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
+              <p className="text-[10.5px] text-emerald-200 font-bold flex items-center gap-1">
+                <BadgeCheck className="w-3.5 h-3.5" />
+                <span>মাসিক বেতন ও হাজিরা</span>
+              </p>
+              <p className="text-lg font-black text-white mt-0.5">
+                {currency}{formatMoney(summary.gross > 0 ? summary.netPayableSalary : 0)}
+              </p>
+              <p className="text-[10px] text-emerald-100/85 mt-1">
+                উপ: {summary.presentDays + summary.offdayDutyDays} দিন • অনু: {summary.absentDays} দিন
+                {summary.totalDeductions > 0 ? ` • কর্তন: -${currency}${formatMoney(summary.totalDeductions)}` : ''}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -1158,45 +1131,33 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3 text-xs">
               <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
                 <div className="flex justify-between">
-                  <span className="text-slate-600">মাসিক গ্রস বেতন (নির্ধারিত):</span>
+                  <span className="text-slate-600">মাসিক গ্রস বেতন:</span>
                   <span className="font-bold text-slate-900">{currency}{formatMoney(summary.gross)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">মূল বেতন (Basic):</span>
+                  <span className="text-slate-600">মূল বেতন (বেসিক):</span>
                   <span className="font-bold text-slate-700">{currency}{formatMoney(summary.basicSalary)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">OT রেট (প্রতি ঘণ্টা):</span>
-                  <span className="font-bold text-emerald-700">{currency}{summary.otRate}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">অর্জিত বেতন ({summary.coveredDays}/{summary.daysInMonth} দিন):</span>
-                  <span className="font-black text-slate-900">{currency}{formatMoney(summary.earnedBaseSalary)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">ওভারটাইম আয় ({summary.totalOtHours} ঘ.):</span>
-                  <span className="font-black text-emerald-700">+ {currency}{formatMoney(summary.totalOtAmount)}</span>
+                  <span className="text-slate-600">OT রেট (শ্রম আইন):</span>
+                  <span className="font-bold text-emerald-700">{currency}{summary.otRate}/ঘণ্টা</span>
                 </div>
               </div>
 
               <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
                 <div className="flex justify-between">
-                  <span className="text-slate-600">হাজিরা বোনাস:</span>
-                  <span className="font-bold text-emerald-700">+ {currency}{formatMoney(summary.earnedAttendanceBonus)}</span>
+                  <span className="text-slate-600">মোট ওভারটাইম ({summary.totalOtHours} ঘণ্টা):</span>
+                  <span className="font-black text-emerald-700">+ {currency}{formatMoney(summary.totalOtAmount)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">টিফিন, নাইট ও অন্যান্য ভাতা:</span>
+                  <span className="text-slate-600">টিফিন ও নাইট বিল:</span>
                   <span className="font-bold text-emerald-700">
-                    + {currency}{formatMoney(summary.totalTiffinBill + summary.totalNightBill + summary.totalOffdayBonus + summary.totalExtraAllowance)}
+                    + {currency}{formatMoney(summary.totalBills)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">অনুপস্থিতি কর্তন ({summary.absentDays} দিন):</span>
-                  <span className="font-bold text-rose-600">- {currency}{formatMoney(summary.absentDeduction)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">অগ্রিম নেওয়া টাকা:</span>
-                  <span className="font-bold text-rose-600">- {currency}{formatMoney(summary.totalAdvanceTaken)}</span>
+                  <span className="text-slate-600">অনুপস্থিতি ও অগ্রিম কর্তন:</span>
+                  <span className="font-bold text-rose-600">- {currency}{formatMoney(summary.totalDeductions)}</span>
                 </div>
               </div>
             </div>
@@ -1204,8 +1165,8 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-black text-emerald-950 block">এখন পর্যন্ত প্রকৃত অর্জিত</span>
-                  <span className="text-[10.5px] text-emerald-800">{summary.coveredDays} দিন + {summary.totalOtHours} ঘ. OT (অগ্রিম বাদে)</span>
+                  <span className="text-xs font-black text-emerald-950 block">এখন পর্যন্ত অর্জিত আয় (OT)</span>
+                  <span className="text-[10.5px] text-emerald-800">{summary.totalOtHours} ঘণ্টা ওভারটাইম {summary.totalBills > 0 ? `+ বিল` : ''}</span>
                 </div>
                 <span className="text-base sm:text-lg font-black text-emerald-700">
                   {currency}{formatMoney(summary.earnedTillNowNet)}
@@ -1213,8 +1174,8 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
               </div>
               <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-black text-teal-950 block">পূর্ণ মাসের হিসাব</span>
-                  <span className="text-[10.5px] text-teal-800">নির্ধারিত গ্রস + OT + বোনাস/বিল - কর্তন</span>
+                  <span className="text-xs font-black text-teal-950 block">মাস শেষে মোট প্রাপ্য</span>
+                  <span className="text-[10.5px] text-teal-800">গ্রস বেতন + ওভারটাইম - কর্তন</span>
                 </div>
                 <span className="text-base sm:text-lg font-black text-teal-800">
                   {currency}{formatMoney(summary.netPayableSalary)}
@@ -1427,7 +1388,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         </div>
       )}
 
-      {/* MODE 3: SALARY STRUCTURE, OT FORMULA SETUP & PAYSLIP */}
+      {/* MODE 3: SIMPLE LABOUR-LAW SALARY & OT SETUP */}
       {mode === 'salary' && (
         <form
           onSubmit={handleSaveSalaryConfig}
@@ -1436,12 +1397,12 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 text-[#004D40] flex items-center justify-center">
-                <IdCard className="w-5 h-5" />
+                <Calculator className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-800">বেতন কাঠামো ও ওভারটাইম নিয়ম সেটআপ</h3>
+                <h3 className="text-sm font-black text-slate-800">সহজ বেতন ও ওভারটাইম সেটআপ</h3>
                 <p className="text-[11px] text-slate-500">
-                  বাংলাদেশ শ্রম আইন অনুযায়ী স্বয়ংক্রিয় বেসিক ও OT রেট অথবা কাস্টম হিসাব সেট করুন
+                  মাসিক বেতন লিখলেই বাংলাদেশ শ্রম আইন অনুযায়ী বেসিক ও OT রেট অটো হিসাব হবে
                 </p>
               </div>
             </div>
@@ -1460,200 +1421,71 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                 className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#004D40] border border-teal-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>স্লিপ প্রিন্ট</span>
+                <span>প্রিন্ট</span>
               </button>
             </div>
           </div>
 
-          {/* Worker Identity Info */}
+          {/* Step 1: Monthly Gross Salary */}
+          <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+            <div>
+              <label className="block text-xs sm:text-sm font-black text-slate-900 mb-1.5">
+                ১. আপনার মাসিক মোট বেতন কত? ({currency})
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={cfgDraft.grossSalary || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    grossSalary: Math.max(0, Number(e.target.value) || 0),
+                    basicFormulaMode: 'bd_law',
+                    medicalAllowance: STATUTORY_MED,
+                    transportAllowance: STATUTORY_TRANS,
+                    foodAllowance: STATUTORY_FOOD,
+                  })
+                }
+                placeholder="যেমন: 21500"
+                className="w-full px-3.5 py-3 rounded-xl border-2 border-emerald-500 bg-white text-base font-black text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              />
+            </div>
+
+            {/* Auto BD Labour Law Breakdown */}
+            <div className="p-3 rounded-xl bg-white border border-emerald-200 space-y-1.5 text-xs">
+              <p className="text-[11px] font-black text-emerald-800">
+                🇧🇩 বাংলাদেশ শ্রম আইন ও গেজেট অনুযায়ী স্বয়ংক্রিয় হিসাব:
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                  <span className="text-[10px] text-slate-500 block">মূল বেতন (বেসিক)</span>
+                  <strong className="text-slate-900">{currency}{formatMoney(draftSummary.basicSalary)}</strong>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                  <span className="text-[10px] text-slate-500 block">বাড়ি ভাড়া (৫০%)</span>
+                  <strong className="text-slate-900">{currency}{formatMoney(draftSummary.houseRent)}</strong>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                  <span className="text-[10px] text-slate-500 block">চিকিৎসা+যাতায়াত+খাদ্য</span>
+                  <strong className="text-slate-900">{currency}{formatMoney(draftSummary.totalAllowances)}</strong>
+                </div>
+                <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+                  <span className="text-[10px] text-emerald-700 font-bold block">প্রতি ঘণ্টা OT রেট</span>
+                  <strong className="text-emerald-800">{currency}{draftSummary.otRate}/ঘণ্টা</strong>
+                </div>
+              </div>
+              <p className="text-[10.5px] text-slate-500 pt-1">
+                • সূত্র: মূল বেতন = (মোট বেতন - ২,৪৫০) ÷ ১.৫ • ওভারটাইম রেট = মূল বেতন ÷ ১০৪ (দ্বিগুণ হার) • অনুপস্থিতি কর্তন = মূল বেতন ÷ ৩০ দিন।
+              </p>
+            </div>
+          </div>
+
+          {/* Step 2: Optional Custom OT Rate & Bills */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">পদবি (Designation)</label>
-              <input
-                type="text"
-                value={cfgDraft.designation || ''}
-                onChange={(e) => setCfgDraft({ ...cfgDraft, designation: e.target.value })}
-                placeholder="যেমন: সুইং অপারেটর"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">আইডি / কার্ড নং</label>
-              <input
-                type="text"
-                value={cfgDraft.cardNo || ''}
-                onChange={(e) => setCfgDraft({ ...cfgDraft, cardNo: e.target.value })}
-                placeholder="যেমন: G-1045"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">বিভাগ / লাইন</label>
-              <input
-                type="text"
-                value={cfgDraft.department || ''}
-                onChange={(e) => setCfgDraft({ ...cfgDraft, department: e.target.value })}
-                placeholder="যেমন: সুইং লাইন-৩"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
-              />
-            </div>
-          </div>
-
-          {/* Gross & Basic Salary Calculator */}
-          <div className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-black text-slate-800 mb-1">
-                  মোট মাসিক বেতন / গ্রস স্যালারি ({currency})
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfgDraft.grossSalary || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, grossSalary: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  placeholder="আপনার আসল মাসিক বেতন লিখুন"
-                  className="w-full px-3 py-2.5 rounded-xl border-2 border-emerald-400 bg-white text-sm font-black text-emerald-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black text-slate-800 mb-1">
-                  মূল বেতন (Basic) হিসাবের পদ্ধতি
-                </label>
-                <select
-                  value={cfgDraft.basicFormulaMode}
-                  onChange={(e) =>
-                    setCfgDraft({
-                      ...cfgDraft,
-                      basicFormulaMode: e.target.value as GarmentsSalaryConfig['basicFormulaMode'],
-                    })
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
-                >
-                  <option value="bd_law">🇧🇩 শ্রম আইন ফর্মুলা ((গ্রস - ভাতা) ÷ ১.৫)</option>
-                  <option value="percent">📊 শতাংশ হারে (গ্রস-এর %)</option>
-                  <option value="custom">✏️ নিজে বেসিক লিখে দিন</option>
-                </select>
-              </div>
-            </div>
-
-            {cfgDraft.basicFormulaMode === 'bd_law' && (
-              <div className="space-y-2">
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">চিকিৎসা ভাতা</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={cfgDraft.medicalAllowance || ''}
-                      onChange={(e) =>
-                        setCfgDraft({ ...cfgDraft, medicalAllowance: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      placeholder="0"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">যাতায়াত ভাতা</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={cfgDraft.transportAllowance || ''}
-                      onChange={(e) =>
-                        setCfgDraft({ ...cfgDraft, transportAllowance: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      placeholder="0"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-bold text-slate-600 mb-1">খাদ্য ভাতা</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={cfgDraft.foodAllowance || ''}
-                      onChange={(e) =>
-                        setCfgDraft({ ...cfgDraft, foodAllowance: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      placeholder="0"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCfgDraft({
-                      ...cfgDraft,
-                      medicalAllowance: 750,
-                      transportAllowance: 450,
-                      foodAllowance: 1250,
-                    })
-                  }
-                  className="text-[11px] font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-lg transition cursor-pointer"
-                >
-                  + সরকারি গেজেট ভাতা (৭৫০ + ৪৫০ + ১২৫০) বসান
-                </button>
-              </div>
-            )}
-
-            {cfgDraft.basicFormulaMode === 'percent' && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  বেসিক শতাংশ (%) — যেমন: 60%
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={cfgDraft.basicPercent || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, basicPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })
-                  }
-                  placeholder="যেমন: 60"
-                  className="w-full sm:w-48 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold"
-                />
-              </div>
-            )}
-
-            {cfgDraft.basicFormulaMode === 'custom' && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  নির্ধারিত মূল বেতন (Basic {currency})
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfgDraft.customBasicSalary || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, customBasicSalary: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  placeholder="আপনার আসল বেসিক লিখুন"
-                  className="w-full sm:w-48 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold"
-                />
-              </div>
-            )}
-
-            {/* Live Preview Strip */}
-            <div className="p-2.5 rounded-xl bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span>
-                মূল বেতন (Basic): <strong className="text-slate-900">{currency}{formatMoney(draftSummary.basicSalary)}</strong>
-              </span>
-              <span>
-                বাড়ি ভাড়া: <strong className="text-slate-800">{currency}{formatMoney(draftSummary.houseRent)}</strong>
-              </span>
-              <span>
-                OT রেট: <strong className="text-emerald-700">{currency}{draftSummary.otRate}/ঘণ্টা</strong>
-              </span>
-            </div>
-          </div>
-
-          {/* OT Rate, Bonus & Allowances */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">ওভারটাইম রেট হিসাব</label>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                OT রেট পদ্ধতি
+              </label>
               <select
                 value={cfgDraft.otRateMode}
                 onChange={(e) =>
@@ -1662,17 +1494,17 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                     otRateMode: e.target.value as GarmentsSalaryConfig['otRateMode'],
                   })
                 }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white"
               >
-                <option value="auto_bd_law">স্বয়ংক্রিয় দ্বিগুণ হার (Basic ÷ ১০৪)</option>
-                <option value="custom">কাস্টম OT রেট (নিজে সেট করুন)</option>
+                <option value="auto_bd_law">অটো শ্রম আইন (বেসিক ÷ ১০৪)</option>
+                <option value="custom">নিজে OT রেট লিখে দিন</option>
               </select>
             </div>
 
-            {cfgDraft.otRateMode === 'custom' ? (
+            {cfgDraft.otRateMode === 'custom' && (
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  কাস্টম প্রতি ঘণ্টা OT রেট ({currency})
+                  প্রতি ঘণ্টা OT রেট ({currency})
                 </label>
                 <input
                   type="number"
@@ -1682,179 +1514,43 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                   onChange={(e) =>
                     setCfgDraft({ ...cfgDraft, customOtRate: Math.max(0, Number(e.target.value) || 0) })
                   }
-                  placeholder="প্রতি ঘণ্টা OT রেট"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  হাজিরা বোনাস ({currency})
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfgDraft.attendanceBonus || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, attendanceBonus: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  placeholder="0 (থাকলে লিখুন)"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-              </div>
-            )}
-
-            {cfgDraft.otRateMode === 'custom' && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  হাজিরা বোনাস ({currency})
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfgDraft.attendanceBonus || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, attendanceBonus: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  placeholder="0 (থাকলে লিখুন)"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  placeholder="যেমন: 120"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">হাজিরা বোনাস শর্ত</label>
-              <select
-                value={cfgDraft.attendanceBonusRule}
-                onChange={(e) =>
-                  setCfgDraft({
-                    ...cfgDraft,
-                    attendanceBonusRule: e.target.value as GarmentsSalaryConfig['attendanceBonusRule'],
-                  })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
-              >
-                <option value="strict_zero_absent">১ দিন অনুপস্থিত থাকলে বোনাস কাটা যাবে</option>
-                <option value="reduce_per_absent">প্রতি অনুপস্থিতিতে ৫০% বোনাস কমবে</option>
-                <option value="always">সবসময় সম্পূর্ণ বোনাস যোগ হবে</option>
-              </select>
-            </div>
-
-            <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                টিফিন বিল ({currency}/দিন) ও ন্যূনতম OT ঘণ্টা
+                টিফিন বিল ({currency}/দিন - ঐচ্ছিক)
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  value={cfgDraft.tiffinBillPerDay || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, tiffinBillPerDay: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  placeholder="টাকা (0)"
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={cfgDraft.tiffinMinOtHours || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, tiffinMinOtHours: Math.max(0.5, Number(e.target.value) || 2) })
-                  }
-                  placeholder="ঘণ্টা"
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                নাইট বিল ({currency}/দিন) ও ন্যূনতম OT ঘণ্টা
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  value={cfgDraft.nightBillPerDay || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, nightBillPerDay: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  placeholder="টাকা (0)"
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={cfgDraft.nightMinOtHours || ''}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, nightMinOtHours: Math.max(0.5, Number(e.target.value) || 4) })
-                  }
-                  placeholder="ঘণ্টা"
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                দৈনিক সাধারণ ডিউটি ও লাঞ্চ বিরতি (ঘণ্টা)
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  step="0.5"
-                  min="1"
-                  value={cfgDraft.regularDutyHours}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, regularDutyHours: Number(e.target.value) || 8 })
-                  }
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={cfgDraft.lunchBreakHours}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, lunchBreakHours: Number(e.target.value) || 0 })
-                  }
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">অনুপস্থিতি বেতন কর্তন নিয়ম</label>
-              <select
-                value={cfgDraft.absentDeductionMode}
-                onChange={(e) =>
-                  setCfgDraft({
-                    ...cfgDraft,
-                    absentDeductionMode: e.target.value as GarmentsSalaryConfig['absentDeductionMode'],
-                  })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800"
-              >
-                <option value="basic_per_30">শ্রম আইন: মূল বেতন ÷ ৩০ দিন</option>
-                <option value="gross_per_30">মোট বেতন ÷ ৩০ দিন</option>
-                <option value="gross_per_month_days">মোট বেতন ÷ চলতি মাসের দিন</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
-            <label className="inline-flex items-center gap-2 text-xs font-bold text-indigo-950 cursor-pointer">
               <input
-                type="checkbox"
-                checked={cfgDraft.offdayCountsAllAsOt}
-                onChange={(e) => setCfgDraft({ ...cfgDraft, offdayCountsAllAsOt: e.target.checked })}
-                className="rounded text-indigo-600"
+                type="number"
+                min="0"
+                value={cfgDraft.tiffinBillPerDay || ''}
+                onChange={(e) =>
+                  setCfgDraft({ ...cfgDraft, tiffinBillPerDay: Math.max(0, Number(e.target.value) || 0) })
+                }
+                placeholder="না থাকলে 0"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
               />
-              <span>ছুটির দিনে ডিউটি করলে সম্পূর্ণ কর্মঘণ্টা ওভারটাইম (OT) হিসেবে গণনা হবে</span>
-            </label>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                নাইট বিল ({currency}/দিন - ঐচ্ছিক)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={cfgDraft.nightBillPerDay || ''}
+                onChange={(e) =>
+                  setCfgDraft({ ...cfgDraft, nightBillPerDay: Math.max(0, Number(e.target.value) || 0) })
+                }
+                placeholder="না থাকলে 0"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
+              />
+            </div>
           </div>
 
           <button
@@ -1863,7 +1559,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
             className="w-full py-3 rounded-xl bg-gradient-to-r from-[#004D40] to-[#00695C] hover:from-[#00382E] hover:to-[#004D40] text-white font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{savingCfg ? 'সেভ হচ্ছে...' : 'বেতন ও ওভারটাইম সেটিংস সংরক্ষণ করুন'}</span>
+            <span>{savingCfg ? 'সেভ হচ্ছে...' : 'বেতন ও ওভারটাইম সেটিংস সেভ করুন'}</span>
           </button>
         </form>
       )}
