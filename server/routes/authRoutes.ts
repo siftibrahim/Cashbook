@@ -206,6 +206,22 @@ function mergeDocsById(snaps: FirebaseFirestore.QuerySnapshot[]): any[] {
 function normalizeAllowedBusinessType(raw?: any): string {
   const v = String(raw || '').trim().toLowerCase();
   if (
+    v === 'shopping_mall' ||
+    v === 'mall' ||
+    v === 'super_shop' ||
+    v === 'supershop' ||
+    v === 'departmental' ||
+    v === 'fashion' ||
+    v.includes('শপিং মল') ||
+    v.includes('সুপারশপ') ||
+    v.includes('সুপার শপ') ||
+    v.includes('ডিপার্টমেন্টাল') ||
+    v.includes('শো-রুম') ||
+    v.includes('শোরুম')
+  ) {
+    return 'shopping_mall';
+  }
+  if (
     v === 'garments_worker' ||
     v === 'garments' ||
     v === 'overtime' ||

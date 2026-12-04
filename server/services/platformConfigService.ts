@@ -14,6 +14,10 @@ export interface CategoryModuleFlags {
   somityFieldOfficers: boolean;
   garmentsCalendar: boolean;
   garmentsSalarySetup: boolean;
+  mallHoldBills?: boolean;
+  mallBarcodeTags?: boolean;
+  mallLoyaltyVat?: boolean;
+  mallMultiCounter?: boolean;
 }
 
 export interface CategoryCustomOption {
@@ -82,6 +86,10 @@ const DEFAULT_MODULES: CategoryModuleFlags = {
   somityFieldOfficers: true,
   garmentsCalendar: true,
   garmentsSalarySetup: true,
+  mallHoldBills: true,
+  mallBarcodeTags: true,
+  mallLoyaltyVat: true,
+  mallMultiCounter: true,
 };
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformControlConfig = {
@@ -191,6 +199,19 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformControlConfig = {
         somitySavingsDpsFdr: false,
         somityFieldOfficers: false,
       },
+      customOptions: [],
+    },
+    shopping_mall: {
+      id: 'shopping_mall',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: 'শপিং মল ও সুপারশপ',
+      shortBadgeBn: 'শপিং মল POS',
+      subtitleBn: 'মাল্টি-কাউন্টার POS, বারকোড প্রাইস-ট্যাগ, সাইজ/ব্র্যান্ড/র‍্যাক স্টক ও VAT বিলিং',
+      highlightsBn: ['কাউন্টার POS ও বিল হোল্ড', 'বারকোড প্রাইস-ট্যাগ ও ভ্যাট', 'লয়ালটি পয়েন্ট ও রিটার্ন/এক্সচেঞ্জ'],
+      defaultCreditLimit: 15000,
+      customNotice: '',
+      modules: { ...DEFAULT_MODULES },
       customOptions: [],
     },
   },

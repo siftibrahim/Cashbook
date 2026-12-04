@@ -2421,6 +2421,7 @@ const VALID_CATEGORIES = new Set([
   'ngo_somity',
   'dealer',
   'garments_worker',
+  'shopping_mall',
 ]);
 
 /**

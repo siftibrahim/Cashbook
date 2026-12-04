@@ -56,6 +56,11 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   const netBill = transaction.netAmount !== undefined ? transaction.netAmount : (subtotal - discount);
   const paidAmount = transaction.paidAmount !== undefined ? transaction.paidAmount : (isPayment ? transaction.amount : 0);
   const dueAmount = transaction.dueAmount !== undefined ? transaction.dueAmount : (isSale ? (netBill - paidAmount) : 0);
+  const vatAmt = Number(transaction.vatAmount || 0);
+  const tenderAmt = Number(transaction.tenderAmount || 0);
+  const changeAmt = Number(transaction.changeAmount || 0);
+  const loyaltyEarned = Number(transaction.loyaltyPointsEarned || 0);
+  const loyaltyRedeemed = Number(transaction.loyaltyPointsRedeemed || 0);
   const savingsAmt = Number(transaction.savingsAmount || 0);
   const dpsAmt = Number(transaction.dpsAmount || 0);
   const fdrAmt = Number(transaction.fdrAmount || 0);
@@ -107,21 +112,24 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
   };
 
   const buildReceiptSummaryText = () => {
-    let text = `*${store.name}*\nরসিদ নং: ${voucherNo}\n${biz.terms.customerSingular}: ${customer.name}${customer.memberNo ? ` (#${customer.memberNo})` : ''}\n`;
+    let text = `*${store.name}*\nরসিদ নং: ${voucherNo}\n${transaction.counterNo ? `কাউন্টার: ${transaction.counterNo}${transaction.cashierName ? ` (${transaction.cashierName})` : ''}\n` : ''}${biz.terms.customerSingular}: ${customer.name}${customer.memberNo ? ` (#${customer.memberNo})` : ''}\n`;
     if (customer.samityCenter) {
       text += `কেন্দ্র / গ্রুপ: ${customer.samityCenter}\n`;
     }
 
     if (transaction.items && transaction.items.length > 0) {
       text += `\nপণ্য:\n${transaction.items
-        .map((it) => `• ${it.name} (${it.quantity} ${it.unit}) = ${currency}${formatMoney(it.total)}`)
+        .map((it) => {
+          const meta = [it.brand, it.sku, it.size ? `Sz:${it.size}` : '', it.color].filter(Boolean).join(' • ');
+          return `• ${it.name}${it.isReturn ? ' [রিটার্ন]' : ''}${meta ? ` (${meta})` : ''} (${it.quantity} ${it.unit}) = ${currency}${formatMoney(it.total)}`;
+        })
         .join('\n')}\n\n`;
     }
 
     if (isFullyPaid && !isPayment) {
-      text += `মেমো ধরন: নগদ পরিশোধিত মেমো\nমোট বিল: ${currency} ${formatMoney(netBill)}\nপরিশোধ: ${currency} ${formatMoney(paidAmount || netBill)}\nঅবশিষ্ট বাকি: ${currency} 0 (পরিশোধিত)\n`;
+      text += `মেমো ধরন: ${transaction.isReturnExchange ? 'রিটার্ন/এক্সচেঞ্জ ও নগদ মেমো' : 'নগদ পরিশোধিত মেমো'}\n${vatAmt > 0 ? `ভ্যাট (VAT): ${currency} ${formatMoney(vatAmt)}\n` : ''}মোট বিল: ${currency} ${formatMoney(netBill)}\nপরিশোধ: ${currency} ${formatMoney(paidAmount || netBill)}\n${tenderAmt > 0 ? `প্রদত্ত টাকা: ${currency} ${formatMoney(tenderAmt)}\n` : ''}${changeAmt > 0 ? `ফেরত টাকা (Change): ${currency} ${formatMoney(changeAmt)}\n` : ''}অবশিষ্ট বাকি: ${currency} 0 (পরিশোধিত)\n`;
     } else if (isPartialPaid) {
-      text += `মেমো ধরন: আংশিক বাকি বিক্রয় মেমো\nমোট বিল: ${currency} ${formatMoney(netBill)}\nনগদ জমা: ${currency} ${formatMoney(paidAmount)}\nএই মেমোর বাকি: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
+      text += `মেমো ধরন: আংশিক বাকি বিক্রয় মেমো\n${vatAmt > 0 ? `ভ্যাট (VAT): ${currency} ${formatMoney(vatAmt)}\n` : ''}মোট বিল: ${currency} ${formatMoney(netBill)}\nনগদ জমা: ${currency} ${formatMoney(paidAmount)}\nএই মেমোর বাকি: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট বাকি: ${currency} ${formatMoney(customer.balance)}\n`;
     } else if (isFullyDue) {
       text += `মেমো ধরন: ${biz.features.isNgoSomity ? 'ঋণ বিতরণ রসিদ' : 'বাকি বিক্রয় মেমো'}\n${biz.features.isNgoSomity ? 'ঋণের পরিমাণ' : 'বাকির পরিমাণ'}: ${currency} ${formatMoney(dueAmount)}\nসর্বমোট অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(customer.balance)}\n`;
     } else {
@@ -134,6 +142,8 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
       }
       text += `অবশিষ্ট ${biz.features.isNgoSomity ? 'ঋণ' : 'বাকি'}: ${currency} ${formatMoney(Math.max(0, customer.balance))}\n`;
     }
+    if (loyaltyEarned > 0) text += `অর্জিত লয়ালটি পয়েন্ট: +${loyaltyEarned} pts\n`;
+    if (loyaltyRedeemed > 0) text += `রিডিম পয়েন্ট: -${loyaltyRedeemed} pts\n`;
 
     if (savingsAmt > 0) text += `সঞ্চয় জমা: ${currency} ${formatMoney(savingsAmt)}\n`;
     if (savingsAmt < 0) text += `সঞ্চয় উত্তোলন: ${currency} ${formatMoney(Math.abs(savingsAmt))}\n`;
@@ -288,7 +298,9 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                     : 'bg-slate-100 text-slate-900 border-slate-800'
                 }`}
               >
-                {isWithdrawalTx
+                {transaction.isReturnExchange
+                  ? 'রিটার্ন ও এক্সচেঞ্জ স্লিপ (RETURN / EXCHANGE)'
+                  : isWithdrawalTx
                   ? 'আমানত উত্তোলন রসিদ (WITHDRAW SLIP)'
                   : transaction.txSubType === 'loan_disburse'
                   ? 'ঋণ বিতরণ রসিদ (DISBURSEMENT)'
@@ -310,6 +322,15 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                 <span className="text-slate-700 font-semibold">রসিদ নং:</span>
                 <span className="font-black text-slate-900 font-mono">{voucherNo}</span>
               </div>
+              {transaction.counterNo && (
+                <div className="flex justify-between">
+                  <span className="text-slate-700 font-semibold">কাউন্টার ও ক্যাশিয়ার:</span>
+                  <span className="font-bold text-slate-900">
+                    {transaction.counterNo}
+                    {transaction.cashierName ? ` (${transaction.cashierName})` : ''}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-700 font-semibold">তারিখ ও সময়:</span>
                 <span className="font-bold text-slate-900">
@@ -357,19 +378,34 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                     <span>পণ্যের বিবরণ</span>
                     <span>মোট</span>
                   </div>
-                  {transaction.items.map((it, idx) => (
-                    <div key={idx} className="flex justify-between text-xs py-0.5">
-                      <div>
-                        <span className="font-bold text-slate-950">{it.name}</span>
-                        <div className="text-[10px] text-slate-700 font-medium">
-                          {it.quantity} {it.unit} × {currency}{it.price}
+                  {transaction.items.map((it, idx) => {
+                    const attrLine = [it.brand, it.sku, it.size ? `Sz:${it.size}` : '', it.color]
+                      .filter(Boolean)
+                      .join(' • ');
+                    return (
+                      <div key={idx} className="flex justify-between text-xs py-0.5">
+                        <div>
+                          <span className="font-bold text-slate-950">
+                            {it.name}
+                            {it.isReturn ? (
+                              <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-black">
+                                RETURN
+                              </span>
+                            ) : null}
+                          </span>
+                          {attrLine && (
+                            <div className="text-[9.5px] text-slate-600 font-medium">{attrLine}</div>
+                          )}
+                          <div className="text-[10px] text-slate-700 font-medium">
+                            {it.quantity} {it.unit} × {currency}{it.price}
+                          </div>
                         </div>
+                        <span className="font-black text-slate-950">
+                          {currency} {formatMoney(it.total)}
+                        </span>
                       </div>
-                      <span className="font-black text-slate-950">
-                        {currency} {formatMoney(it.total)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="font-sans space-y-1">
@@ -401,12 +437,62 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({
                     </div>
                   )}
 
+                  {vatAmt > 0 && (
+                    <div className="flex justify-between items-center text-xs text-slate-700 font-semibold">
+                      <span>ভ্যাট (VAT):</span>
+                      <span className="font-black text-slate-900">
+                        + {currency} {formatMoney(vatAmt)}
+                      </span>
+                    </div>
+                  )}
+
+                  {(vatAmt > 0 || discount > 0) && (
+                    <div className="flex justify-between items-center text-xs pt-0.5 border-t border-slate-200">
+                      <span className="text-slate-900 font-black">নেট পরিশোধযোগ্য বিল:</span>
+                      <span className="font-black text-slate-950">
+                        {currency} {formatMoney(netBill)}
+                      </span>
+                    </div>
+                  )}
+
                   {paidAmount > 0 && (
                     <div className="flex justify-between items-center text-xs font-bold">
                       <span className="text-slate-700">নগদ পরিশোধ:</span>
                       <span className="text-emerald-800 font-black">
                         {currency} {formatMoney(paidAmount)}
                       </span>
+                    </div>
+                  )}
+
+                  {tenderAmt > 0 && (
+                    <div className="flex justify-between items-center text-xs font-semibold">
+                      <span className="text-slate-700">প্রদত্ত টাকা (Tender):</span>
+                      <span className="font-bold text-slate-900">
+                        {currency} {formatMoney(tenderAmt)}
+                      </span>
+                    </div>
+                  )}
+
+                  {changeAmt > 0 && (
+                    <div className="flex justify-between items-center text-xs font-bold">
+                      <span className="text-sky-800">ফেরত টাকা (Change):</span>
+                      <span className="font-black text-sky-900">
+                        {currency} {formatMoney(changeAmt)}
+                      </span>
+                    </div>
+                  )}
+
+                  {loyaltyEarned > 0 && (
+                    <div className="flex justify-between items-center text-xs font-bold">
+                      <span className="text-indigo-800">অর্জিত লয়ালটি পয়েন্ট:</span>
+                      <span className="font-black text-indigo-900">+{loyaltyEarned} pts</span>
+                    </div>
+                  )}
+
+                  {loyaltyRedeemed > 0 && (
+                    <div className="flex justify-between items-center text-xs font-bold">
+                      <span className="text-amber-800">রিডিম পয়েন্ট:</span>
+                      <span className="font-black text-amber-900">-{loyaltyRedeemed} pts</span>
                     </div>
                   )}
 

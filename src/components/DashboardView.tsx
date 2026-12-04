@@ -39,6 +39,7 @@ import {
 } from '../utils/businessProfile';
 import {
   Store,
+  ShoppingBag,
   UserPlus,
   ShoppingCart,
   ArrowUp,
@@ -734,6 +735,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Landmark className="w-4.5 h-4.5 text-indigo-700" />
             ) : biz.iconKey === 'truck' ? (
               <Truck className="w-4.5 h-4.5 text-purple-700" />
+            ) : biz.iconKey === 'shopping_bag' ? (
+              <ShoppingBag className="w-4.5 h-4.5 text-sky-700" />
             ) : (
               <Store className="w-4.5 h-4.5 text-[#064e3b]" />
             )}

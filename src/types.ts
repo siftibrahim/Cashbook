@@ -1,4 +1,4 @@
-export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'rocket' | 'bank' | 'other';
+export type PaymentMethod = 'cash' | 'card' | 'bkash' | 'nagad' | 'rocket' | 'bank' | 'other';
 
 export type BusinessCategoryId =
   | 'grocery'
@@ -6,7 +6,8 @@ export type BusinessCategoryId =
   | 'hardware'
   | 'ngo_somity'
   | 'dealer'
-  | 'garments_worker';
+  | 'garments_worker'
+  | 'shopping_mall';
 
 export interface InvoiceItem {
   id: string;
@@ -17,6 +18,17 @@ export interface InvoiceItem {
   price: number;
   buyPrice?: number;
   total: number;
+  sku?: string;
+  barcode?: string;
+  brand?: string;
+  size?: string;
+  color?: string;
+  department?: string;
+  mrp?: number;
+  discountAmount?: number;
+  vatPercent?: number;
+  vatAmount?: number;
+  isReturn?: boolean;
 }
 
 export interface Transaction {
@@ -39,6 +51,14 @@ export interface Transaction {
   dueAmount?: number;
   prevBalance?: number;
   deliveryCharge?: number;
+  vatAmount?: number;
+  tenderAmount?: number;
+  changeAmount?: number;
+  counterNo?: string;
+  cashierName?: string;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  isReturnExchange?: boolean;
   savingsAmount?: number; // NGO / Somity সঞ্চয় জমা বা উত্তোলন (-)
   dpsAmount?: number; // NGO / Somity ডিপিএস জমা বা উত্তোলন (-)
   fdrAmount?: number; // NGO / Somity এফডিআর জমা বা উত্তোলন (-)
@@ -115,6 +135,9 @@ export interface Customer {
   // Dealer / Wholesale specific optional metadata
   partyShopName?: string;
   srName?: string;
+  // Shopping Mall / Loyalty specific optional metadata
+  loyaltyPoints?: number;
+  membershipId?: string;
   createdById?: string;
   createdByName?: string;
   createdByRole?: 'owner' | 'field_officer';
@@ -318,6 +341,16 @@ export interface Product {
   // Hardware / Electronics specific optional fields
   warrantyMonths?: number;
   brandModel?: string;
+  // Shopping Mall / Retail specific optional fields (text-only metadata, no images)
+  brand?: string;
+  department?: string;
+  subCategory?: string;
+  size?: string;
+  color?: string;
+  rackLocation?: string;
+  vatPercent?: number;
+  supplierName?: string;
+  season?: string;
   updatedAt: number;
 }
 
@@ -334,6 +367,10 @@ export interface CategoryModuleFlags {
   somityFieldOfficers: boolean;
   garmentsCalendar: boolean;
   garmentsSalarySetup: boolean;
+  mallHoldBills?: boolean;
+  mallBarcodeTags?: boolean;
+  mallLoyaltyVat?: boolean;
+  mallMultiCounter?: boolean;
 }
 
 export interface CategoryCustomOption {

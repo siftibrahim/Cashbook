@@ -32,6 +32,7 @@ import {
   Landmark,
   Truck,
   Clock,
+  ShoppingBag,
 } from 'lucide-react';
 import { playPaymentChime } from '../utils/audio';
 import { SUPPORT_CONTACT } from '../types/adminTypes';
@@ -159,8 +160,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const activeBizProfile = getBusinessProfile(businessType);
 
-  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock', className = 'w-4 h-4') => {
+  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock' | 'shopping_bag', className = 'w-4 h-4') => {
     switch (iconKey) {
+      case 'shopping_bag':
+        return <ShoppingBag className={className} />;
       case 'clock':
         return <Clock className={className} />;
       case 'pill':

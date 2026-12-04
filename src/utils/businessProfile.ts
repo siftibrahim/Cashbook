@@ -12,7 +12,7 @@ export interface BusinessCategoryConfig {
   shortBadgeBn: string;
   subtitleBn: string;
   highlightsBn: string[];
-  iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock';
+  iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock' | 'shopping_bag';
   badgeClasses: string;
   darkCardClasses: string;
   terms: {
@@ -72,6 +72,7 @@ export interface BusinessCategoryConfig {
     isNgoSomity: boolean;
     isDealer: boolean;
     isGarmentsWorker: boolean;
+    isShoppingMall: boolean;
   };
 }
 
@@ -151,6 +152,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       isNgoSomity: false,
       isDealer: false,
       isGarmentsWorker: false,
+      isShoppingMall: false,
     },
   },
   {
@@ -228,6 +230,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       isNgoSomity: false,
       isDealer: false,
       isGarmentsWorker: false,
+      isShoppingMall: false,
     },
   },
   {
@@ -305,6 +308,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       isNgoSomity: false,
       isDealer: false,
       isGarmentsWorker: false,
+      isShoppingMall: false,
     },
   },
   {
@@ -373,6 +377,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       isNgoSomity: true,
       isDealer: false,
       isGarmentsWorker: false,
+      isShoppingMall: false,
     },
   },
   {
@@ -449,6 +454,7 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       isNgoSomity: false,
       isDealer: true,
       isGarmentsWorker: false,
+      isShoppingMall: false,
     },
   },
   {
@@ -517,6 +523,86 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
       isNgoSomity: false,
       isDealer: false,
       isGarmentsWorker: true,
+      isShoppingMall: false,
+    },
+  },
+  {
+    id: 'shopping_mall',
+    labelBn: 'শপিং মল ও সুপারশপ',
+    shortBadgeBn: 'শপিং মল POS',
+    subtitleBn: 'মাল্টি-কাউন্টার POS, বারকোড প্রাইস-ট্যাগ, সাইজ/ব্র্যান্ড/র‍্যাক স্টক ও VAT বিলিং',
+    highlightsBn: ['কাউন্টার POS ও বিল হোল্ড', 'বারকোড প্রাইস-ট্যাগ ও ভ্যাট', 'লয়ালটি পয়েন্ট ও রিটার্ন/এক্সচেঞ্জ'],
+    iconKey: 'shopping_bag',
+    badgeClasses: 'bg-sky-50 text-sky-800 border-sky-200',
+    darkCardClasses: 'border-sky-400/60 bg-sky-500/15 text-sky-300',
+    terms: {
+      orgNameLabel: 'শপিং মল / সুপারশপের নাম',
+      orgNamePlaceholder: 'যেমন: স্বপ্ন স্টাইল মল / সিটি সুপার শপ',
+      ownerLabel: 'ব্যবস্থাপক / স্বত্বাধিকারী',
+      customerSingular: 'ক্রেতা / মেম্বার',
+      customerPlural: 'ক্রেতা ও মেম্বার',
+      addCustomerBtn: '+ নতুন মেম্বার',
+      walkInName: 'ওয়াক-ইন কাস্টমার',
+      dueLabel: 'মোট বকেয়া',
+      dueSubLabel: 'মেম্বার ক্রেডিট বকেয়া',
+      collectedLabel: 'মোট কালেকশন',
+      totalAccountsLabel: 'মোট মেম্বার খাতা',
+      saleActionTitle: '৳ বিল / বিক্রি',
+      saleActionSub: '(কাউন্টার বিক্রয়)',
+      paymentActionTitle: '৳ বকেয়া জমা',
+      paymentActionSub: '(ক্রেতা পরিশোধ)',
+      dueItemLabel: 'বকেয়া আছে',
+      paidItemLabel: 'পরিশোধিত',
+      navCustomers: 'মেম্বার খাতা',
+      navPos: 'মল POS',
+      navInventory: 'ক্যাটালগ ও ট্যাগ',
+      posHeaderTitle: 'শপিং মল মাল্টি-কাউন্টার POS',
+      posHeaderSubtitle: 'বারকোড স্ক্যান, বিল হোল্ড, ভ্যাট ও কার্ড/ক্যাশ পেমেন্ট',
+      posActionBtn: 'কাউন্টার POS',
+      inventoryHeaderTitle: 'প্রোডাক্ট ক্যাটালগ, ভ্যারিয়েন্ট ও প্রাইস-ট্যাগ',
+      addItemBtn: '+ নতুন প্রোডাক্ট',
+      itemLabel: 'প্রোডাক্ট',
+      serviceDueTitle: 'মেম্বার ও বকেয়া',
+      servicePosTitle: 'কাউন্টার POS',
+      serviceCustomerListTitle: 'মেম্বার ও লয়ালটি',
+      serviceStockTitle: 'প্রোডাক্ট ক্যাটালগ',
+      serviceReportTitle: 'প্রাইস-ট্যাগ প্রিন্ট',
+      defaultCategory: 'মেনস ওয়্যার',
+      defaultUnit: 'পিস',
+      defaultUnits: ['পিস', 'জোড়া', 'সেট', 'বক্স', 'প্যাকেট', 'কেজি', 'লিটার', 'বোতল'],
+      defaultProductCategories: [
+        'মেনস ওয়্যার',
+        'উইমেনস ফ্যাশন',
+        'কিডস কালেকশন',
+        'ফুটওয়্যার ও জুতা',
+        'কসমেটিক্স ও বিউটি',
+        'ব্যাগ ও অ্যাক্সেসরিজ',
+        'ইলেকট্রনিক্স ও গ্যাজেট',
+        'হোম ও কিচেন',
+        'সুপারশপ গ্রোসারি',
+      ],
+      defaultCreditLimit: 15000,
+      sampleItemPlaceholder: 'যেমন: Slim Fit Polo T-Shirt / Face Wash',
+      sampleTxSalePlaceholder: 'যেমন: শার্ট ২ পিস, জুতা ১ জোড়া (Counter-01)',
+      accountCategoryLabel: 'মেম্বার / ক্রেতা শ্রেণি',
+      accountCategoryAllLabel: 'সকল মেম্বার শ্রেণি',
+      accountCategoryOptions: {
+        regular: 'নিয়মিত কাস্টমার',
+        vip: 'গোল্ড / VIP মেম্বার',
+        retail: 'খুচরা ক্রেতা',
+        wholesale: 'কর্পোরেট / বাল্ক ক্রেতা',
+      },
+      creditLimitLabel: 'সর্বোচ্চ ক্রেডিট সীমা',
+      creditLimitUsageLabel: 'ক্রেডিট ব্যবহার',
+      creditLimitShortLabel: 'ক্রেডিট লিমিট',
+    },
+    features: {
+      hasExpiryAndBatch: false,
+      hasWarrantyAndModel: false,
+      isNgoSomity: false,
+      isDealer: false,
+      isGarmentsWorker: false,
+      isShoppingMall: true,
     },
   },
 ];
@@ -525,6 +611,22 @@ export function normalizeBusinessCategory(raw?: string | null): BusinessCategory
   if (!raw) return 'grocery';
   const v = String(raw).trim().toLowerCase();
 
+  if (
+    v === 'shopping_mall' ||
+    v === 'mall' ||
+    v === 'super_shop' ||
+    v === 'supershop' ||
+    v === 'departmental' ||
+    v === 'fashion' ||
+    v.includes('শপিং মল') ||
+    v.includes('সুপারশপ') ||
+    v.includes('সুপার শপ') ||
+    v.includes('ডিপার্টমেন্টাল') ||
+    v.includes('শো-রুম') ||
+    v.includes('শোরুম')
+  ) {
+    return 'shopping_mall';
+  }
   if (
     v === 'garments_worker' ||
     v === 'garments' ||
@@ -585,6 +687,10 @@ export const DEFAULT_CATEGORY_MODULES: CategoryModuleFlags = {
   somityFieldOfficers: true,
   garmentsCalendar: true,
   garmentsSalarySetup: true,
+  mallHoldBills: true,
+  mallBarcodeTags: true,
+  mallLoyaltyVat: true,
+  mallMultiCounter: true,
 };
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformControlConfig = {
@@ -690,6 +796,19 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformControlConfig = {
         somitySavingsDpsFdr: false,
         somityFieldOfficers: false,
       },
+      customOptions: [],
+    },
+    shopping_mall: {
+      id: 'shopping_mall',
+      isEnabled: true,
+      allowSignup: true,
+      labelBn: BUSINESS_CATEGORIES[6].labelBn,
+      shortBadgeBn: BUSINESS_CATEGORIES[6].shortBadgeBn,
+      subtitleBn: BUSINESS_CATEGORIES[6].subtitleBn,
+      highlightsBn: [...BUSINESS_CATEGORIES[6].highlightsBn],
+      defaultCreditLimit: BUSINESS_CATEGORIES[6].terms.defaultCreditLimit,
+      customNotice: '',
+      modules: { ...DEFAULT_CATEGORY_MODULES },
       customOptions: [],
     },
   },

@@ -82,6 +82,8 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         ...(row.nextInstallmentDate ? { nextInstallmentDate: row.nextInstallmentDate } : {}),
         ...(row.partyShopName ? { partyShopName: row.partyShopName } : {}),
         ...(row.srName ? { srName: row.srName } : {}),
+        ...(row.loyaltyPoints !== undefined ? { loyaltyPoints: Number(row.loyaltyPoints) || 0 } : {}),
+        ...(row.membershipId ? { membershipId: row.membershipId } : {}),
         ...(row.createdByName ? { createdByName: row.createdByName } : {}),
         ...(row.createdByRole ? { createdByRole: row.createdByRole } : {}),
         createdAt: Number(row.createdAt) || 0,
@@ -152,6 +154,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       nextInstallmentDate,
       partyShopName,
       srName,
+      loyaltyPoints,
+      membershipId,
     } = req.body;
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'নাম আবশ্যক' });
@@ -253,6 +257,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       ...(nextInstallmentDate !== undefined ? { nextInstallmentDate: nextInstallmentDate || '' } : {}),
       ...(partyShopName !== undefined ? { partyShopName: String(partyShopName || '').trim() } : {}),
       ...(srName !== undefined ? { srName: String(srName || '').trim() } : {}),
+      ...(loyaltyPoints !== undefined ? { loyaltyPoints: Math.max(0, Number(loyaltyPoints) || 0) } : {}),
+      ...(membershipId !== undefined ? { membershipId: String(membershipId || '').trim() } : {}),
       ...(!existingSnap.exists
         ? {
             createdById: req.user?.userId || userId,

@@ -184,18 +184,18 @@ export const PublicLegalPagesModal: React.FC<PublicLegalPagesModalProps> = ({
                 TwingHisabi সম্পর্কে (About TwingHisabi)
               </h3>
               <p>
-                <strong>TwingHisabi (twinghisabi.site)</strong> হলো বাংলাদেশের খুচরা ও পাইকারি ব্যবসায়ী,
+                <strong>TwingHisabi (twinghisabi.site)</strong> হলো বাংলাদেশের শপিং মল ও সুপারশপ, খুচরা ও পাইকারি ব্যবসায়ী,
                 ফার্মেসি, সার্ভিস সেন্টার, এনজিও/সমিতি এবং গার্মেন্টস কর্মীদের জন্য তৈরি একটি পূর্ণাঙ্গ
-                ডিজিটাল হিসাব, POS, ঋণ-কিস্তি ও ওভারটাইম ব্যবস্থাপনা প্ল্যাটফর্ম।
+                ডিজিটাল হিসাব, মাল্টি-কাউন্টার POS, ঋণ-কিস্তি ও ওভারটাইম ব্যবস্থাপনা প্ল্যাটফর্ম।
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-slate-700/70 space-y-1.5">
                   <p className="font-bold text-emerald-400 flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>দোকান, ফার্মেসি, ডিলার ও সার্ভিসিং</span>
+                    <span>শপিং মল, দোকান, ফার্মেসি, ডিলার ও সার্ভিসিং</span>
                   </p>
                   <p className="text-xs text-slate-300">
-                    ডিজিটাল বাকি খাতা, কাস্টমার ও সাপ্লায়ার প্রোফাইল, বারকোড POS বিক্রি, ব্যাচ/মেয়াদ ও ওয়ারেন্টি ট্র্যাকিং, A4 ও থার্মাল ব্লুটুথ মেমো প্রিন্ট এবং নিরাপদ SMS তাগাদা।
+                    শপিং মল ও সুপারশপের মাল্টি-কাউন্টার POS (হোল্ড বিল, রিটার্ন/এক্সচেঞ্জ, বারকোড প্রাইস-ট্যাগ প্রিন্ট, সাইজ-ব্র্যান্ড-র‍্যাক, VAT ও লয়ালটি পয়েন্ট), ডিজিটাল বাকি খাতা, ব্যাচ/মেয়াদ ও IMEI ট্র্যাকিং, A4/থার্মাল মেমো এবং নিরাপদ SMS তাগাদা।
                   </p>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-slate-700/70 space-y-1.5">

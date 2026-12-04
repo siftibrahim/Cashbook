@@ -41,6 +41,7 @@ const CATEGORY_ORDER: BusinessCategoryId[] = [
   'ngo_somity',
   'dealer',
   'garments_worker',
+  'shopping_mall',
 ];
 
 const GLOBAL_FEATURE_META: {
@@ -74,6 +75,10 @@ const MODULE_META: {
   { key: 'somityFieldOfficers', label: 'সমিতি মাঠকর্মী সিস্টেম', onlyFor: ['ngo_somity'] },
   { key: 'garmentsCalendar', label: 'গার্মেন্টস মাসিক ক্যালেন্ডার', onlyFor: ['garments_worker'] },
   { key: 'garmentsSalarySetup', label: 'গার্মেন্টস বেতন ও OT সেটআপ', onlyFor: ['garments_worker'] },
+  { key: 'mallMultiCounter', label: 'শপিং মল মাল্টি-কাউন্টার POS', onlyFor: ['shopping_mall'] },
+  { key: 'mallHoldBills', label: 'হোল্ড / পার্ক বিল ও রিটার্ন', onlyFor: ['shopping_mall'] },
+  { key: 'mallBarcodeTags', label: 'বারকোড প্রাইস-ট্যাগ স্টিকার প্রিন্ট', onlyFor: ['shopping_mall'] },
+  { key: 'mallLoyaltyVat', label: 'অটো VAT ও লয়ালটি পয়েন্ট', onlyFor: ['shopping_mall'] },
 ];
 
 const ACTION_TYPE_OPTIONS: { value: CategoryCustomOption['actionType']; label: string }[] = [
@@ -397,14 +402,14 @@ export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({ onShowTo
         </div>
       </div>
 
-      {/* SECTION 2: 6-CATEGORY INTERFACE & FEATURE STUDIO */}
+      {/* SECTION 2: 7-CATEGORY INTERFACE & FEATURE STUDIO */}
       <div className="bg-[#101A2D] p-5 sm:p-6 rounded-3xl border border-slate-800/90 shadow-xl space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
             <Layers className="w-5 h-5 text-indigo-400" />
             <div>
               <h3 className="text-sm sm:text-base font-black text-white">
-                ২. ৬টি ক্যাটাগরি ইন্টারফেস ও ডায়নামিক ফিউচার স্টুডিও
+                ২. ৭টি ক্যাটাগরি ইন্টারফেস ও ডায়নামিক ফিউচার স্টুডিও
               </h3>
               <p className="text-[11px] text-slate-400">
                 যেকোনো ক্যাটাগরির নাম, ফিচার তালিকা, মডিউল, নোটিশ ও নতুন অ্যাকশন বাটন এডিট ও আপডেট করুন
@@ -422,7 +427,7 @@ export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({ onShowTo
         </div>
 
         {/* Category Pill Switcher */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           {CATEGORY_ORDER.map((catId) => {
             const cat = config.categories[catId];
             const active = selectedCategory === catId;

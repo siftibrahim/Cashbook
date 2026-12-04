@@ -34,6 +34,7 @@ import {
   Landmark,
   Truck,
   Clock,
+  ShoppingBag,
   MessageCircle,
   Printer,
 } from 'lucide-react';
@@ -157,8 +158,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const selectedBizProfile = getBusinessProfile(regBusinessType, platformCfg);
 
-  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock', className = 'w-4 h-4') => {
+  const renderCategoryIcon = (iconKey: 'store' | 'pill' | 'wrench' | 'landmark' | 'truck' | 'clock' | 'shopping_bag', className = 'w-4 h-4') => {
     switch (iconKey) {
+      case 'shopping_bag':
+        return <ShoppingBag className={className} />;
       case 'clock':
         return <Clock className={className} />;
       case 'pill':
@@ -1917,7 +1920,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               TwingHisabi-এর সকল আধুনিক ফিউচার ও সেবা
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-400">
-              দোকানদার, ফার্মেসি, ডিলার, সার্ভিস সেন্টার, সমিতি/এনজিও এবং গার্মেন্টস কর্মীদের জন্য ৬টি বিশেষায়িত মোড
+              শপিং মল ও সুপারশপ, দোকানদার, ফার্মেসি, ডিলার, সার্ভিস সেন্টার, সমিতি/এনজিও এবং গার্মেন্টস কর্মীদের জন্য ৭টি বিশেষায়িত মোড
             </p>
           </div>
           <a
@@ -1934,9 +1937,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">
-            <h3 className="text-xs font-black text-emerald-400">বাকি খাতা, POS ও প্রিন্টিং</h3>
+            <h3 className="text-xs font-black text-emerald-400">শপিং মল, POS ও প্রাইস-ট্যাগ</h3>
             <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-              কাস্টমার ও মহাজন খাতা, বারকোড POS বিলিং, স্টক, লাভ-ক্ষতি এবং A4 ও 58mm/80mm ব্লুটুথ থার্মাল মেমো প্রিন্ট।
+              মাল্টি-কাউন্টার বিলিং, হোল্ড বিল, বারকোড প্রাইস-ট্যাগ প্রিন্ট, সাইজ-ব্র্যান্ড-র‍্যাক ট্র্যাকিং, VAT ও লয়ালটি পয়েন্ট এবং A4/থার্মাল মেমো।
             </p>
           </div>
           <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800">

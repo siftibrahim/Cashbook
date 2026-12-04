@@ -22,6 +22,22 @@ const router = Router();
 function normalizeAllowedBusinessType(raw?: any): string {
   const v = String(raw || '').trim().toLowerCase();
   if (
+    v === 'shopping_mall' ||
+    v === 'mall' ||
+    v === 'super_shop' ||
+    v === 'supershop' ||
+    v === 'departmental' ||
+    v === 'fashion' ||
+    v.includes('শপিং মল') ||
+    v.includes('সুপারশপ') ||
+    v.includes('সুপার শপ') ||
+    v.includes('ডিপার্টমেন্টাল') ||
+    v.includes('শো-রুম') ||
+    v.includes('শোরুম')
+  ) {
+    return 'shopping_mall';
+  }
+  if (
     v === 'garments_worker' ||
     v === 'garments' ||
     v === 'overtime' ||
@@ -560,6 +576,8 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             ...(c.nextInstallmentDate !== undefined ? { nextInstallmentDate: c.nextInstallmentDate } : {}),
             ...(c.partyShopName !== undefined ? { partyShopName: c.partyShopName } : {}),
             ...(c.srName !== undefined ? { srName: c.srName } : {}),
+            ...(c.loyaltyPoints !== undefined ? { loyaltyPoints: Number(c.loyaltyPoints) || 0 } : {}),
+            ...(c.membershipId !== undefined ? { membershipId: String(c.membershipId || '').trim() } : {}),
             createdAt: c.createdAt || now,
             updatedAt: c.updatedAt || now,
           },
@@ -597,6 +615,14 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             dueAmount: tx.dueAmount ? parseFloat(tx.dueAmount) : null,
             prevBalance: tx.prevBalance ? parseFloat(tx.prevBalance) : null,
             ...(tx.deliveryCharge !== undefined ? { deliveryCharge: parseFloat(tx.deliveryCharge) || 0 } : {}),
+            ...(tx.vatAmount !== undefined ? { vatAmount: parseFloat(tx.vatAmount) || 0 } : {}),
+            ...(tx.tenderAmount !== undefined ? { tenderAmount: parseFloat(tx.tenderAmount) || 0 } : {}),
+            ...(tx.changeAmount !== undefined ? { changeAmount: parseFloat(tx.changeAmount) || 0 } : {}),
+            ...(tx.counterNo !== undefined ? { counterNo: String(tx.counterNo || '').trim() } : {}),
+            ...(tx.cashierName !== undefined ? { cashierName: String(tx.cashierName || '').trim() } : {}),
+            ...(tx.loyaltyPointsEarned !== undefined ? { loyaltyPointsEarned: Number(tx.loyaltyPointsEarned) || 0 } : {}),
+            ...(tx.loyaltyPointsRedeemed !== undefined ? { loyaltyPointsRedeemed: Number(tx.loyaltyPointsRedeemed) || 0 } : {}),
+            ...(tx.isReturnExchange !== undefined ? { isReturnExchange: Boolean(tx.isReturnExchange) } : {}),
             ...(tx.savingsAmount !== undefined ? { savingsAmount: parseFloat(tx.savingsAmount) || 0 } : {}),
             ...(tx.dpsAmount !== undefined ? { dpsAmount: parseFloat(tx.dpsAmount) || 0 } : {}),
             ...(tx.fdrAmount !== undefined ? { fdrAmount: parseFloat(tx.fdrAmount) || 0 } : {}),
@@ -663,12 +689,26 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
             stock: parseFloat(p.stock) || 0,
             minStockAlert: parseFloat(p.minStockAlert) || 5,
             sku: assignedSku,
+            barcode: p.barcode ? String(p.barcode).trim() : assignedSku,
             qrCode: p.qrCode || '',
+            imageUrl: '',
+            wholesalePrice: p.wholesalePrice !== undefined ? parseFloat(p.wholesalePrice) || 0 : undefined,
+            originalPrice: p.originalPrice !== undefined ? parseFloat(p.originalPrice) || 0 : undefined,
+            discountPercent: p.discountPercent !== undefined ? parseFloat(p.discountPercent) || 0 : undefined,
             ...(p.batchNo !== undefined ? { batchNo: p.batchNo } : {}),
             ...(p.expiryDate !== undefined ? { expiryDate: p.expiryDate } : {}),
             ...(p.genericName !== undefined ? { genericName: p.genericName } : {}),
             ...(p.warrantyMonths !== undefined ? { warrantyMonths: Number(p.warrantyMonths) || 0 } : {}),
             ...(p.brandModel !== undefined ? { brandModel: p.brandModel } : {}),
+            ...(p.brand !== undefined ? { brand: String(p.brand || '').trim() } : {}),
+            ...(p.department !== undefined ? { department: String(p.department || '').trim() } : {}),
+            ...(p.subCategory !== undefined ? { subCategory: String(p.subCategory || '').trim() } : {}),
+            ...(p.size !== undefined ? { size: String(p.size || '').trim() } : {}),
+            ...(p.color !== undefined ? { color: String(p.color || '').trim() } : {}),
+            ...(p.rackLocation !== undefined ? { rackLocation: String(p.rackLocation || '').trim() } : {}),
+            ...(p.vatPercent !== undefined ? { vatPercent: Number(p.vatPercent) || 0 } : {}),
+            ...(p.supplierName !== undefined ? { supplierName: String(p.supplierName || '').trim() } : {}),
+            ...(p.season !== undefined ? { season: String(p.season || '').trim() } : {}),
             updatedAt: p.updatedAt || now,
           },
           merge: true,

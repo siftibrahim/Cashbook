@@ -120,6 +120,8 @@ export function getExpenseCategoryLabel(cat?: string): string {
 
 export function getPaymentMethodLabel(method?: string): string {
   switch (method) {
+    case 'card':
+      return 'কার্ড (Debit/Credit)';
     case 'bkash':
       return 'বিকাশ (bKash)';
     case 'nagad':

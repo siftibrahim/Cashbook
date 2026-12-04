@@ -73,6 +73,9 @@ import { PosSalesView } from './components/PosSalesView';
 import { InventoryView } from './components/InventoryView';
 import { SomityWorkspaceView } from './components/SomityWorkspaceView';
 import { GarmentsOvertimeView } from './components/GarmentsOvertimeView';
+import { ShoppingMallDashboard } from './components/mall/ShoppingMallDashboard';
+import { ShoppingMallPosView } from './components/mall/ShoppingMallPosView';
+import { ShoppingMallInventoryView } from './components/mall/ShoppingMallInventoryView';
 import { CustomerList } from './components/CustomerList';
 import { CustomerDetail } from './components/CustomerDetail';
 import { CustomerModal, normalizePhoneNumber } from './components/CustomerModal';
@@ -2334,8 +2337,16 @@ export const App: React.FC = () => {
     netAmount: number;
     paidAmount: number;
     dueAmount: number;
-    paymentMethod: 'cash' | 'bkash' | 'nagad' | 'bank';
+    paymentMethod: PaymentMethod;
     notes?: string;
+    vatAmount?: number;
+    tenderAmount?: number;
+    changeAmount?: number;
+    counterNo?: string;
+    cashierName?: string;
+    loyaltyPointsEarned?: number;
+    loyaltyPointsRedeemed?: number;
+    isReturnExchange?: boolean;
   }) => {
     let targetCustId = params.customerId;
     const now = Date.now();
@@ -2381,6 +2392,8 @@ export const App: React.FC = () => {
       const cust = currentCusts.find((c) => c.id === targetCustId);
       const prevBal = Number(cust?.balance || 0);
       const newBal = prevBal + params.dueAmount;
+      const loyaltyDelta = Number(params.loyaltyPointsEarned || 0) - Number(params.loyaltyPointsRedeemed || 0);
+      const hasLoyaltyChange = targetCustId !== 'cust_counter_cash' && loyaltyDelta !== 0;
 
       const saleTx: Transaction = {
         id: `tx_${now}`,
@@ -2393,7 +2406,9 @@ export const App: React.FC = () => {
         paidAmount: params.paidAmount,
         dueAmount: params.dueAmount,
         prevBalance: prevBal,
-        description: `পিওএস বিক্রি (${params.items.length} পণ্য)`,
+        description: params.isReturnExchange
+          ? `রিটার্ন/এক্সচেঞ্জ ও পিওএস বিক্রি (${params.items.length} পণ্য)`
+          : `পিওএস বিক্রি (${params.items.length} পণ্য)`,
         date: today,
         time,
         balanceAfter: newBal,
@@ -2401,6 +2416,14 @@ export const App: React.FC = () => {
         items: params.items,
         paymentMethod: params.paymentMethod,
         receiptNo: `INV-${now.toString().slice(-6)}`,
+        vatAmount: params.vatAmount,
+        tenderAmount: params.tenderAmount,
+        changeAmount: params.changeAmount,
+        counterNo: params.counterNo,
+        cashierName: params.cashierName,
+        loyaltyPointsEarned: params.loyaltyPointsEarned,
+        loyaltyPointsRedeemed: params.loyaltyPointsRedeemed,
+        isReturnExchange: params.isReturnExchange,
         recordedById: actorRecordedById,
         recordedByName: actorRecordedByName,
         recordedByRole: actorRecordedByRole,
@@ -2420,6 +2443,8 @@ export const App: React.FC = () => {
           balanceAfter: newBal,
           createdAt: now + 1,
           paymentMethod: params.paymentMethod,
+          counterNo: params.counterNo,
+          cashierName: params.cashierName,
           recordedById: actorRecordedById,
           recordedByName: actorRecordedByName,
           recordedByRole: actorRecordedByRole,
@@ -2434,11 +2459,18 @@ export const App: React.FC = () => {
       setTransactions(updatedTxs);
       saveTransactions(updatedTxs);
 
-      // Only save to customer list and cloud if this is NOT a cash counter sale or if it's a real customer
-      if (!isCounterSaleWithoutDue) {
-        const updatedCustomers = currentCusts.map((c) =>
-          c.id === targetCustId ? { ...c, balance: newBal, updatedAt: now } : c
-        );
+      // Only save to customer list and cloud if this is NOT a cash counter sale or if loyalty points updated
+      if (!isCounterSaleWithoutDue || hasLoyaltyChange) {
+        const updatedCustomers = currentCusts.map((c) => {
+          if (c.id !== targetCustId) return c;
+          const nextLoyalty = Math.max(0, Number(c.loyaltyPoints || 0) + loyaltyDelta);
+          return {
+            ...c,
+            balance: newBal,
+            ...(hasLoyaltyChange ? { loyaltyPoints: nextLoyalty } : {}),
+            updatedAt: now,
+          };
+        });
         setCustomers(updatedCustomers);
         saveCustomers(updatedCustomers);
 
@@ -2449,19 +2481,24 @@ export const App: React.FC = () => {
       }
     }
 
-    // Auto-deduct inventory stock for sold POS items matching inventory products
+    // Auto-adjust inventory stock for sold / returned POS items matching inventory products
     if (Array.isArray(params.items) && params.items.length > 0 && products.length > 0) {
       const updatedProductsToSync: Product[] = [];
       const nextProducts = products.map((p) => {
-        const soldQty = params.items.reduce((sum, it) => {
+        const stockDelta = params.items.reduce((sum, it) => {
           const idMatch = (it.productId && it.productId === p.id) || it.id === p.id;
+          const skuMatch = Boolean(it.sku && p.sku && it.sku.trim().toLowerCase() === p.sku.trim().toLowerCase());
           const nameMatch = it.name.trim().toLowerCase() === p.name.trim().toLowerCase();
-          return idMatch || nameMatch ? sum + Number(it.quantity || 0) : sum;
+          if (idMatch || skuMatch || nameMatch) {
+            const qty = Math.abs(Number(it.quantity || 0));
+            return it.isReturn ? sum + qty : sum - qty;
+          }
+          return sum;
         }, 0);
-        if (soldQty > 0) {
+        if (stockDelta !== 0) {
           const updatedProd: Product = {
             ...p,
-            stock: Math.max(0, Number(p.stock || 0) - soldQty),
+            stock: Math.max(0, Number(p.stock || 0) + stockDelta),
             updatedAt: now,
           };
           updatedProductsToSync.push(updatedProd);
@@ -2798,47 +2835,78 @@ export const App: React.FC = () => {
                         />
                       ) : (
                         <>
-                          {activeTab === 'dashboard' && (
-                            <DashboardView
-                              customers={customers}
-                              transactions={transactions}
-                              store={store}
-                              isFieldOfficer={isFieldOfficer}
-                              onOpenFieldMonitor={() => {
-                                setActiveCustomerId(null);
-                                setSomitySubModeOverride('officer_monitor');
-                                setActiveTab('pos');
-                              }}
-                              onOpenNewCustomer={() => {
-                                setEditingCustomer(null);
-                                setIsCustomerModalOpen(true);
-                              }}
-                              onNavigateToTab={(tab) => {
-                                setActiveCustomerId(null);
-                                setSomitySubModeOverride('collect');
-                                if (tab === 'cashbook') {
-                                  setIsCashbookModalOpen(true);
-                                } else if (tab === 'support') {
-                                  setIsSupportModalOpen(true);
-                                } else {
-                                  setActiveTab(tab);
-                                }
-                              }}
-                              onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
-                              onOpenCashbook={() => setIsCashbookModalOpen(true)}
-                              onOpenReport={() => setIsReportModalOpen(true)}
-                              onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
-                              onOpenSettings={() => setIsSettingsModalOpen(true)}
-                              expenses={expenses}
-                              products={products}
-                              onOpenSms={() => handleOpenSms()}
-                              onOpenSuppliers={() => setIsSupplierModalOpen(true)}
-                              smsBalance={userSmsBalance}
-                              pendingSmsPurchaseInfo={pendingSmsPurchaseInfo}
-                              onRefreshSmsStatus={handleRefreshSmsStatus}
-                              onSelectCustomer={(id) => setActiveCustomerId(id)}
-                            />
-                          )}
+                          {activeTab === 'dashboard' &&
+                            (getBusinessProfile(store.businessType).features.isShoppingMall ? (
+                              <ShoppingMallDashboard
+                                customers={customers}
+                                transactions={transactions}
+                                store={store}
+                                expenses={expenses}
+                                products={products}
+                                onOpenNewCustomer={() => {
+                                  setEditingCustomer(null);
+                                  setIsCustomerModalOpen(true);
+                                }}
+                                onNavigateToTab={(tab) => {
+                                  setActiveCustomerId(null);
+                                  setSomitySubModeOverride('collect');
+                                  if (tab === 'cashbook') {
+                                    setIsCashbookModalOpen(true);
+                                  } else if (tab === 'support') {
+                                    setIsSupportModalOpen(true);
+                                  } else {
+                                    setActiveTab(tab);
+                                  }
+                                }}
+                                onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
+                                onOpenCashbook={() => setIsCashbookModalOpen(true)}
+                                onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                                onOpenSettings={() => setIsSettingsModalOpen(true)}
+                                onOpenSuppliers={() => setIsSupplierModalOpen(true)}
+                                onSelectCustomer={(id) => setActiveCustomerId(id)}
+                                onShowToast={showToast}
+                              />
+                            ) : (
+                              <DashboardView
+                                customers={customers}
+                                transactions={transactions}
+                                store={store}
+                                isFieldOfficer={isFieldOfficer}
+                                onOpenFieldMonitor={() => {
+                                  setActiveCustomerId(null);
+                                  setSomitySubModeOverride('officer_monitor');
+                                  setActiveTab('pos');
+                                }}
+                                onOpenNewCustomer={() => {
+                                  setEditingCustomer(null);
+                                  setIsCustomerModalOpen(true);
+                                }}
+                                onNavigateToTab={(tab) => {
+                                  setActiveCustomerId(null);
+                                  setSomitySubModeOverride('collect');
+                                  if (tab === 'cashbook') {
+                                    setIsCashbookModalOpen(true);
+                                  } else if (tab === 'support') {
+                                    setIsSupportModalOpen(true);
+                                  } else {
+                                    setActiveTab(tab);
+                                  }
+                                }}
+                                onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
+                                onOpenCashbook={() => setIsCashbookModalOpen(true)}
+                                onOpenReport={() => setIsReportModalOpen(true)}
+                                onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                                onOpenSettings={() => setIsSettingsModalOpen(true)}
+                                expenses={expenses}
+                                products={products}
+                                onOpenSms={() => handleOpenSms()}
+                                onOpenSuppliers={() => setIsSupplierModalOpen(true)}
+                                smsBalance={userSmsBalance}
+                                pendingSmsPurchaseInfo={pendingSmsPurchaseInfo}
+                                onRefreshSmsStatus={handleRefreshSmsStatus}
+                                onSelectCustomer={(id) => setActiveCustomerId(id)}
+                              />
+                            ))}
 
                           {activeTab === 'customers' && (
                             <CustomerList
@@ -2899,7 +2967,66 @@ export const App: React.FC = () => {
                             )}
 
                           {activeTab === 'pos' &&
-                            !getBusinessProfile(store.businessType).features.isNgoSomity && (
+                            !getBusinessProfile(store.businessType).features.isNgoSomity &&
+                            (getBusinessProfile(store.businessType).features.isShoppingMall ? (
+                              <ShoppingMallPosView
+                                customers={customers}
+                                products={products}
+                                store={store}
+                                scannedProductToAdd={scannedProductForPos}
+                                onClearScannedProduct={() => setScannedProductForPos(null)}
+                                onCompleteSale={handleCompletePosSale}
+                                onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                                onOpenScanner={() => handleOpenScanner('pos')}
+                                onOpenInvoiceModal={(data) => {
+                                  const finalCustomerBal =
+                                    data.customerBalanceAfter !== undefined
+                                      ? data.customerBalanceAfter
+                                      : (data.prevBalance || 0) + data.dueAmount;
+
+                                  setInvoiceTx({
+                                    id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                                    customerId: data.customerId || 'pos_instant',
+                                    type: 'sale',
+                                    amount: data.netAmount,
+                                    description: data.isReturnExchange ? 'পিওএস রিটার্ন ও এক্সচেঞ্জ' : 'পিওএস বিক্রয়',
+                                    subtotal: data.totalAmount,
+                                    discount: data.discount,
+                                    netAmount: data.netAmount,
+                                    paidAmount: data.paidAmount,
+                                    dueAmount: data.dueAmount,
+                                    prevBalance: data.prevBalance || 0,
+                                    date: data.date,
+                                    time: data.time,
+                                    balanceAfter: finalCustomerBal,
+                                    createdAt: Date.now(),
+                                    items: data.items,
+                                    receiptNo: data.receiptNo,
+                                    paymentMethod: data.paymentMethod,
+                                    vatAmount: data.vatAmount,
+                                    tenderAmount: data.tenderAmount,
+                                    changeAmount: data.changeAmount,
+                                    counterNo: data.counterNo,
+                                    cashierName: data.cashierName,
+                                    loyaltyPointsEarned: data.loyaltyPointsEarned,
+                                    loyaltyPointsRedeemed: data.loyaltyPointsRedeemed,
+                                    isReturnExchange: data.isReturnExchange,
+                                  });
+                                  setInvoiceCustomer({
+                                    id: data.customerId || 'pos_instant',
+                                    name: data.customerName,
+                                    phone: data.customerPhone,
+                                    address: data.customerAddress,
+                                    balance: finalCustomerBal,
+                                    category: 'retail',
+                                    createdAt: Date.now(),
+                                    updatedAt: Date.now(),
+                                  });
+                                  setIsInvoiceModalOpen(true);
+                                }}
+                                onShowToast={showToast}
+                              />
+                            ) : (
                               <PosSalesView
                                 customers={customers}
                                 products={products}
@@ -2952,10 +3079,25 @@ export const App: React.FC = () => {
                                 }}
                                 onShowToast={showToast}
                               />
-                            )}
+                            ))}
 
                           {activeTab === 'inventory' &&
-                            !getBusinessProfile(store.businessType).features.isNgoSomity && (
+                            !getBusinessProfile(store.businessType).features.isNgoSomity &&
+                            (getBusinessProfile(store.businessType).features.isShoppingMall ? (
+                              <ShoppingMallInventoryView
+                                products={products}
+                                store={store}
+                                onAddProduct={handleAddProduct}
+                                onUpdateProduct={handleUpdateProduct}
+                                onDeleteProduct={handleDeleteProduct}
+                                initialSku={initialSkuForInventory}
+                                highlightedProductId={highlightedProductId}
+                                onClearInitialSku={() => setInitialSkuForInventory(null)}
+                                onClearHighlightedProduct={() => setHighlightedProductId(null)}
+                                onOpenScanner={() => handleOpenScanner('inventory')}
+                                onShowToast={showToast}
+                              />
+                            ) : (
                               <InventoryView
                                 products={products}
                                 store={store}
@@ -2971,7 +3113,7 @@ export const App: React.FC = () => {
                                 onOpenProductQr={(p) => handleOpenProductQr(p)}
                                 onShowToast={showToast}
                               />
-                            )}
+                            ))}
                         </>
                       )}
                     </motion.div>

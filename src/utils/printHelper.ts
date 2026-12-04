@@ -36,6 +36,11 @@ export function generateInvoiceHTML(data: InvoicePrintData): string {
   const paidAmount = transaction.paidAmount !== undefined ? transaction.paidAmount : (isPayment ? transaction.amount : 0);
   const dueAmount = transaction.dueAmount !== undefined ? transaction.dueAmount : (isSale ? netBill - paidAmount : 0);
 
+  const vatAmt = Number(transaction.vatAmount || 0);
+  const tenderAmt = Number(transaction.tenderAmount || 0);
+  const changeAmt = Number(transaction.changeAmount || 0);
+  const loyaltyEarned = Number(transaction.loyaltyPointsEarned || 0);
+  const loyaltyRedeemed = Number(transaction.loyaltyPointsRedeemed || 0);
   const savingsAmt = Number(transaction.savingsAmount || 0);
   const dpsAmt = Number(transaction.dpsAmount || 0);
   const fdrAmt = Number(transaction.fdrAmount || 0);
@@ -75,19 +80,23 @@ export function generateInvoiceHTML(data: InvoicePrintData): string {
           </thead>
           <tbody>
             ${transaction.items
-              .map(
-                (item) => `
+              .map((item) => {
+                const attrLine = [item.brand, item.sku, item.size ? `Sz:${item.size}` : '', item.color]
+                  .filter(Boolean)
+                  .join(' • ');
+                return `
               <tr>
                 <td style="padding: 4px 0;">
-                  <div style="font-weight: bold;">${escapeHtml(item.name)}</div>
+                  <div style="font-weight: bold;">${escapeHtml(item.name)}${item.isReturn ? ' [RETURN]' : ''}</div>
+                  ${attrLine ? `<div style="font-size: 9.5px; color: #334155;">${escapeHtml(attrLine)}</div>` : ''}
                   <div style="font-size: 10px; color: #475569;">${item.quantity} ${escapeHtml(item.unit || '')} × ${currency}${formatMoney(item.price)}</div>
                 </td>
                 <td style="text-align: right; vertical-align: top; padding: 4px 0; font-weight: bold;">
                   ${currency}${formatMoney(item.total)}
                 </td>
               </tr>
-            `
-              )
+            `;
+              })
               .join('')}
           </tbody>
         </table>
@@ -184,7 +193,9 @@ export function generateInvoiceHTML(data: InvoicePrintData): string {
       <div class="store-sub">📞 ${escapeHtml(store.phone)}</div>
       <div class="badge">
         ${
-          isWithdrawalTx
+          transaction.isReturnExchange
+            ? 'রিটার্ন ও এক্সচেঞ্জ স্লিপ'
+            : isWithdrawalTx
             ? 'আমানত উত্তোলন রসিদ'
             : transaction.txSubType === 'loan_disburse'
             ? 'ঋণ বিতরণ রসিদ'
@@ -208,6 +219,7 @@ export function generateInvoiceHTML(data: InvoicePrintData): string {
       </div>
       <div class="info-row">
         <span><strong>সময়:</strong> ${escapeHtml(transaction.time || '')}</span>
+        ${transaction.counterNo ? `<span><strong>কাউন্টার:</strong> ${escapeHtml(transaction.counterNo)}${transaction.cashierName ? ` (${escapeHtml(transaction.cashierName)})` : ''}</span>` : ''}
       </div>
       <div class="info-row" style="margin-top: 4px;">
         <span><strong>${escapeHtml(biz.terms.customerSingular)}:</strong> <strong>${escapeHtml(customer.name)}${customer.memberNo ? ` (#${escapeHtml(customer.memberNo)})` : ''}</strong></span>
@@ -228,7 +240,13 @@ export function generateInvoiceHTML(data: InvoicePrintData): string {
           <span>${currency}${formatMoney(subtotal)}</span>
         </div>
         ${discount > 0 ? `<div class="calc-row"><span>ছাড় / ডিসকাউন্ট:</span><span>- ${currency}${formatMoney(discount)}</span></div>` : ''}
+        ${vatAmt > 0 ? `<div class="calc-row"><span>ভ্যাট (VAT):</span><span>+ ${currency}${formatMoney(vatAmt)}</span></div>` : ''}
+        ${(vatAmt > 0 || discount > 0) ? `<div class="calc-row" style="font-weight: bold;"><span>নেট বিল (Net):</span><span>${currency}${formatMoney(netBill)}</span></div>` : ''}
         ${paidAmount > 0 ? `<div class="calc-row" style="font-weight: bold;"><span>নগদ পরিশোধ (Paid):</span><span>${currency}${formatMoney(paidAmount)}</span></div>` : ''}
+        ${tenderAmt > 0 ? `<div class="calc-row"><span>প্রদত্ত টাকা (Tender):</span><span>${currency}${formatMoney(tenderAmt)}</span></div>` : ''}
+        ${changeAmt > 0 ? `<div class="calc-row" style="font-weight: bold;"><span>ফেরত টাকা (Change):</span><span>${currency}${formatMoney(changeAmt)}</span></div>` : ''}
+        ${loyaltyEarned > 0 ? `<div class="calc-row"><span>অর্জিত লয়ালটি পয়েন্ট:</span><span>+${loyaltyEarned} pts</span></div>` : ''}
+        ${loyaltyRedeemed > 0 ? `<div class="calc-row"><span>রিডিম পয়েন্ট:</span><span>-${loyaltyRedeemed} pts</span></div>` : ''}
         <div class="calc-row">
           <span>বর্তমান মেমোর বাকি:</span>
           <span style="font-weight: bold;">${dueAmount > 0 ? `+ ${currency}${formatMoney(dueAmount)}` : `${currency}0`}</span>
