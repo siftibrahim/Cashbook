@@ -1709,6 +1709,17 @@ export const adminApi = {
     });
   },
 
+  async getCategorySandboxAccounts(): Promise<any[]> {
+    const res = await apiRequest<{ accounts: any[] }>('/admin/sandbox-accounts');
+    return Array.isArray(res?.accounts) ? res.accounts : [];
+  },
+
+  async enterCategorySandbox(categoryId: string): Promise<{ token: string; user: any; store: any; message: string }> {
+    return await apiRequest(`/admin/sandbox-accounts/${encodeURIComponent(categoryId)}/enter`, {
+      method: 'POST',
+    });
+  },
+
   async getAdSettings(): Promise<any> {
     try {
       const res = await apiRequest<{ settings: any }>('/admin/ad-settings');

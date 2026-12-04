@@ -21,7 +21,9 @@
         "subscriptionExpiresAt": { "type": "number" },
         "registeredAt": { "type": "number" },
         "lastActiveAt": { "type": "number" },
-        "notes": { "type": "string" }
+        "notes": { "type": "string" },
+        "isSuperAdminSandbox": { "type": "boolean" },
+        "noCredentials": { "type": "boolean" }
       },
       "required": ["id", "name", "role", "status"]
     },

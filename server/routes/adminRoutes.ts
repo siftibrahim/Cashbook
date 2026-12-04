@@ -47,6 +47,14 @@ import {
   importSpecificTable,
 } from '../services/adminDataService';
 import { getPlatformConfig, savePlatformConfig } from '../services/platformConfigService';
+import {
+  CATEGORY_SANDBOX_DEFS,
+  VALID_SANDBOX_CATEGORY_IDS,
+  SandboxCategoryId,
+  ensureCategorySandboxAccounts,
+  isSandboxAccountId,
+  isSandboxAccountRecord,
+} from '../services/superAdminSandboxService';
 
 const router = Router();
 
@@ -116,6 +124,7 @@ router.get('/users', async (_req: AuthenticatedRequest, res: Response) => {
         return (
           u.role !== 'super_admin' &&
           u.id !== 'usr_super_admin' &&
+          !isSandboxAccountRecord(u) &&
           email !== 'siftibrahim@gmail.com' &&
           email !== 'admin@twing.com'
         );
@@ -198,8 +207,8 @@ router.get('/db-status', async (_req: AuthenticatedRequest, res: Response) => {
 router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    if (userId === 'usr_super_admin') {
-      return res.status(403).json({ error: 'সুপার অ্যাডমিন প্রোফাইল এখান থেকে পরিবর্তন করা যাবে না' });
+    if (userId === 'usr_super_admin' || isSandboxAccountId(userId)) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন বা ইন্টারনাল ক্যাটাগরি অ্যাকাউন্ট এখান থেকে পরিবর্তন করা যাবে না' });
     }
 
     const { name, phone, email, shopName, businessType, status, role, subscriptionPlan, subscriptionStatus, subscriptionExpiresAt, notes } = req.body;
@@ -267,9 +276,9 @@ router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
 router.post('/users/:id/reset-password', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    if (userId === 'usr_super_admin') {
+    if (userId === 'usr_super_admin' || isSandboxAccountId(userId)) {
       return res.status(403).json({
-        error: '❌ সুপার অ্যাডমিন অ্যাকাউন্টের কোনো পাসওয়ার্ড নেই (OTP-only)।',
+        error: '❌ সুপার অ্যাডমিন বা ইন্টারনাল ক্যাটাগরি অ্যাকাউন্টের কোনো পাসওয়ার্ড নেই।',
       });
     }
 
@@ -386,8 +395,8 @@ router.post('/users/:id/extend-subscription', async (req: AuthenticatedRequest, 
 router.delete('/users/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.params.id;
-    if (userId === 'usr_super_admin') {
-      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্ট মুছে ফেলা যাবে না' });
+    if (userId === 'usr_super_admin' || isSandboxAccountId(userId)) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন বা ইন্টারনাল ক্যাটাগরি অ্যাকাউন্ট মুছে ফেলা যাবে না' });
     }
     await col(COLLECTIONS.USERS).doc(userId).delete();
     await recordAdminAuditLog({
@@ -2517,7 +2526,7 @@ router.post('/diagnostics/run', requireSuperAdmin, async (req: AuthenticatedRequ
     const now = Date.now();
 
     for (const u of users) {
-      if (u.role === 'super_admin' || u.id === 'usr_super_admin') continue;
+      if (u.role === 'super_admin' || u.id === 'usr_super_admin' || isSandboxAccountRecord(u)) continue;
       const store = storesMap.get(u.id);
       const userBiz = String(u.businessType || 'grocery').trim();
       const storeBiz = store ? String(store.businessType || '').trim() : '';
@@ -2627,7 +2636,7 @@ router.post('/diagnostics/run', requireSuperAdmin, async (req: AuthenticatedRequ
         latencyMs: health.latencyMs,
         dbConnected: health.connected,
         summary: {
-          totalUsers: users.filter((u) => u.role !== 'super_admin' && u.id !== 'usr_super_admin').length,
+          totalUsers: users.filter((u) => u.role !== 'super_admin' && u.id !== 'usr_super_admin' && !isSandboxAccountRecord(u)).length,
           totalStoreProfiles: storeSnap.size,
           totalCustomers: custSnap.size,
           totalTransactions: txSnap.size,
@@ -2759,6 +2768,145 @@ router.post('/users/:id/repair', requireSuperAdmin, async (req: AuthenticatedReq
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'ইউজার ডাটা মেরামতে সমস্যা হয়েছে' });
+  }
+});
+
+/**
+ * GET /api/admin/sandbox-accounts
+ * Super-Admin-Only: Ensures & lists all 7 passwordless internal category accounts
+ */
+router.get('/sandbox-accounts', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const provisioned = await ensureCategorySandboxAccounts();
+    const sandboxIds = provisioned.map((p) => p.def.userId);
+
+    const [custSnap, prodSnap, txSnap] = await Promise.all([
+      col(COLLECTIONS.CUSTOMERS).where('userId', 'in', sandboxIds).get().catch(() => null),
+      col(COLLECTIONS.PRODUCTS).where('userId', 'in', sandboxIds).get().catch(() => null),
+      col(COLLECTIONS.TRANSACTIONS).where('userId', 'in', sandboxIds).get().catch(() => null),
+    ]);
+
+    const custCounts = new Map<string, number>();
+    const prodCounts = new Map<string, number>();
+    const txCounts = new Map<string, number>();
+
+    custSnap?.docs.forEach((d) => {
+      const uid = String(d.data()?.userId || '');
+      if (uid) custCounts.set(uid, (custCounts.get(uid) || 0) + 1);
+    });
+    prodSnap?.docs.forEach((d) => {
+      const uid = String(d.data()?.userId || '');
+      if (uid) prodCounts.set(uid, (prodCounts.get(uid) || 0) + 1);
+    });
+    txSnap?.docs.forEach((d) => {
+      const uid = String(d.data()?.userId || '');
+      if (uid) txCounts.set(uid, (txCounts.get(uid) || 0) + 1);
+    });
+
+    const accounts = provisioned.map(({ def, user, store }) => ({
+      id: def.userId,
+      categoryId: def.categoryId,
+      labelBn: def.labelBn,
+      subtitleBn: def.subtitleBn,
+      shopName: store.name || user.shopName || def.shopName,
+      accentColor: def.accentColor,
+      isSuperAdminSandbox: true,
+      noCredentials: true,
+      totalCustomers: custCounts.get(def.userId) || 0,
+      totalProducts: prodCounts.get(def.userId) || 0,
+      totalTransactions: txCounts.get(def.userId) || 0,
+      lastActiveAt: Number(user.lastActiveAt || Date.now()),
+    }));
+
+    return res.json({ accounts, total: accounts.length });
+  } catch (err: any) {
+    console.error('Sandbox Accounts Fetch Error:', err);
+    return res.status(500).json({ error: err.message || 'ক্যাটাগরি টেস্ট অ্যাকাউন্ট লোড ব্যর্থ হয়েছে' });
+  }
+});
+
+/**
+ * POST /api/admin/sandbox-accounts/:categoryId/enter
+ * Super-Admin-Only: 1-click passwordless entry into a specific category's internal account
+ */
+router.post('/sandbox-accounts/:categoryId/enter', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const categoryId = String(req.params.categoryId || '').trim();
+    if (!VALID_SANDBOX_CATEGORY_IDS.has(categoryId)) {
+      return res.status(400).json({ error: 'সঠিক ক্যাটাগরি আইডি পাওয়া যায়নি' });
+    }
+
+    const provisioned = await ensureCategorySandboxAccounts(categoryId as SandboxCategoryId);
+    const target = provisioned[0];
+    if (!target) {
+      return res.status(404).json({ error: 'ক্যাটাগরি অ্যাকাউন্ট তৈরি করা যায়নি' });
+    }
+
+    const now = Date.now();
+    await col(COLLECTIONS.USERS)
+      .doc(target.def.userId)
+      .set({ lastActiveAt: now, updatedAt: now }, { merge: true })
+      .catch(() => {});
+
+    const adminIdentity = req.user?.email || req.user?.phone || 'super_admin';
+    const targetUser = {
+      ...stripSensitiveUserFields(target.user)!,
+      id: target.def.userId,
+      name: target.user.name || 'সুপার অ্যাডমিন (ডেভ)',
+      phone: '',
+      email: '',
+      shopName: target.store.name || target.def.shopName,
+      businessType: target.def.categoryId,
+      role: 'user',
+      status: 'active',
+      isImpersonated: true,
+      isSuperAdminSandbox: true,
+      noCredentials: true,
+      impersonatedBy: adminIdentity,
+    };
+
+    const targetStore = {
+      ...target.store,
+      id: target.def.userId,
+      userId: target.def.userId,
+      name: target.store.name || target.def.shopName,
+      owner: target.store.owner || 'সুপার অ্যাডমিন (ডেভ)',
+      phone: '',
+      businessType: target.def.categoryId,
+      currencySymbol: target.store.currencySymbol || '৳',
+      isSuperAdminSandbox: true,
+    };
+
+    const token = generateToken({
+      userId: target.def.userId,
+      email: '',
+      phone: '',
+      name: targetUser.name,
+      shopName: targetUser.shopName,
+      role: 'user',
+      isImpersonated: true,
+      isSuperAdminSandbox: true,
+      impersonatedBy: adminIdentity,
+    });
+
+    await recordAdminAuditLog({
+      adminEmail: adminIdentity,
+      action: 'ENTER_CATEGORY_SANDBOX',
+      targetEntity: 'CategorySandbox',
+      targetId: target.def.userId,
+      targetName: `${target.def.labelBn} (${target.def.categoryId})`,
+      details: `সুপার অ্যাডমিন ১-ক্লিকে "${target.def.labelBn}" ক্যাটাগরির ইন্টারনাল ডেভ/টেস্ট অ্যাকাউন্টে প্রবেশ করেছেন`,
+    });
+
+    return res.json({
+      message: `✅ "${target.def.labelBn}" ক্যাটাগরির ইন্টারনাল অ্যাকাউন্টে প্রবেশ সম্পন্ন!`,
+      token,
+      user: targetUser,
+      store: targetStore,
+    });
+  } catch (err: any) {
+    console.error('Enter Category Sandbox Error:', err);
+    return res.status(500).json({ error: err.message || 'ক্যাটাগরি অ্যাকাউন্টে প্রবেশ ব্যর্থ হয়েছে' });
   }
 });
 

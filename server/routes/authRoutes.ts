@@ -15,6 +15,7 @@ import { generateToken, AuthenticatedRequest, authenticateUser, SUPER_ADMIN_EMAI
 import { sendSmsNotification, normalizePhone, generateOtp, normalizeBanglaDigits } from '../services/smsService';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { getPlatformConfig } from '../services/platformConfigService';
+import { isSandboxAccountId, isSandboxAccountRecord } from '../services/superAdminSandboxService';
 
 const router = Router();
 
@@ -844,6 +845,12 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'মোবাইল নম্বর/ইমেইল আবশ্যক' });
     }
 
+    if (isSandboxAccountId(rawIdentifier)) {
+      return res.status(403).json({
+        error: '🔐 এই ইন্টারনাল ক্যাটাগরি অ্যাকাউন্টের কোনো ইউজারনেম বা পাসওয়ার্ড নেই। শুধুমাত্র সুপার অ্যাডমিন প্যানেল থেকে প্রবেশযোগ্য।',
+      });
+    }
+
     const saCfg = await getDynamicSuperAdminConfig();
     if (isDynamicSuperAdminIdentifier(rawIdentifier, saCfg)) {
       return res.status(403).json({
@@ -885,6 +892,7 @@ router.post('/login', async (req, res) => {
         (u) =>
           u.id !== 'usr_super_admin' &&
           u.role !== 'super_admin' &&
+          !isSandboxAccountRecord(u) &&
           !isDynamicSuperAdminIdentifier(u.phone || '', saCfg) &&
           !isDynamicSuperAdminIdentifier(u.email || '', saCfg) &&
           matchesUserByIdentifier(u, rawIdentifier, cleanEmail, cleanPhone, clean10, phoneDerivedEmail)
@@ -1745,6 +1753,8 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
           role: effectiveRole,
           status: u.status,
           isImpersonated,
+          isSuperAdminSandbox: isSandboxAccountRecord(u),
+          noCredentials: Boolean(u.noCredentials || isSandboxAccountRecord(u)),
           ...(isImpersonated ? { impersonatedBy: req.user?.impersonatedBy || 'admin' } : {}),
           subscriptionPlan: syncedSub.subscriptionPlan,
           subscriptionStatus: syncedSub.subscriptionStatus,
@@ -1811,6 +1821,12 @@ router.post('/change-password', authenticateUser, async (req: AuthenticatedReque
       });
     }
 
+    if (isSandboxAccountId(targetUserId) || req.user?.isSuperAdminSandbox) {
+      return res.status(403).json({
+        error: '❌ ইন্টারনাল ক্যাটাগরি অ্যাকাউন্টের কোনো পাসওয়ার্ড বা ইউজারনেম সেট করা যাবে না।',
+      });
+    }
+
     const newHash = await bcrypt.hash(targetSecret, 10);
     await col(COLLECTIONS.USERS)
       .doc(targetUserId)
@@ -1847,6 +1863,12 @@ router.post('/send-reset-otp', async (req, res) => {
       return res.status(400).json({ error: 'অনুগ্রহ করে আপনার রেজিস্টার্ড মোবাইল নম্বর বা ইমেইল লিখুন' });
     }
 
+    if (isSandboxAccountId(rawTarget)) {
+      return res.status(403).json({
+        error: '🔐 ইন্টারনাল ক্যাটাগরি অ্যাকাউন্টের কোনো পাসওয়ার্ড বা মোবাইল নম্বর নেই।',
+      });
+    }
+
     const saCfg = await getDynamicSuperAdminConfig();
     if (isDynamicSuperAdminIdentifier(rawTarget, saCfg)) {
       return res.status(403).json({
@@ -1876,7 +1898,7 @@ router.post('/send-reset-otp', async (req, res) => {
       phoneDerivedEmail,
     });
     let targetUser: any = candidateUsers
-      .filter((u) => u.id !== 'usr_super_admin' && u.role !== 'super_admin')
+      .filter((u) => u.id !== 'usr_super_admin' && u.role !== 'super_admin' && !isSandboxAccountRecord(u))
       .sort((a, b) => Number(b.registeredAt || 0) - Number(a.registeredAt || 0))
       .find((u) => {
         const uPhone = normalizePhone(u.phone || '');
@@ -2113,7 +2135,7 @@ router.post('/reset-password-with-otp', async (req, res) => {
     }
 
     const targetUserId = String(matchedOtp.userId || '').trim();
-    if (!targetUserId || targetUserId === 'usr_super_admin') {
+    if (!targetUserId || targetUserId === 'usr_super_admin' || isSandboxAccountId(targetUserId)) {
       return res.status(403).json({ error: '❌ এই অ্যাকাউন্টের পাসওয়ার্ড পরিবর্তন করা যাবে না।' });
     }
 
@@ -2182,7 +2204,7 @@ router.post('/sync-offline-user', authenticateUser, async (req: AuthenticatedReq
     if (!user || !user.id || !user.phone) {
       return res.status(400).json({ error: 'ইউজার ডাটা আবশ্যক' });
     }
-    if (req.user?.userId !== user.id) {
+    if (req.user?.userId !== user.id || isSandboxAccountId(user.id)) {
       return res.status(403).json({ error: 'অ্যাক্সেস অস্বীকৃত' });
     }
 

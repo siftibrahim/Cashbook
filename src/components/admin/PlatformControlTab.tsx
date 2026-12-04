@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Cpu,
   Layers,
+  Loader2,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -32,6 +34,7 @@ import {
 
 interface PlatformControlTabProps {
   onShowToast: (msg: string) => void;
+  onImpersonateSuccess?: (payload: { token: string; user: any; store?: any }) => Promise<void> | void;
 }
 
 const CATEGORY_ORDER: BusinessCategoryId[] = [
@@ -92,7 +95,10 @@ const ACTION_TYPE_OPTIONS: { value: CategoryCustomOption['actionType']; label: s
   { value: 'external_url', label: 'এক্সটার্নাল লিংক খুলুন' },
 ];
 
-export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({ onShowToast }) => {
+export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({
+  onShowToast,
+  onImpersonateSuccess,
+}) => {
   const [config, setConfig] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
   const [selectedCategory, setSelectedCategory] = useState<BusinessCategoryId>('ngo_somity');
   const [loadingConfig, setLoadingConfig] = useState(true);
@@ -101,7 +107,25 @@ export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({ onShowTo
   const [scanning, setScanning] = useState(false);
   const [autoFixing, setAutoFixing] = useState(false);
   const [repairingUserId, setRepairingUserId] = useState<string | null>(null);
+  const [enteringSandbox, setEnteringSandbox] = useState(false);
   const [diagnostics, setDiagnostics] = useState<SystemDiagnosticsReport | null>(null);
+
+  const handleEnterSelectedSandbox = async () => {
+    if (!onImpersonateSuccess || enteringSandbox) return;
+    setEnteringSandbox(true);
+    try {
+      const res = await adminApi.enterCategorySandbox(selectedCategory);
+      if (res?.token && res?.user) {
+        await onImpersonateSuccess(res);
+      } else {
+        onShowToast('❌ ইন্টারনাল ক্যাটাগরি অ্যাকাউন্টে প্রবেশ ব্যর্থ হয়েছে');
+      }
+    } catch (err: any) {
+      onShowToast(`❌ ${err?.message || 'ক্যাটাগরি অ্যাকাউন্টে প্রবেশ করা যায়নি'}`);
+    } finally {
+      setEnteringSandbox(false);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -471,6 +495,26 @@ export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({ onShowTo
               <p className="text-[11px] text-slate-400">ক্যাটাগরি আইডি: {currentCat.id}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {onImpersonateSuccess && (
+                <button
+                  type="button"
+                  disabled={enteringSandbox}
+                  onClick={handleEnterSelectedSandbox}
+                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs font-black transition flex items-center gap-1.5 shadow-md shadow-emerald-900/30 cursor-pointer disabled:opacity-60"
+                >
+                  {enteringSandbox ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>প্রবেশ হচ্ছে...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>টেস্ট অ্যাকাউন্টে ঢুকুন (১-ক্লিক)</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => updateCurrentCat((prev) => ({ ...prev, isEnabled: !prev.isEnabled }))}

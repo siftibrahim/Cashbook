@@ -128,9 +128,12 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
 
     if (!profileRow || profileRow.name === 'আমার দোকান' || profileRow.owner === 'দোকান মালিক' || profileRow.phone === '০১XXXXXXXXX') {
       if (userDoc) {
+        const isSandbox = Boolean(userDoc?.isSuperAdminSandbox || profileRow?.isSuperAdminSandbox || String(userId).startsWith('sa_cat_'));
         const realShopName = userDoc.shopName || (profileRow && profileRow.name !== 'আমার দোকান' ? profileRow.name : '') || req.user?.shopName || 'আমার দোকান';
         const realOwner = userDoc.name || (profileRow && profileRow.owner !== 'দোকান মালিক' ? profileRow.owner : '') || 'মালিক';
-        const realPhone = userDoc.phone || (profileRow && profileRow.phone !== '০১XXXXXXXXX' ? profileRow.phone : '') || '০১৭০০০০০০০০';
+        const realPhone = isSandbox
+          ? ''
+          : (userDoc.phone || (profileRow && profileRow.phone !== '০১XXXXXXXXX' ? profileRow.phone : '') || '০১৭০০০০০০০০');
         const realAddress = userDoc.address || profileRow?.address || 'বাংলাদেশ';
 
         if (!profileRow) {
@@ -183,11 +186,12 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
     }
 
     if (profileRow) {
+      const isSandbox = Boolean(userDoc?.isSuperAdminSandbox || profileRow?.isSuperAdminSandbox || String(userId).startsWith('sa_cat_'));
       return res.json({
         profile: {
           name: profileRow.name || 'আমার দোকান',
           owner: profileRow.owner || 'মালিক',
-          phone: profileRow.phone || '০১৭০০০০০০০০',
+          phone: isSandbox ? '' : (profileRow.phone || '০১৭০০০০০০০০'),
           address: profileRow.address || '',
           businessType: resolvedBizType,
           footerNote: profileRow.footerNote || '',
@@ -213,11 +217,12 @@ router.get('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
       });
     }
 
+    const isSandbox = Boolean(userDoc?.isSuperAdminSandbox || String(userId).startsWith('sa_cat_'));
     return res.json({
       profile: {
         name: userDoc?.shopName || req.user?.shopName || 'আমার দোকান',
         owner: userDoc?.name || req.user?.name || 'মালিক',
-        phone: userDoc?.phone || req.user?.phone || '০১৭০০০০০০০০',
+        phone: isSandbox ? '' : (userDoc?.phone || req.user?.phone || '০১৭০০০০০০০০'),
         address: userDoc?.address || 'বাংলাদেশ',
         businessType: resolvedBizType,
         currencySymbol: '৳',
@@ -302,13 +307,19 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
       resolvedBizType = normalizeAllowedBusinessType(businessType);
     }
 
+    const isSandboxProfile = Boolean(
+      (userSnap.exists && userSnap.data()?.isSuperAdminSandbox) ||
+        (existingSnap.exists && existingSnap.data()?.isSuperAdminSandbox) ||
+        String(userId).startsWith('sa_cat_')
+    );
+
     await storeRef.set(
       {
         id: userId,
         userId,
         name: name || 'আমার দোকান',
         owner: owner || name || 'মালিক',
-        phone: phone || '',
+        phone: isSandboxProfile ? '' : (phone || ''),
         address: address || '',
         businessType: resolvedBizType,
         footerNote: footerNote || '',

@@ -1048,8 +1048,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
 
-              {/* Direct PIN Change Box (Regular Shop Owner Only - Super Admin is OTP-Only) */}
-              {!isSuperAdmin && (
+              {/* Super Admin Passwordless Category Sandbox Notice OR Direct PIN Change Box */}
+              {!isSuperAdmin && getStoredUser()?.isSuperAdminSandbox ? (
+                <div className="p-4 bg-indigo-50 rounded-2xl border border-indigo-200">
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <ShieldCheck className="w-4 h-4 text-indigo-700" />
+                    <h5 className="text-xs sm:text-sm font-bold text-indigo-950">
+                      সুপার অ্যাডমিন ইন্টারনাল ক্যাটাগরি অ্যাকাউন্ট (পাসওয়ার্ডবিহীন)
+                    </h5>
+                  </div>
+                  <p className="text-[11.5px] text-indigo-800 leading-relaxed">
+                    এই ক্যাটাগরি টেস্ট অ্যাকাউন্টের কোনো মোবাইল নম্বর, ইউজারনেম বা পাসওয়ার্ড নেই। শুধুমাত্র সুপার অ্যাডমিন প্যানেল থেকে ১-ক্লিকে সফটওয়্যার পরীক্ষা ও উন্নতির জন্য প্রবেশ করা যায়।
+                  </p>
+                </div>
+              ) : !isSuperAdmin ? (
                 <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
                   <div className="flex items-center gap-1.5 mb-2">
                     <Lock className="w-4 h-4 text-[#00695C]" />
@@ -1110,7 +1122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                 </div>
-              )}
+              ) : null}
 
               {/* Email PIN Reset Link (Only when regular user has a real email) */}
               {!isSuperAdmin && Boolean(getStoredUser()?.email) && (

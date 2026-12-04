@@ -23,6 +23,22 @@ export interface AppUser {
   notes?: string;
   deviceInfo?: string;
   appVersion?: string;
+  isSuperAdminSandbox?: boolean;
+}
+
+export interface SandboxCategoryAccount {
+  id: string;
+  categoryId: string;
+  labelBn: string;
+  subtitleBn: string;
+  shopName: string;
+  accentColor: string;
+  isSuperAdminSandbox: true;
+  noCredentials: true;
+  totalCustomers: number;
+  totalProducts: number;
+  totalTransactions: number;
+  lastActiveAt: number;
 }
 
 export interface SubscriptionPlan {

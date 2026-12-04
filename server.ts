@@ -27,6 +27,7 @@ import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
 import { verifyToken, getEffectiveTenantUserId, isUserSuperAdmin } from './server/authMiddleware';
 import { dynamicSubdomainMiddleware, wildcardCors } from './server/middleware/subdomainMiddleware';
+import { ensureCategorySandboxAccounts } from './server/services/superAdminSandboxService';
 
 dotenv.config();
 
@@ -63,6 +64,11 @@ async function startServer() {
 
   // Initialize Firebase Firestore and background services
   initializeFirebaseDatabase()
+    .then(() => {
+      ensureCategorySandboxAccounts().catch((err) =>
+        console.warn('⚠️ Category sandbox auto-seed warning:', err?.message || err)
+      );
+    })
     .catch((err) => console.error('⚠️ Firestore bootstrap warning:', err))
     .finally(() => {
       SubscriptionEngine.start();

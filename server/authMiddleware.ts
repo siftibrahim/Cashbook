@@ -22,6 +22,7 @@ export interface AuthUserPayload {
   canWithdrawSavings?: boolean;
   permissions?: StaffPermission[];
   isImpersonated?: boolean;
+  isSuperAdminSandbox?: boolean;
   impersonatedBy?: string;
 }
 

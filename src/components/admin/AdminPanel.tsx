@@ -201,6 +201,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     (u) =>
       u.role !== 'super_admin' &&
       u.id !== 'usr_super_admin' &&
+      !u.isSuperAdminSandbox &&
+      !String(u.id || '').startsWith('sa_cat_') &&
       u.email !== 'siftibrahim@gmail.com' &&
       u.email !== 'admin@twing.com' &&
       u.shopName !== 'সুপার অ্যাডমিন ড্যাশবোর্ড'
@@ -494,6 +496,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               staffList={staffList}
               supportThreads={supportThreads}
               isSuperAdmin={isSuperAdmin}
+              onImpersonateSuccess={onImpersonateSuccess}
+              onShowToast={showToast}
               onNavigateTab={(tab) => {
                 const targetAllowed = navTabs.find((n) => n.id === tab)?.isAllowed;
                 if (targetAllowed) {
@@ -506,7 +510,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
 
           {activeTab === 'platform_control' && isSuperAdmin && (
-            <PlatformControlTab onShowToast={showToast} />
+            <PlatformControlTab
+              onShowToast={showToast}
+              onImpersonateSuccess={onImpersonateSuccess}
+            />
           )}
 
           {activeTab === 'users' && (

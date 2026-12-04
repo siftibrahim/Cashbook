@@ -2666,15 +2666,19 @@ export const App: React.FC = () => {
       <div className="w-full max-w-4xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-[1536px] h-full min-h-full flex flex-col bg-white overflow-hidden relative shadow-2xl xl:border-x xl:border-emerald-950/20">
             {/* Impersonation Mode Active Indicator */}
             {isImpersonating && (
-              <div className="bg-amber-600 text-white px-3 sm:px-4 py-2 text-xs font-bold flex items-center justify-between shrink-0 shadow-md z-50 border-b border-amber-700">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-amber-200 animate-ping" />
-                  <span>⚠️ আপনি সুপার অ্যাডমিন হিসেবে এই ইউজারের অ্যাকাউন্টে লগইন আছেন ({store.name})</span>
+              <div className="bg-amber-600 text-white px-3 sm:px-4 py-2 text-xs font-bold flex items-center justify-between gap-2 shrink-0 shadow-md z-50 border-b border-amber-700">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-amber-200 animate-ping shrink-0" />
+                  <span className="truncate">
+                    {getStoredUser()?.isSuperAdminSandbox
+                      ? `🛠️ সুপার অ্যাডমিন ইন্টারনাল ক্যাটাগরি অ্যাকাউন্ট (${store.name}) — পাসওয়ার্ড ও ইউজারনেমবিহীন ডেভ মোড`
+                      : `⚠️ আপনি সুপার অ্যাডমিন হিসেবে এই ইউজারের অ্যাকাউন্টে লগইন আছেন (${store.name})`}
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleExitImpersonation}
-                  className="px-3 py-1 bg-white text-amber-950 rounded-lg font-black text-xs hover:bg-amber-50 active:scale-95 transition cursor-pointer shadow-xs"
+                  className="px-3 py-1 bg-white text-amber-950 rounded-lg font-black text-xs hover:bg-amber-50 active:scale-95 transition cursor-pointer shadow-xs shrink-0"
                 >
                   মূল অ্যাডমিন প্যানেলে ফিরুন
                 </button>

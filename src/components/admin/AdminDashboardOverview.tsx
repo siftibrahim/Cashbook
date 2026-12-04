@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AppUser,
   AdminNotification,
@@ -7,7 +7,9 @@ import {
   AdminTab,
   StaffMember,
   SupportThread,
+  SandboxCategoryAccount,
 } from '../../types/adminTypes';
+import { adminApi } from '../../services/apiService';
 import {
   Users,
   UserCheck,
@@ -26,8 +28,23 @@ import {
   Plus,
   Database,
   Sliders,
+  Sparkles,
+  ArrowRight,
+  Lock,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { formatMoney } from '../../utils/storage';
+
+const FALLBACK_SANDBOX_DEFS: SandboxCategoryAccount[] = [
+  { id: 'sa_cat_grocery', categoryId: 'grocery', labelBn: 'সাধারণ ও মুদি দোকান', subtitleBn: 'বাকি খাতা, কাস্টমার ও দ্রুত বিক্রি', shopName: 'ডেভ টেস্ট — মুদি ও সাধারণ দোকান', accentColor: 'emerald', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+  { id: 'sa_cat_pharmacy', categoryId: 'pharmacy', labelBn: 'ফার্মেসি ও মেডিকেল', subtitleBn: 'ব্যাচ, মেয়াদোত্তীর্ণ ও পাতা/বক্স হিসাব', shopName: 'ডেভ টেস্ট — ফার্মেসি ও মেডিকেল', accentColor: 'cyan', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+  { id: 'sa_cat_hardware', categoryId: 'hardware', labelBn: 'হার্ডওয়্যার, মোবাইল ও সার্ভিসিং', subtitleBn: 'ওয়ারেন্টি, IMEI ও সার্ভিসিং মেমো', shopName: 'ডেভ টেস্ট — হার্ডওয়্যার ও সার্ভিসিং', accentColor: 'amber', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+  { id: 'sa_cat_ngo_somity', categoryId: 'ngo_somity', labelBn: 'সমিতি, এনজিও ও ক্ষুদ্রঋণ', subtitleBn: 'কিস্তি, সঞ্চয়, DPS, FDR ও মাঠকর্মী', shopName: 'ডেভ টেস্ট — সমিতি ও ক্ষুদ্রঋণ', accentColor: 'indigo', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+  { id: 'sa_cat_dealer', categoryId: 'dealer', labelBn: 'ডিলার, হোলসেল ও পরিবেশক', subtitleBn: 'পাইকারি পার্টি লেজার, এসআর ও কার্টন হিসাব', shopName: 'ডেভ টেস্ট — ডিলার ও হোলসেল', accentColor: 'violet', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+  { id: 'sa_cat_garments_worker', categoryId: 'garments_worker', labelBn: 'গার্মেন্টস কর্মী ও ওভারটাইম হিসাব', subtitleBn: 'হাজিরা, ওভারটাইম, বেতন ও ক্যালেন্ডার', shopName: 'ডেভ টেস্ট — গার্মেন্টস ও ওভারটাইম', accentColor: 'teal', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+  { id: 'sa_cat_shopping_mall', categoryId: 'shopping_mall', labelBn: 'শপিং মল ও সুপারশপ', subtitleBn: 'মাল্টি-কাউন্টার POS, বারকোড ট্যাগ ও VAT', shopName: 'ডেভ টেস্ট — শপিং মল ও সুপারশপ', accentColor: 'rose', isSuperAdminSandbox: true, noCredentials: true, totalCustomers: 0, totalProducts: 0, totalTransactions: 0, lastActiveAt: 0 },
+];
 
 interface AdminDashboardOverviewProps {
   users: AppUser[];
@@ -38,6 +55,8 @@ interface AdminDashboardOverviewProps {
   staffList?: StaffMember[];
   supportThreads?: SupportThread[];
   isSuperAdmin?: boolean;
+  onImpersonateSuccess?: (payload: { token: string; user: any; store?: any }) => Promise<void> | void;
+  onShowToast?: (msg: string) => void;
   onNavigateTab: (tab: AdminTab) => void;
 }
 
@@ -48,8 +67,52 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
   staffList = [],
   supportThreads = [],
   isSuperAdmin = true,
+  onImpersonateSuccess,
+  onShowToast,
   onNavigateTab,
 }) => {
+  const [sandboxAccounts, setSandboxAccounts] = useState<SandboxCategoryAccount[]>(FALLBACK_SANDBOX_DEFS);
+  const [loadingSandbox, setLoadingSandbox] = useState(false);
+  const [enteringCatId, setEnteringCatId] = useState<string | null>(null);
+
+  const fetchSandboxAccounts = async () => {
+    if (!isSuperAdmin) return;
+    setLoadingSandbox(true);
+    try {
+      const list = await adminApi.getCategorySandboxAccounts();
+      if (Array.isArray(list) && list.length > 0) {
+        setSandboxAccounts(list);
+      }
+    } catch {
+      // keep deterministic fallback list
+    } finally {
+      setLoadingSandbox(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      fetchSandboxAccounts();
+    }
+  }, [isSuperAdmin]);
+
+  const handleEnterSandbox = async (cat: SandboxCategoryAccount) => {
+    if (!onImpersonateSuccess || enteringCatId) return;
+    setEnteringCatId(cat.categoryId);
+    try {
+      const res = await adminApi.enterCategorySandbox(cat.categoryId);
+      if (res?.token && res?.user) {
+        await onImpersonateSuccess(res);
+      } else {
+        onShowToast?.('❌ ক্যাটাগরি অ্যাকাউন্টে প্রবেশ ব্যর্থ হয়েছে');
+      }
+    } catch (err: any) {
+      onShowToast?.(`❌ ${err?.message || 'ক্যাটাগরি অ্যাকাউন্টে প্রবেশ করা যায়নি'}`);
+    } finally {
+      setEnteringCatId(null);
+    }
+  };
+
   const totalUsers = users.length;
   const activeUsers = users.filter((u) => u.status === 'active').length;
   const suspendedUsers = users.filter((u) => u.status === 'suspended').length;
@@ -237,6 +300,99 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
           <p className="text-[11px] sm:text-xs text-slate-400">অনুমোদিত SMS পেমেন্ট</p>
         </div>
       </div>
+
+      {/* 🛠️ Super Admin Only: 7-Category Passwordless Dev & Testing Accounts */}
+      {isSuperAdmin && onImpersonateSuccess && (
+        <div className="bg-gradient-to-br from-[#0F1B2E] via-[#101A2D] to-[#0A101E] rounded-3xl p-5 sm:p-6 border border-emerald-500/30 shadow-2xl relative overflow-hidden">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800/90">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center shrink-0">
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-black text-white">
+                    ৭টি ক্যাটাগরি ডেভ ও টেস্ট অ্যাকাউন্ট (সুপার অ্যাডমিন এক্সক্লুসিভ)
+                  </h3>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-black rounded-full">
+                    <Lock className="w-3 h-3" />
+                    ইউজারনেম ও পাসওয়ার্ডবিহীন
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-1">
+                  সফটওয়্যার উন্নয়ন, ডিজাইন পরীক্ষা ও ফিচার যাচাইয়ের জন্য প্রতিটি ক্যাটাগরির আলাদা ইন্টারনাল অ্যাকাউন্টে ১-ক্লিকে সরাসরি প্রবেশ করুন।
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={fetchSandboxAccounts}
+              disabled={loadingSandbox}
+              className="px-3.5 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition flex items-center gap-1.5 cursor-pointer self-start lg:self-center shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingSandbox ? 'animate-spin' : ''}`} />
+              <span>হিসাব রিফ্রেশ</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 mt-4">
+            {sandboxAccounts.map((cat, idx) => {
+              const isEntering = enteringCatId === cat.categoryId;
+              return (
+                <div
+                  key={cat.categoryId}
+                  className="bg-slate-900/85 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/45 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-all shadow-md"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
+                        #{idx + 1} • {cat.categoryId}
+                      </span>
+                      <span className="text-[10px] font-bold text-emerald-400">
+                        শুধু সুপার অ্যাডমিন
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-black text-white leading-snug">
+                      {cat.labelBn}
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
+                      {cat.subtitleBn}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5 pt-2 border-t border-slate-800/80">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 font-bold">
+                      <span>কাস্টমার: <strong className="text-slate-200">{cat.totalCustomers}</strong></span>
+                      <span>পণ্য: <strong className="text-slate-200">{cat.totalProducts}</strong></span>
+                      <span>লেনদেন: <strong className="text-slate-200">{cat.totalTransactions}</strong></span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(enteringCatId)}
+                      onClick={() => handleEnterSandbox(cat)}
+                      className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs font-black transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-900/30 cursor-pointer disabled:opacity-60"
+                    >
+                      {isEntering ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>প্রবেশ হচ্ছে...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>১-ক্লিকে প্রবেশ করুন</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 👑 Staff Management Spotlight Widget */}
       {isSuperAdmin && (
