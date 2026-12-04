@@ -17,6 +17,7 @@ import {
   checkFirestoreHealth,
   recordAdminAuditLog,
   deleteDocsByQuery,
+  commitChunkedOperations,
 } from '../db';
 import {
   AuthenticatedRequest,
@@ -25,6 +26,7 @@ import {
   requireSuperAdmin,
   requireStaffPermission,
   optionalAuth,
+  isUserSuperAdmin,
 } from '../authMiddleware';
 import {
   getSmsGatewaySettings,
@@ -946,40 +948,89 @@ router.put('/super-admin/credentials', requireSuperAdmin, async (req: Authentica
 });
 
 /**
- * 10. Support Threads & Replies (Admin)
+ * 10. Support Threads & Replies (Admin - Messenger Realtime Ready)
  */
 router.get('/support/threads', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const snap = await col(COLLECTIONS.SUPPORT_MESSAGES).get();
+    const [msgSnap, usersSnap, storesSnap, cfgSnap] = await Promise.all([
+      col(COLLECTIONS.SUPPORT_MESSAGES).get(),
+      col(COLLECTIONS.USERS).get(),
+      col(COLLECTIONS.STORE_PROFILES).get(),
+      col(COLLECTIONS.SYSTEM_CONFIG).get(),
+    ]);
+
+    const usersById = new Map<string, Record<string, any>>();
+    usersSnap.docs.forEach((d) => {
+      const obj = docToObject<Record<string, any>>(d);
+      if (obj?.id) usersById.set(obj.id, obj);
+    });
+
+    const storesById = new Map<string, Record<string, any>>();
+    storesSnap.docs.forEach((d) => {
+      const obj = docToObject<Record<string, any>>(d);
+      if (obj?.id) storesById.set(obj.id, obj);
+    });
+
+    const metaByUserId = new Map<string, Record<string, any>>();
+    cfgSnap.docs.forEach((d) => {
+      if (d.id.startsWith('support_thread_meta_')) {
+        const uid = d.id.replace('support_thread_meta_', '');
+        metaByUserId.set(uid, d.data() || {});
+      }
+    });
+
     const threadsMap: Record<string, any> = {};
 
-    snap.docs
-      .map((d) => docToObject(d)!)
+    msgSnap.docs
+      .map((d) => docToObject<any>(d)!)
       .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
       .forEach((m) => {
         if (!m.userId) return;
+        const uid = String(m.userId);
         const ts = Number(m.createdAt || 0);
-        if (!threadsMap[m.userId]) {
-          threadsMap[m.userId] = {
-            id: m.userId,
-            userId: m.userId,
-            userName: m.userName || 'User',
-            userPhone: m.userPhone || '',
-            shopName: m.shopName || 'Shop',
+        const u = usersById.get(uid) || {};
+        const s = storesById.get(uid) || {};
+        const meta = metaByUserId.get(uid) || {};
+
+        const resolvedUserName = s.owner || u.name || m.userName || 'ইউজার';
+        const resolvedPhone = s.phone || u.phone || m.userPhone || '';
+        const resolvedEmail = u.email || '';
+        const resolvedShopName = s.name || u.shopName || m.shopName || 'প্রতিষ্ঠান';
+        const resolvedBusinessType = s.businessType || u.businessType || '';
+        const resolvedPhoto = s.photoUrl || s.ownerPhotoUrl || u.photoUrl || '';
+        const resolvedStatus = meta.status === 'closed' ? 'closed' : 'open';
+
+        const isUnreadForAdmin = m.sender === 'user' && m.isReadByAdmin !== true;
+        const isUnreadForUser = m.sender === 'admin' && m.isReadByUser !== true;
+
+        if (!threadsMap[uid]) {
+          threadsMap[uid] = {
+            id: uid,
+            userId: uid,
+            userName: resolvedUserName,
+            userPhone: resolvedPhone,
+            userEmail: resolvedEmail,
+            shopName: resolvedShopName,
+            businessType: resolvedBusinessType,
+            photoUrl: resolvedPhoto,
             lastMessage: m.text || '',
             lastSender: m.sender || 'user',
+            lastSenderName: m.senderName || (m.sender === 'admin' ? 'সুপার অ্যাডমিন' : resolvedUserName),
             updatedAt: ts,
-            status: 'open',
-            unreadAdminCount: m.isReadByAdmin ? 0 : 1,
-            unreadUserCount: 0,
+            status: resolvedStatus,
+            unreadAdminCount: isUnreadForAdmin ? 1 : 0,
+            unreadUserCount: isUnreadForUser ? 1 : 0,
           };
         } else {
-          if (ts >= threadsMap[m.userId].updatedAt) {
-            threadsMap[m.userId].lastMessage = m.text || '';
-            threadsMap[m.userId].lastSender = m.sender || 'user';
-            threadsMap[m.userId].updatedAt = ts;
+          if (ts >= threadsMap[uid].updatedAt) {
+            threadsMap[uid].lastMessage = m.text || '';
+            threadsMap[uid].lastSender = m.sender || 'user';
+            threadsMap[uid].lastSenderName =
+              m.senderName || (m.sender === 'admin' ? 'সুপার অ্যাডমিন' : resolvedUserName);
+            threadsMap[uid].updatedAt = ts;
           }
-          if (!m.isReadByAdmin) threadsMap[m.userId].unreadAdminCount += 1;
+          if (isUnreadForAdmin) threadsMap[uid].unreadAdminCount += 1;
+          if (isUnreadForUser) threadsMap[uid].unreadUserCount += 1;
         }
       });
 
@@ -992,33 +1043,53 @@ router.get('/support/threads', async (_req: AuthenticatedRequest, res: Response)
 
 router.get('/support/:userId/messages', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const targetUserId = req.params.userId;
+    const targetUserId = String(req.params.userId || '').trim();
+    if (!targetUserId) return res.status(400).json({ error: 'ইউজার আইডি প্রয়োজন' });
+
     const snap = await col(COLLECTIONS.SUPPORT_MESSAGES).where('userId', '==', targetUserId).get();
 
-    const batch = firestore.batch();
-    let hasUnread = false;
-    snap.docs.forEach((d) => {
-      if (!d.data()?.isReadByAdmin) {
-        batch.set(d.ref, { isReadByAdmin: true }, { merge: true });
-        hasUnread = true;
-      }
+    const unreadUserDocs = snap.docs.filter((d) => {
+      const data = d.data() || {};
+      return data.sender === 'user' && data.isReadByAdmin !== true;
     });
-    if (hasUnread) await batch.commit();
+
+    if (unreadUserDocs.length > 0) {
+      await commitChunkedOperations(
+        unreadUserDocs.map((d) => ({
+          type: 'set',
+          ref: d.ref,
+          data: { isReadByAdmin: true },
+          merge: true,
+        }))
+      );
+      const readAt = Date.now();
+      realtimeEvents.broadcastToUser(targetUserId, 'support:read', {
+        userId: targetUserId,
+        by: 'admin',
+        readAt,
+      });
+      realtimeEvents.broadcastToAdmins('support:read', {
+        userId: targetUserId,
+        by: 'admin',
+        readAt,
+      });
+    }
 
     const messages = snap.docs
-      .map((d) => docToObject(d)!)
+      .map((d) => docToObject<any>(d)!)
       .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
       .map((row) => ({
         id: row.id,
         userId: row.userId,
-        userName: row.userName,
-        userPhone: row.userPhone,
-        shopName: row.shopName,
-        sender: row.sender,
-        senderName: row.senderName,
-        text: row.text,
+        userName: row.userName || 'ইউজার',
+        userPhone: row.userPhone || '',
+        shopName: row.shopName || 'প্রতিষ্ঠান',
+        sender: row.sender === 'admin' ? 'admin' : 'user',
+        senderName:
+          row.senderName || (row.sender === 'admin' ? 'সুপার অ্যাডমিন' : row.userName || 'ইউজার'),
+        text: row.text || '',
         createdAt: Number(row.createdAt || 0),
-        isReadByAdmin: true,
+        isReadByAdmin: row.sender === 'user' ? true : Boolean(row.isReadByAdmin),
         isReadByUser: Boolean(row.isReadByUser),
       }));
 
@@ -1028,35 +1099,146 @@ router.get('/support/:userId/messages', async (req: AuthenticatedRequest, res: R
   }
 });
 
+router.post('/support/:userId/mark-read', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const targetUserId = String(req.params.userId || '').trim();
+    if (!targetUserId) return res.status(400).json({ error: 'ইউজার আইডি প্রয়োজন' });
+
+    const snap = await col(COLLECTIONS.SUPPORT_MESSAGES).where('userId', '==', targetUserId).get();
+    const unreadUserDocs = snap.docs.filter((d) => {
+      const data = d.data() || {};
+      return data.sender === 'user' && data.isReadByAdmin !== true;
+    });
+
+    if (unreadUserDocs.length > 0) {
+      await commitChunkedOperations(
+        unreadUserDocs.map((d) => ({
+          type: 'set',
+          ref: d.ref,
+          data: { isReadByAdmin: true },
+          merge: true,
+        }))
+      );
+      const readAt = Date.now();
+      realtimeEvents.broadcastToUser(targetUserId, 'support:read', {
+        userId: targetUserId,
+        by: 'admin',
+        readAt,
+      });
+      realtimeEvents.broadcastToAdmins('support:read', {
+        userId: targetUserId,
+        by: 'admin',
+        readAt,
+      });
+    }
+
+    return res.json({ success: true, markedCount: unreadUserDocs.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/support/reply', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { userId, text } = req.body;
-    if (!userId || !text) {
+    const targetUserId = String(req.body?.userId || '').trim();
+    const cleanText = String(req.body?.text || '').trim();
+    if (!targetUserId || !cleanText) {
       return res.status(400).json({ error: 'ইউজার আইডি ও উত্তর লিখুন' });
     }
 
-    const msgId = 'msg_' + Date.now().toString(36);
-    const now = Date.now();
-    const adminSenderName = req.user?.email === 'siftibrahim@gmail.com' ? 'সুপার অ্যাডমিন' : 'হেল্পডেস্ক সাপোর্ট';
+    const [uSnap, sSnap] = await Promise.all([
+      col(COLLECTIONS.USERS).doc(targetUserId).get(),
+      col(COLLECTIONS.STORE_PROFILES).doc(targetUserId).get(),
+    ]);
 
-    const uSnap = await col(COLLECTIONS.USERS).doc(userId).get();
+    if (!uSnap.exists && !sSnap.exists) {
+      return res.status(404).json({ error: 'ইউজার খুঁজে পাওয়া যায়নি' });
+    }
+
     const u = uSnap.exists ? uSnap.data() || {} : {};
+    const s = sSnap.exists ? sSnap.data() || {} : {};
 
-    await col(COLLECTIONS.SUPPORT_MESSAGES).doc(msgId).set({
+    const now = Date.now();
+    const msgId = `msg_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const adminSenderName = isUserSuperAdmin(req.user)
+      ? 'সুপার অ্যাডমিন'
+      : req.user?.name
+      ? `${req.user.name} (সাপোর্ট)`
+      : 'হেল্পডেস্ক সাপোর্ট';
+
+    const supportMessage = {
       id: msgId,
-      userId,
-      userName: u.name || 'User',
-      userPhone: u.phone || '',
-      shopName: u.shopName || 'Shop',
-      sender: 'admin',
+      userId: targetUserId,
+      userName: s.owner || u.name || 'ইউজার',
+      userPhone: s.phone || u.phone || '',
+      shopName: s.name || u.shopName || 'প্রতিষ্ঠান',
+      sender: 'admin' as const,
       senderName: adminSenderName,
-      text: String(text).trim(),
+      text: cleanText,
       isReadByAdmin: true,
       isReadByUser: false,
       createdAt: now,
-    });
+    };
 
-    return res.json({ message: '✅ রিপ্লাই পাঠানো হয়েছে' });
+    await Promise.all([
+      col(COLLECTIONS.SUPPORT_MESSAGES).doc(msgId).set(supportMessage),
+      setSystemConfig(`support_thread_meta_${targetUserId}`, { status: 'open', updatedAt: now }, adminSenderName),
+    ]);
+
+    realtimeEvents.broadcastToUser(targetUserId, 'support:message', supportMessage);
+    realtimeEvents.broadcastToAdmins('support:message', supportMessage);
+
+    return res.json({ message: '✅ রিপ্লাই পাঠানো হয়েছে', supportMessage });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch('/support/:userId/status', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const targetUserId = String(req.params.userId || '').trim();
+    const rawStatus = String(req.body?.status || '').trim();
+    if (!targetUserId || (rawStatus !== 'open' && rawStatus !== 'closed')) {
+      return res.status(400).json({ error: 'সঠিক ইউজার আইডি ও স্ট্যাটাস প্রদান করুন' });
+    }
+
+    const now = Date.now();
+    await setSystemConfig(
+      `support_thread_meta_${targetUserId}`,
+      { status: rawStatus, updatedAt: now },
+      req.user?.email || 'admin'
+    );
+
+    const payload = { userId: targetUserId, status: rawStatus, updatedAt: now };
+    realtimeEvents.broadcastToUser(targetUserId, 'support:status', payload);
+    realtimeEvents.broadcastToAdmins('support:status', payload);
+
+    return res.json({ success: true, ...payload });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/support/:userId', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const targetUserId = String(req.params.userId || '').trim();
+    if (!targetUserId) {
+      return res.status(400).json({ error: 'ইউজার আইডি প্রয়োজন' });
+    }
+
+    const deletedMessagesCount = await deleteDocsByQuery(
+      col(COLLECTIONS.SUPPORT_MESSAGES).where('userId', '==', targetUserId)
+    );
+    await col(COLLECTIONS.SYSTEM_CONFIG)
+      .doc(`support_thread_meta_${targetUserId}`)
+      .delete()
+      .catch(() => {});
+
+    const payload = { userId: targetUserId, deletedAt: Date.now() };
+    realtimeEvents.broadcastToUser(targetUserId, 'support:deleted', payload);
+    realtimeEvents.broadcastToAdmins('support:deleted', payload);
+
+    return res.json({ success: true, deletedMessagesCount, userId: targetUserId });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

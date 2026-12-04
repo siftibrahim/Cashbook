@@ -38,6 +38,7 @@ import {
   notificationApi,
   authApi,
   getStoredUser,
+  getAuthToken,
 } from './apiService';
 
 export { SUPPORT_CONTACT };
@@ -1131,14 +1132,119 @@ export async function deleteSingleActivityLog(logId: string): Promise<void> {
 }
 
 // ----------------------------------------------------
-// 8. LIVE SUPPORT MESSAGING
+// 8. LIVE SUPPORT MESSAGING (SSE Real-time + Polling Fallback)
 // ----------------------------------------------------
+type SupportRealtimeEvent =
+  | { type: 'support:message'; payload: SupportMessage }
+  | { type: 'support:read'; payload: { userId: string; by: 'admin' | 'user'; readAt: number } }
+  | { type: 'support:status'; payload: { userId: string; status: 'open' | 'closed'; updatedAt: number } }
+  | { type: 'support:deleted'; payload: { userId: string; deletedAt: number } };
+
+const supportEventListeners = new Set<(evt: SupportRealtimeEvent) => void>();
+let sharedEventSource: EventSource | null = null;
+let sseTokenInUse: string | null = null;
+let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+function notifySupportListeners(evt: SupportRealtimeEvent) {
+  supportEventListeners.forEach((cb) => {
+    try {
+      cb(evt);
+    } catch {}
+  });
+}
+
+function teardownSharedEventSource() {
+  if (sseReconnectTimer) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
+  if (sharedEventSource) {
+    try {
+      sharedEventSource.close();
+    } catch {}
+    sharedEventSource = null;
+  }
+  sseTokenInUse = null;
+}
+
+function ensureSharedEventSource() {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  if (supportEventListeners.size === 0) return;
+
+  const token = getAuthToken();
+  if (!token) return;
+
+  if (sharedEventSource && sseTokenInUse === token && sharedEventSource.readyState !== EventSource.CLOSED) {
+    return;
+  }
+
+  teardownSharedEventSource();
+  sseTokenInUse = token;
+
+  try {
+    const rawEnvUrl =
+      (typeof import.meta !== 'undefined' && (import.meta as any)?.env?.VITE_API_URL) || '';
+    const base = rawEnvUrl ? String(rawEnvUrl).replace(/\/+$/, '') : '';
+    const url = `${base}/api/events?token=${encodeURIComponent(token)}`;
+    const es = new EventSource(url);
+    sharedEventSource = es;
+
+    const bindEvent = (eventName: SupportRealtimeEvent['type']) => {
+      es.addEventListener(eventName, (raw: MessageEvent) => {
+        try {
+          const parsed = JSON.parse(raw.data);
+          notifySupportListeners({ type: eventName, payload: parsed } as SupportRealtimeEvent);
+        } catch {}
+      });
+    };
+
+    bindEvent('support:message');
+    bindEvent('support:read');
+    bindEvent('support:status');
+    bindEvent('support:deleted');
+
+    es.onerror = () => {
+      if (sharedEventSource === es) {
+        try {
+          es.close();
+        } catch {}
+        sharedEventSource = null;
+        sseTokenInUse = null;
+        if (supportEventListeners.size > 0 && !sseReconnectTimer) {
+          sseReconnectTimer = setTimeout(() => {
+            sseReconnectTimer = null;
+            ensureSharedEventSource();
+          }, 3000);
+        }
+      }
+    };
+  } catch {
+    sharedEventSource = null;
+  }
+}
+
+export function subscribeToSupportRealtimeEvents(
+  listener: (evt: SupportRealtimeEvent) => void
+): () => void {
+  supportEventListeners.add(listener);
+  ensureSharedEventSource();
+  return () => {
+    supportEventListeners.delete(listener);
+    if (supportEventListeners.size === 0) {
+      teardownSharedEventSource();
+    }
+  };
+}
+
 export function subscribeToSupportThreads(
   onUpdate: (threads: SupportThread[]) => void,
   onError?: (err: Error) => void
 ) {
   let isSubscribed = true;
+  let refreshPending = false;
+
   const fetchThreads = async () => {
+    if (!isSubscribed) return;
     try {
       const threads = await adminApi.getSupportThreads();
       if (isSubscribed) onUpdate(threads);
@@ -1147,15 +1253,46 @@ export function subscribeToSupportThreads(
     }
   };
 
+  const scheduleRefresh = () => {
+    if (refreshPending || !isSubscribed) return;
+    refreshPending = true;
+    setTimeout(() => {
+      refreshPending = false;
+      fetchThreads();
+    }, 80);
+  };
+
   fetchThreads();
-  const interval = setInterval(fetchThreads, 6000);
+  const unsubSse = subscribeToSupportRealtimeEvents(() => {
+    scheduleRefresh();
+  });
+
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchThreads();
+  }, 5000);
+
   return () => {
     isSubscribed = false;
+    unsubSse();
     clearInterval(interval);
   };
 }
 
 export const subscribeToAllSupportThreads = subscribeToSupportThreads;
+
+function mergeSupportMessages(
+  prev: SupportMessage[],
+  incoming: SupportMessage
+): SupportMessage[] {
+  const existingIdx = prev.findIndex((m) => m.id === incoming.id);
+  if (existingIdx >= 0) {
+    const next = [...prev];
+    next[existingIdx] = { ...next[existingIdx], ...incoming, isOptimistic: false, failed: false };
+    return next.sort((a, b) => a.createdAt - b.createdAt);
+  }
+  return [...prev, incoming].sort((a, b) => a.createdAt - b.createdAt);
+}
 
 export function subscribeToSupportMessages(
   userId: string,
@@ -1163,64 +1300,105 @@ export function subscribeToSupportMessages(
   onError?: (err: Error) => void
 ) {
   let isSubscribed = true;
+  let currentMessages: SupportMessage[] = [];
+
   const fetchMsgs = async () => {
+    if (!isSubscribed || !userId) return;
     try {
       const messages = await adminApi.getSupportMessages(userId);
-      if (isSubscribed) onUpdate(messages);
+      if (isSubscribed) {
+        currentMessages = messages;
+        onUpdate(messages);
+      }
     } catch (err: any) {
       if (onError) onError(err);
     }
   };
 
   fetchMsgs();
-  const interval = setInterval(fetchMsgs, 4000);
+
+  const unsubSse = subscribeToSupportRealtimeEvents((evt) => {
+    if (!isSubscribed) return;
+    if (evt.type === 'support:message' && evt.payload.userId === userId) {
+      currentMessages = mergeSupportMessages(currentMessages, evt.payload);
+      onUpdate(currentMessages);
+      if (evt.payload.sender === 'user') {
+        adminApi.markSupportRead(userId).catch(() => {});
+      }
+    } else if (evt.type === 'support:read' && evt.payload.userId === userId) {
+      if (evt.payload.by === 'user') {
+        currentMessages = currentMessages.map((m) =>
+          m.sender === 'admin' ? { ...m, isReadByUser: true } : m
+        );
+        onUpdate(currentMessages);
+      } else if (evt.payload.by === 'admin') {
+        currentMessages = currentMessages.map((m) =>
+          m.sender === 'user' ? { ...m, isReadByAdmin: true } : m
+        );
+        onUpdate(currentMessages);
+      }
+    } else if (evt.type === 'support:deleted' && evt.payload.userId === userId) {
+      currentMessages = [];
+      onUpdate([]);
+    }
+  });
+
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchMsgs();
+  }, 3000);
+
   return () => {
     isSubscribed = false;
+    unsubSse();
     clearInterval(interval);
   };
 }
 
 export async function sendSupportMessage(
   userId: string,
-  userName: string,
-  userPhone: string,
-  shopName: string,
+  _userName: string,
+  _userPhone: string,
+  _shopName: string,
   sender: 'admin' | 'user',
   text: string,
-  senderName?: string
-): Promise<void> {
+  _senderName?: string
+): Promise<SupportMessage> {
   if (sender === 'admin') {
-    await adminApi.replySupport(userId, text);
-  } else {
-    await supportApi.sendMessage(text);
+    return await adminApi.replySupport(userId, text);
   }
+  return await supportApi.sendMessage(text);
 }
 
 export async function sendAdminSupportReply(
   param1: string | { userId: string; text: string; userName?: string; userPhone?: string; shopName?: string; adminName?: string },
   param2?: string,
-  adminName?: string
-): Promise<void> {
+  _adminName?: string
+): Promise<SupportMessage> {
   if (typeof param1 === 'object') {
-    await adminApi.replySupport(param1.userId, param1.text);
-  } else {
-    await adminApi.replySupport(param1, param2 || '');
+    return await adminApi.replySupport(param1.userId, param1.text);
   }
+  return await adminApi.replySupport(param1, param2 || '');
 }
 
 export async function updateSupportThreadStatus(
   userId: string,
   status: 'open' | 'closed' | 'pending'
 ): Promise<void> {
-  // Can be tracked on threads
+  const normalized: 'open' | 'closed' = status === 'closed' ? 'closed' : 'open';
+  await adminApi.updateSupportStatus(userId, normalized);
 }
 
 export async function deleteSupportThread(userId: string): Promise<void> {
-  // Handled
+  await adminApi.deleteSupportThread(userId);
 }
 
 export async function markMessagesAsReadByAdmin(userId: string): Promise<void> {
-  // Handled automatically on fetching support messages
+  try {
+    await adminApi.markSupportRead(userId);
+  } catch (err) {
+    console.warn('Failed to mark support messages read by admin:', err);
+  }
 }
 
 export const markSupportMessagesAsReadByAdmin = markMessagesAsReadByAdmin;
@@ -1231,40 +1409,78 @@ export function subscribeToUserSupportMessages(
   onError?: (err: Error) => void
 ) {
   let isSubscribed = true;
+  let currentMessages: SupportMessage[] = [];
+
   const fetchMsgs = async () => {
+    if (!isSubscribed) return;
     try {
-      const messages = await supportApi.getMessages();
-      if (isSubscribed) onUpdate(messages);
+      const messages = await supportApi.getMessages(false);
+      if (isSubscribed) {
+        currentMessages = messages;
+        onUpdate(messages);
+      }
     } catch (err: any) {
       if (onError) onError(err);
     }
   };
 
   fetchMsgs();
-  const interval = setInterval(fetchMsgs, 5000);
+
+  const unsubSse = subscribeToSupportRealtimeEvents((evt) => {
+    if (!isSubscribed) return;
+    if (evt.type === 'support:message' && (!userId || evt.payload.userId === userId)) {
+      currentMessages = mergeSupportMessages(currentMessages, evt.payload);
+      onUpdate(currentMessages);
+    } else if (evt.type === 'support:read' && (!userId || evt.payload.userId === userId)) {
+      if (evt.payload.by === 'admin') {
+        currentMessages = currentMessages.map((m) =>
+          m.sender === 'user' ? { ...m, isReadByAdmin: true } : m
+        );
+        onUpdate(currentMessages);
+      } else if (evt.payload.by === 'user') {
+        currentMessages = currentMessages.map((m) =>
+          m.sender === 'admin' ? { ...m, isReadByUser: true } : m
+        );
+        onUpdate(currentMessages);
+      }
+    } else if (evt.type === 'support:deleted' && (!userId || evt.payload.userId === userId)) {
+      currentMessages = [];
+      onUpdate([]);
+    }
+  });
+
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchMsgs();
+  }, 3500);
+
   return () => {
     isSubscribed = false;
+    unsubSse();
     clearInterval(interval);
   };
 }
 
 export async function sendUserSupportMessage(
   param1: string | { userId: string; userName: string; userPhone?: string; userEmail?: string; shopName?: string; text: string },
-  userName?: string,
-  userPhone?: string,
-  userEmail?: string,
-  shopName?: string,
+  _userName?: string,
+  _userPhone?: string,
+  _userEmail?: string,
+  _shopName?: string,
   text?: string
-): Promise<void> {
+): Promise<SupportMessage> {
   if (typeof param1 === 'object') {
-    await supportApi.sendMessage(param1.text);
-  } else {
-    await supportApi.sendMessage(text || param1);
+    return await supportApi.sendMessage(param1.text);
   }
+  return await supportApi.sendMessage(text || param1);
 }
 
-export async function markSupportMessagesAsReadByUser(userId: string): Promise<void> {
-  // Handled automatically on fetching support messages
+export async function markSupportMessagesAsReadByUser(_userId: string): Promise<void> {
+  try {
+    await supportApi.markAsRead();
+  } catch (err) {
+    console.warn('Failed to mark support messages read by user:', err);
+  }
 }
 
 // ----------------------------------------------------

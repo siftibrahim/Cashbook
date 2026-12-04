@@ -36,7 +36,7 @@ class RealtimeEventBus {
     const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
 
     for (const client of this.clients.values()) {
-      if (userId === 'all' || client.userId === userId || client.userId === 'admin_broadcast') {
+      if (userId === 'all' || client.userId === userId) {
         try {
           client.res.write(payload);
         } catch (err) {
@@ -54,13 +54,18 @@ class RealtimeEventBus {
   }
 
   /**
-   * Broadcast specifically to Admins
+   * Broadcast specifically to Admins & Staff
    */
   public broadcastToAdmins(eventName: string, data: any) {
     const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
 
     for (const client of this.clients.values()) {
-      if (client.role === 'super_admin' || client.role === 'admin') {
+      if (
+        client.role === 'super_admin' ||
+        client.role === 'admin' ||
+        client.role === 'staff' ||
+        client.role === 'manager'
+      ) {
         try {
           client.res.write(payload);
         } catch (err) {

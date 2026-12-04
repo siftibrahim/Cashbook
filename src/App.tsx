@@ -3272,6 +3272,7 @@ export const App: React.FC = () => {
         customerName={smsCustomerName}
         dueAmount={smsDueAmount}
         storeName={store.name}
+        storePhone={store.phone}
         currencySymbol={store.currencySymbol || '৳'}
         businessType={store.businessType}
         initialTab={smsActiveTab}

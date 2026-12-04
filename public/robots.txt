@@ -4,6 +4,13 @@ Disallow: /api/
 Allow: /api/marketplace/sitemap.xml
 Disallow: /admin/
 
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: Google-adstxt
+Allow: /ads.txt
+Allow: /app-ads.txt
+
 User-agent: *
 Allow: /
 Disallow: /api/

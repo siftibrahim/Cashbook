@@ -43,6 +43,7 @@ import {
   clearLoginAttempts,
 } from '../services/securityService';
 import { PWAInstallButton } from './pwa/PWAInstallButton';
+import { PublicLegalPagesModal, PublicPageTab } from './PublicLegalPagesModal';
 
 interface AuthScreenProps {
   store: StoreProfile;
@@ -56,7 +57,45 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAdminLoginSuccess,
 }) => {
   // Tabs: 'login' (Unified for User, Super Admin, Staff), 'register', 'reset'
-  const [activeTab, setActiveTab] = useState<'login' | 'register' | 'reset'>('login');
+  const [activeTab, setActiveTab] = useState<'login' | 'register' | 'reset'>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/register') {
+      return 'register';
+    }
+    return 'login';
+  });
+
+  const [publicModalTab, setPublicModalTab] = useState<PublicPageTab | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const p = window.location.pathname.toLowerCase();
+    if (p === '/privacy-policy' || p === '/privacy') return 'privacy';
+    if (p === '/terms' || p === '/terms-of-service') return 'terms';
+    if (p === '/about') return 'about';
+    if (p === '/contact') return 'contact';
+    return null;
+  });
+
+  const openPublicPage = (tab: PublicPageTab) => {
+    setPublicModalTab(tab);
+    try {
+      const pathMap: Record<PublicPageTab, string> = {
+        about: '/about',
+        privacy: '/privacy-policy',
+        terms: '/terms',
+        contact: '/contact',
+      };
+      window.history.pushState(null, '', pathMap[tab]);
+    } catch {}
+  };
+
+  const closePublicPage = () => {
+    setPublicModalTab(null);
+    try {
+      const p = window.location.pathname.toLowerCase();
+      if (['/about', '/privacy-policy', '/privacy', '/terms', '/terms-of-service', '/contact'].includes(p)) {
+        window.history.pushState(null, '', '/');
+      }
+    } catch {}
+  };
 
   // Unified Login state (User, Super Admin, Staff)
   const [identifier, setIdentifier] = useState('');
@@ -1834,6 +1873,84 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
       </div>
     </div>
+
+    {/* Public Platform Information & AdSense-Compliant Footer (Visible on Mobile & Desktop) */}
+    <div className="w-full max-w-md lg:max-w-5xl xl:max-w-6xl mt-6 space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:hidden">
+        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          <h3 className="text-xs font-black text-emerald-400">ডিজিটাল খাতা ও POS</h3>
+          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+            বাকি খাতা, নগদ বিক্রি, ক্যাশ মেমো প্রিন্ট ও এক ক্লিকে SMS তাগাদা পাঠান সহজেই।
+          </p>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          <h3 className="text-xs font-black text-emerald-400">সমিতি ও গার্মেন্টস হিসাব</h3>
+          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+            ঋণ-কিস্তি, মাঠকর্মী হিসাব এবং শ্রম আইন অনুযায়ী গার্মেন্টস ওভারটাইম ও বেতন হিসাব।
+          </p>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          <h3 className="text-xs font-black text-emerald-400">সুরক্ষিত ক্লাউড ব্যাকআপ</h3>
+          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+            সকল লেনদেনের তথ্য এনক্রিপ্টেড ক্লাউড ডাটাবেজে নিরাপদে সংরক্ষিত থাকে।
+          </p>
+        </div>
+      </div>
+
+      <footer className="bg-slate-900/70 border border-slate-800/90 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 font-bold">
+          <a
+            href="/about"
+            onClick={(e) => {
+              e.preventDefault();
+              openPublicPage('about');
+            }}
+            className="text-slate-300 hover:text-emerald-400 transition cursor-pointer"
+          >
+            আমাদের সম্পর্কে (About)
+          </a>
+          <a
+            href="/privacy-policy"
+            onClick={(e) => {
+              e.preventDefault();
+              openPublicPage('privacy');
+            }}
+            className="text-slate-300 hover:text-emerald-400 transition cursor-pointer"
+          >
+            প্রাইভেসি পলিসি (Privacy Policy)
+          </a>
+          <a
+            href="/terms"
+            onClick={(e) => {
+              e.preventDefault();
+              openPublicPage('terms');
+            }}
+            className="text-slate-300 hover:text-emerald-400 transition cursor-pointer"
+          >
+            শর্তাবলী (Terms)
+          </a>
+          <a
+            href="/contact"
+            onClick={(e) => {
+              e.preventDefault();
+              openPublicPage('contact');
+            }}
+            className="text-slate-300 hover:text-emerald-400 transition cursor-pointer"
+          >
+            যোগাযোগ (Contact)
+          </a>
+        </div>
+        <p className="text-[11px] text-slate-500 text-center sm:text-right">
+          © ২০২৬ TwingHisabi • twinginfobd@gmail.com
+        </p>
+      </footer>
+    </div>
+
+    <PublicLegalPagesModal
+      activeTab={publicModalTab}
+      onSelectTab={openPublicPage}
+      onClose={closePublicPage}
+    />
   </div>
 );
 };

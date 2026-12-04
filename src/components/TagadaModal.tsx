@@ -110,7 +110,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
   const [templates, setTemplates] = useState<TagadaTemplate[]>(defaultFallbacks);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(defaultFallbacks[0].id);
 
-  // Fetch dynamic templates configured by Super Admin
+  // Fetch dynamic templates configured by Super Admin across all categories
   useEffect(() => {
     if (!isOpen) return;
 
@@ -120,18 +120,30 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
       try {
         const fetched = await userSmsApi.getTagadaTemplates();
         if (isMounted) {
-          if (biz.features.isNgoSomity) {
-            const ngoTemplates = Array.isArray(fetched)
-              ? fetched.filter((t) => t.title?.includes('কিস্তি') || t.title?.includes('সদস্য') || t.title?.includes('ঋণ'))
-              : [];
-            const activeList = ngoTemplates.length > 0 ? ngoTemplates : NGO_FALLBACK_TEMPLATES;
-            setTemplates(activeList);
-            const def = activeList.find((t) => t.isDefault) || activeList[0];
-            setSelectedTemplateId(def.id);
-          } else if (Array.isArray(fetched) && fetched.length > 0) {
-            setTemplates(fetched);
-            const def = fetched.find((t) => t.isDefault) || fetched[0];
-            setSelectedTemplateId(def.id);
+          const activeFetched = Array.isArray(fetched)
+            ? fetched.filter((t) => t && t.isActive !== false && t.message)
+            : [];
+          if (activeFetched.length > 0) {
+            if (biz.features.isNgoSomity) {
+              const sortedForNgo = [...activeFetched].sort((a, b) => {
+                const aNgo = a.id?.includes('ngo') || /কিস্তি|সদস্য|ঋণ|সমিতি/.test(a.title || '');
+                const bNgo = b.id?.includes('ngo') || /কিস্তি|সদস্য|ঋণ|সমিতি/.test(b.title || '');
+                if (aNgo !== bNgo) return aNgo ? -1 : 1;
+                return (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0);
+              });
+              setTemplates(sortedForNgo);
+              const def =
+                sortedForNgo.find(
+                  (t) => t.id?.includes('ngo') || /কিস্তি|সদস্য|ঋণ|সমিতি/.test(t.title || '')
+                ) ||
+                sortedForNgo.find((t) => t.isDefault) ||
+                sortedForNgo[0];
+              setSelectedTemplateId(def.id);
+            } else {
+              setTemplates(activeFetched);
+              const def = activeFetched.find((t) => t.isDefault) || activeFetched[0];
+              setSelectedTemplateId(def.id);
+            }
           } else {
             setTemplates(fallbacks);
             setSelectedTemplateId(fallbacks[0].id);
@@ -167,11 +179,11 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
 
   // Generate resolved non-editable message
   const finalMessage = rawTemplate
-    .replace(/{customer}/g, customer.name || (biz.features.isNgoSomity ? 'সম্মানিত সদস্য' : 'সম্মানিত গ্রাহক'))
-    .replace(/{amount}/g, formatMoney(customer.balance || 0))
-    .replace(/{currency}/g, currency)
-    .replace(/{store}/g, store.name || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান'))
-    .replace(/{phone}/g, store.phone || '');
+    .replace(/{customer}/gi, customer.name || (biz.features.isNgoSomity ? 'সম্মানিত সদস্য' : 'সম্মানিত গ্রাহক'))
+    .replace(/{amount}/gi, formatMoney(customer.balance || 0))
+    .replace(/{currency}/gi, currency)
+    .replace(/{store}/gi, store.name || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান'))
+    .replace(/{phone}/gi, store.phone || '');
 
   const smsParts = Math.max(1, Math.ceil((finalMessage.length || 1) / 160));
   const hasSmsBalance = smsBalance >= smsParts;
@@ -220,11 +232,17 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
 
     setIsSending(true);
     try {
+      const resolvedType = activeTemplate?.id?.includes('deposit') ? 'deposit' : 'tagada';
       const res = await userSmsApi.sendSms({
         customerPhone: customer.phone.trim(),
         customerName: customer.name,
+        templateId: activeTemplate.id,
+        dueAmount: Number(customer.balance || 0),
+        storeName: store.name,
+        storePhone: store.phone,
+        currencySymbol: currency,
         message: finalMessage,
-        smsType: 'tagada',
+        smsType: resolvedType,
       });
 
       if (res && res.success) {

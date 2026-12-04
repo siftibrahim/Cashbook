@@ -256,6 +256,8 @@ export interface SupportMessage {
   createdAt: number;
   isReadByAdmin: boolean;
   isReadByUser: boolean;
+  isOptimistic?: boolean;
+  failed?: boolean;
 }
 
 export interface SupportThread {
@@ -265,8 +267,11 @@ export interface SupportThread {
   userPhone: string;
   userEmail?: string;
   shopName: string;
+  businessType?: string;
+  photoUrl?: string;
   lastMessage: string;
   lastSender: 'user' | 'admin';
+  lastSenderName?: string;
   updatedAt: number;
   status: 'open' | 'closed';
   unreadAdminCount: number;

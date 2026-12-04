@@ -1128,38 +1128,36 @@ export const subscriptionApi = {
 
 // ---------------- SUPPORT API ----------------
 export const supportApi = {
-  async getMessages(): Promise<SupportMessage[]> {
+  async getMessages(markRead = false): Promise<SupportMessage[]> {
+    const query = markRead ? '?markRead=1' : '';
+    const res = await apiRequest<{ messages: SupportMessage[] }>(`/support/messages${query}`);
+    return res.messages || [];
+  },
+
+  async getUnreadCount(): Promise<number> {
     try {
-      const res = await apiRequest<{ messages: SupportMessage[] }>('/support/messages');
-      return res.messages || [];
+      const res = await apiRequest<{ unreadCount: number }>('/support/unread-count');
+      return Number(res.unreadCount || 0);
     } catch {
-      return [];
+      return 0;
     }
   },
 
+  async markAsRead(): Promise<void> {
+    await apiRequest('/support/mark-read', {
+      method: 'POST',
+    });
+  },
+
   async sendMessage(text: string): Promise<SupportMessage> {
-    try {
-      const res = await apiRequest<{ supportMessage: SupportMessage }>('/support/send', {
-        method: 'POST',
-        body: JSON.stringify({ text }),
-      });
-      return res.supportMessage;
-    } catch {
-      const u = getStoredUser();
-      return {
-        id: 'msg_' + Date.now(),
-        userId: u?.id || 'guest',
-        userName: u?.name || 'গ্রাহক',
-        userPhone: u?.phone || '',
-        shopName: u?.shopName || 'আমার দোকান',
-        sender: 'user',
-        senderName: u?.name || 'গ্রাহক',
-        text,
-        createdAt: Date.now(),
-        isReadByAdmin: false,
-        isReadByUser: true,
-      };
+    const res = await apiRequest<{ supportMessage: SupportMessage }>('/support/send', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+    if (!res?.supportMessage) {
+      throw new Error('সার্ভার থেকে মেসেজের নিশ্চিতকরণ পাওয়া যায়নি');
     }
+    return res.supportMessage;
   },
 };
 
@@ -1533,20 +1531,43 @@ export const adminApi = {
 
   async getSupportMessages(userId: string): Promise<SupportMessage[]> {
     try {
-      const res = await apiRequest<{ messages: SupportMessage[] }>(`/admin/support/${userId}/messages`);
+      const res = await apiRequest<{ messages: SupportMessage[] }>(
+        `/admin/support/${encodeURIComponent(userId)}/messages`
+      );
       return res.messages || [];
     } catch {
       return [];
     }
   },
 
-  async replySupport(userId: string, text: string): Promise<void> {
-    try {
-      await apiRequest('/admin/support/reply', {
-        method: 'POST',
-        body: JSON.stringify({ userId, text }),
-      });
-    } catch {}
+  async replySupport(userId: string, text: string): Promise<SupportMessage> {
+    const res = await apiRequest<{ supportMessage: SupportMessage }>('/admin/support/reply', {
+      method: 'POST',
+      body: JSON.stringify({ userId, text }),
+    });
+    if (!res?.supportMessage) {
+      throw new Error('রিপ্লাই সেভ হয়েছে কি না নিশ্চিত করা যায়নি');
+    }
+    return res.supportMessage;
+  },
+
+  async markSupportRead(userId: string): Promise<void> {
+    await apiRequest(`/admin/support/${encodeURIComponent(userId)}/mark-read`, {
+      method: 'POST',
+    });
+  },
+
+  async updateSupportStatus(userId: string, status: 'open' | 'closed'): Promise<void> {
+    await apiRequest(`/admin/support/${encodeURIComponent(userId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  async deleteSupportThread(userId: string): Promise<void> {
+    await apiRequest(`/admin/support/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    });
   },
 
   async getActivityLogs(): Promise<AdminActivityLog[]> {
@@ -1934,9 +1955,20 @@ export const userSmsApi = {
     }
   },
 
-  async sendSms(params: { customerName?: string; customerPhone: string; message: string; smsType?: string }): Promise<{
+  async sendSms(params: {
+    customerName?: string;
+    customerPhone: string;
+    templateId?: string;
+    dueAmount?: number;
+    storeName?: string;
+    storePhone?: string;
+    currencySymbol?: string;
+    message?: string;
+    smsType?: string;
+  }): Promise<{
     success: boolean;
     message: string;
+    sentMessage?: string;
     newBalance: number;
   }> {
     return await apiRequest('/sms/send', {

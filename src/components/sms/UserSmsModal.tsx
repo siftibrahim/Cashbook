@@ -24,7 +24,61 @@ import {
   Building,
   RotateCcw,
   Zap,
+  Lock,
+  User,
 } from 'lucide-react';
+import { TagadaTemplate } from '../../types';
+
+const FALLBACK_SYSTEM_TEMPLATES: TagadaTemplate[] = [
+  {
+    id: 'tpl_polite',
+    title: 'বকেয়া তাগাদা (বিনম্র ও সাধারণ)',
+    message: 'আসসালামু আলাইকুম {customer} ভাই, {store}-এ আপনার বর্তমান বকেয়া বাকি {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    isDefault: true,
+    isActive: true,
+    category: 'regular',
+  },
+  {
+    id: 'tpl_urgent',
+    title: 'জরুরি বকেয়া তাগাদা',
+    message: 'শ্রদ্ধেয় {customer}, {store}-এ আপনার বকেয়া হিসাব বাকি রয়েছে {currency} {amount} টাকা। অনুগ্রহ করে অতি দ্রুত বকেয়া পরিশোধ করে সহযোগিতা করুন। যোগাযোগ: {phone}',
+    isDefault: false,
+    isActive: true,
+    category: 'urgent',
+  },
+  {
+    id: 'tpl_short',
+    title: 'সংক্ষিপ্ত তাগাদা',
+    message: 'প্রিয় {customer}, আপনার অবগতির জন্য জানানো যাচ্ছে যে, {store}-এ আপনার বর্তমান জের {currency} {amount} টাকা। ধন্যবাদ, {store}',
+    isDefault: false,
+    isActive: true,
+    category: 'short',
+  },
+  {
+    id: 'tpl_reminder',
+    title: 'হিসাব পরিশোধ রিমাইন্ডার',
+    message: 'আসসালামু আলাইকুম {customer}, {store} থেকে আপনার বাকি বিল {currency} {amount} টাকা পরিশোধের অনুরোধ করা হচ্ছে। শুভেচ্ছান্তে: {store} ({phone})',
+    isDefault: false,
+    isActive: true,
+    category: 'reminder',
+  },
+  {
+    id: 'tpl_deposit',
+    title: 'জমা ও বিল পরিশোধের রশিদ',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার {currency} {amount} টাকা জমা গ্রহণ করা হয়েছে। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    isDefault: false,
+    isActive: true,
+    category: 'reminder',
+  },
+  {
+    id: 'tpl_ngo_polite',
+    title: 'সমিতি কিস্তি রিমাইন্ডার (সাধারণ)',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার চলমান ঋণ স্থিতি {currency} {amount} টাকা। নির্ধারিত সময়ে কিস্তি জমা দেওয়ার জন্য অনুরোধ রইল। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    isDefault: false,
+    isActive: true,
+    category: 'regular',
+  },
+];
 
 interface UserSmsModalProps {
   isOpen: boolean;
@@ -35,6 +89,7 @@ interface UserSmsModalProps {
   customerName?: string;
   initialTab?: 'send' | 'packages' | 'history';
   storeName?: string;
+  storePhone?: string;
   dueAmount?: number;
   currencySymbol?: string;
   businessType?: string;
@@ -50,6 +105,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   customerName = '',
   initialTab = 'send',
   storeName = '',
+  storePhone = '',
   dueAmount,
   currencySymbol = '৳',
   businessType,
@@ -68,10 +124,14 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   const [logs, setLogs] = useState<UserSmsLog[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Send SMS Form State
+  // Send SMS Form State (Locked strictly to Super Admin Templates)
   const [phone, setPhone] = useState(initialPhone);
-  const [message, setMessage] = useState(initialMessage);
-  const [smsType, setSmsType] = useState<'tagada' | 'deposit' | 'custom'>('tagada');
+  const [recipientName, setRecipientName] = useState(customerName);
+  const [amountInput, setAmountInput] = useState<string>(
+    dueAmount !== undefined ? String(Math.max(0, Number(dueAmount) || 0)) : '0'
+  );
+  const [templates, setTemplates] = useState<TagadaTemplate[]>(FALLBACK_SYSTEM_TEMPLATES);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(FALLBACK_SYSTEM_TEMPLATES[0].id);
   const [isSending, setIsSending] = useState(false);
 
   // Purchase Package State
@@ -95,28 +155,21 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
     loadData();
     if (initialTab) setActiveTab(initialTab);
-    if (initialPhone) setPhone(initialPhone);
-    if (initialMessage) {
-      setMessage(initialMessage);
-    } else if (customerName && dueAmount !== undefined && dueAmount > 0) {
-      const orgFallback = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
-      setMessage(
-        biz.features.isNgoSomity
-          ? `আসসালামু আলাইকুম ${customerName}, ${orgFallback}-এ আপনার চলমান ঋণ স্থিতি ${currencySymbol} ${formatMoney(dueAmount)}। নির্ধারিত কিস্তি পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
-          : `আসসালামু আলাইকুম ${customerName} ভাই, ${orgFallback}-এ আপনার বর্তমান বকেয়া বাকি ${currencySymbol} ${formatMoney(dueAmount)}। সুবিধাজনক সময়ে পরিশোধের অনুরোধ রইল।\nধন্যবাদ,\n${orgFallback}`
-      );
-    }
-  }, [isOpen, initialPhone, initialMessage, initialTab, customerName, dueAmount, storeName, currencySymbol, biz.features.isNgoSomity]);
+    setPhone(initialPhone || '');
+    setRecipientName(customerName || '');
+    setAmountInput(dueAmount !== undefined ? String(Math.max(0, Number(dueAmount) || 0)) : '0');
+  }, [isOpen, initialPhone, initialMessage, initialTab, customerName, dueAmount]);
 
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [balRes, pkgRes, logsRes, paySettingsRes, myPurchasesRes] = await Promise.all([
+      const [balRes, pkgRes, logsRes, paySettingsRes, myPurchasesRes, tplRes] = await Promise.all([
         userSmsApi.getBalance().catch(() => ({ balance: 0, hasPendingPurchase: false, pendingCount: 0 })),
         userSmsApi.getPackages().catch(() => []),
         userSmsApi.getLogs().catch(() => []),
         subscriptionApi.getPaymentSettings().catch(() => null),
         userSmsApi.getMyPurchases().catch(() => []),
+        userSmsApi.getTagadaTemplates().catch(() => []),
       ]);
       const balData = balRes as any;
       setBalance(balData?.balance || 0);
@@ -128,6 +181,29 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
       setPackages(Array.isArray(pkgRes) ? pkgRes : (pkgRes as any)?.packages || []);
       setLogs(Array.isArray(logsRes) ? logsRes : (logsRes as any)?.logs || []);
       setPurchases(Array.isArray(myPurchasesRes) ? myPurchasesRes : []);
+
+      const activeTpls = Array.isArray(tplRes)
+        ? tplRes.filter((t) => t && t.isActive !== false && t.message)
+        : [];
+      if (activeTpls.length > 0) {
+        const ordered = biz.features.isNgoSomity
+          ? [...activeTpls].sort((a, b) => {
+              const aNgo = a.id?.includes('ngo') || /কিস্তি|সদস্য|ঋণ|সমিতি/.test(a.title || '');
+              const bNgo = b.id?.includes('ngo') || /কিস্তি|সদস্য|ঋণ|সমিতি/.test(b.title || '');
+              if (aNgo !== bNgo) return aNgo ? -1 : 1;
+              return (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0);
+            })
+          : activeTpls;
+        setTemplates(ordered);
+        const preferred = biz.features.isNgoSomity
+          ? ordered.find((t) => t.id?.includes('ngo') || /কিস্তি|সদস্য|ঋণ|সমিতি/.test(t.title || '')) ||
+            ordered.find((t) => t.isDefault) ||
+            ordered[0]
+          : ordered.find((t) => t.isDefault) || ordered[0];
+        if (preferred?.id) {
+          setSelectedTemplateId(preferred.id);
+        }
+      }
     } catch (err) {
       console.warn('Failed to load SMS data:', err);
     } finally {
@@ -137,15 +213,33 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const activeTemplate =
+    templates.find((t) => t.id === selectedTemplateId) ||
+    templates.find((t) => t.isDefault) ||
+    templates[0] ||
+    FALLBACK_SYSTEM_TEMPLATES[0];
+
+  const numericAmount = Math.max(0, Number(String(amountInput || '0').replace(/,/g, '')) || 0);
+  const resolvedOrg = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
+  const resolvedRecipient =
+    recipientName.trim() || (biz.features.isNgoSomity ? 'সম্মানিত সদস্য' : 'সম্মানিত গ্রাহক');
+
+  const resolvedMessage = (activeTemplate?.message || '')
+    .replace(/{customer}/gi, resolvedRecipient)
+    .replace(/{amount}/gi, formatMoney(numericAmount))
+    .replace(/{currency}/gi, currencySymbol)
+    .replace(/{store}/gi, resolvedOrg)
+    .replace(/{phone}/gi, storePhone || '');
+
   // Character calculation
-  const isBangla = /[\u0980-\u09FF]/.test(message);
+  const isBangla = /[\u0980-\u09FF]/.test(resolvedMessage);
   const maxPerSms = isBangla ? 70 : 160;
-  const smsCount = Math.max(1, Math.ceil(message.length / maxPerSms));
+  const smsCount = Math.max(1, Math.ceil((resolvedMessage.length || 1) / maxPerSms));
 
   const handleSendSms = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phone.trim() || !message.trim()) {
-      onShowToast('মোবাইল নম্বর ও বার্তা অবশ্যই দিতে হবে');
+    if (!phone.trim() || !activeTemplate?.id) {
+      onShowToast('প্রাপকের মোবাইল নম্বর ও তাগাদা টেমপ্লেট নির্বাচন করুন');
       return;
     }
 
@@ -157,18 +251,28 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
     setIsSending(true);
     try {
+      const resolvedSmsType = activeTemplate.id.includes('deposit')
+        ? 'deposit'
+        : activeTemplate.category === 'reminder'
+        ? 'reminder'
+        : 'tagada';
+
       const res = await userSmsApi.sendSms({
         customerPhone: phone.trim(),
-        customerName: customerName || undefined,
-        message: message.trim(),
-        smsType,
+        customerName: resolvedRecipient,
+        templateId: activeTemplate.id,
+        dueAmount: numericAmount,
+        storeName: resolvedOrg,
+        storePhone: storePhone || '',
+        currencySymbol,
+        message: resolvedMessage,
+        smsType: resolvedSmsType,
       });
 
       if (res.success) {
         const nextBal = res.newBalance !== undefined ? res.newBalance : balance - smsCount;
         setBalance(nextBal);
         onShowToast(`✅ এসএমএস সফলভাবে পাঠানো হয়েছে! অবশিষ্ট ব্যালেন্স: ${nextBal}টি`);
-        setMessage('');
         onBalanceChanged?.();
         loadData();
       } else {
@@ -265,8 +369,8 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
                 {biz.features.isNgoSomity
-                  ? 'সদস্যদের কিস্তি রিমাইন্ডার, সঞ্চয় রশিদ ও কাস্টম এসএমএস সরাসরি পাঠান'
-                  : `${biz.terms.customerPlural}দের বাকি তাগাদা, জমার রশিদ ও কাস্টম এসএমএস সরাসরি পাঠান`}
+                  ? 'সুপার অ্যাডমিন নির্ধারিত কিস্তি রিমাইন্ডার ও সঞ্চয় রশিদ মেসেজ পাঠান'
+                  : `${biz.terms.customerPlural}দের জন্য সুপার অ্যাডমিন নির্ধারিত বাকি তাগাদা ও জমার রশিদ মেসেজ পাঠান`}
               </p>
             </div>
           </div>
@@ -324,7 +428,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
         {/* Modal Body */}
         <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
-          {/* TAB 1: SEND SMS */}
+          {/* TAB 1: SEND SMS (LOCKED TO SUPER ADMIN TEMPLATES) */}
           {activeTab === 'send' && (
             <form onSubmit={handleSendSms} className="space-y-4">
               <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs">
@@ -332,113 +436,116 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                 <span className="font-black text-teal-400 text-sm">{balance} টি</span>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                  প্রাপকের মোবাইল নম্বর:
-                </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="০১xxxxxxxxx"
-                    className="w-full pl-9 pr-3 py-2.5 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono font-bold focus:border-teal-500 focus:outline-none"
-                  />
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-[11px] text-amber-200 leading-relaxed">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-amber-300">নিরাপত্তা ও নীতিমালা:</strong> কোনো ইউজার নিজ থেকে কাস্টম মেসেজ লিখতে পারবেন না। নিচ থেকে সুপার অ্যাডমিন কর্তৃক নির্ধারিত তাগাদা টেমপ্লেট বাছাই করে পাঠান।
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1.5">
+                    প্রাপকের মোবাইল নম্বর <span className="text-rose-400">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                    <input
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="01xxxxxxxxx"
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono font-bold focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1.5">
+                    {biz.terms.customerSingular}-এর নাম
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                    <input
+                      type="text"
+                      value={recipientName}
+                      onChange={(e) => setRecipientName(e.target.value)}
+                      placeholder={biz.features.isNgoSomity ? 'সদস্যের নাম' : 'গ্রাহকের নাম'}
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-bold focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1.5">
+                    টাকার পরিমাণ ({currencySymbol})
+                  </label>
+                  <div className="relative">
+                    <DollarSign className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={amountInput}
+                      onChange={(e) => setAmountInput(e.target.value)}
+                      placeholder="0"
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono font-bold focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                  এসএমএস ক্যাটাগরি:
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSmsType('tagada');
-                      const org = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
-                      setMessage(
-                        biz.features.isNgoSomity
-                          ? `সম্মানিত সদস্য, ${org}-এ আপনার নির্ধারিত কিস্তি পরিশোধের অনুরোধ রইল। ধন্যবাদ - ${org}`
-                          : `সম্মানিত গ্রাহক, ${org}-এ আপনার বকেয়া পরিশোধের অনুরোধ রইল। ধন্যবাদ - ${org}`
-                      );
-                    }}
-                    className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      smsType === 'tagada'
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800'
-                    }`}
-                  >
-                    {biz.features.isNgoSomity ? 'কিস্তি রিমাইন্ডার' : 'বাকি তাগাদা'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSmsType('deposit');
-                      const org = storeName || (biz.features.isNgoSomity ? 'আমাদের সমিতি' : 'আমাদের প্রতিষ্ঠান');
-                      setMessage(
-                        biz.features.isNgoSomity
-                          ? `সম্মানিত সদস্য, ${org}-এ আপনার কিস্তি ও সঞ্চয় জমা গ্রহণ করা হয়েছে। ধন্যবাদ - ${org}`
-                          : `সম্মানিত গ্রাহক, ${org}-এ আপনার জমা গ্রহণ করা হয়েছে। ধন্যবাদ - ${org}`
-                      );
-                    }}
-                    className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      smsType === 'deposit'
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                        : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800'
-                    }`}
-                  >
-                    জমার রশিদ
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSmsType('custom')}
-                    className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      smsType === 'custom'
-                        ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                        : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800'
-                    }`}
-                  >
-                    কাস্টম বার্তা
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSmsType('custom');
-                      setMessage(`টুইং খাতা: টেস্ট এসএমএস সফল হয়েছে! সময়: ${new Date().toLocaleTimeString('bn-BD')}`);
-                    }}
-                    className={`p-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
-                      message.includes('টেস্ট এসএমএস')
-                        ? 'bg-teal-500/20 text-teal-300 border-teal-500/40'
-                        : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800'
-                    }`}
-                  >
-                    🧪 টেস্ট মেসেজ
-                  </button>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                    <span>তাগাদা মেসেজ অপশন</span>
+                    <span className="px-2 py-0.5 rounded-md bg-teal-500/20 text-teal-300 border border-teal-500/30 text-[10px]">
+                      অ্যাডমিন কর্তৃক নির্ধারিত
+                    </span>
+                  </label>
+                  <span className="text-[11px] text-slate-400">যেকোনো ১টি বাছাই করুন</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {templates.map((tpl) => {
+                    const isSelected = tpl.id === activeTemplate?.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setSelectedTemplateId(tpl.id)}
+                        className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-between gap-2 text-left ${
+                          isSelected
+                            ? 'bg-teal-600/25 text-teal-200 border-teal-500 shadow-sm'
+                            : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800/80 hover:text-slate-200'
+                        }`}
+                      >
+                        <span className="truncate">{tpl.title}</span>
+                        {isSelected && <Check className="w-4 h-4 text-teal-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5 text-xs">
-                  <label className="font-bold text-slate-300">বার্তা (Message):</label>
+                  <label className="font-bold text-slate-300 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>নির্ধারিত মেসেজ প্রিভিউ (পরিবর্তনযোগ্য নয়)</span>
+                  </label>
                   <span className="text-slate-400 text-[11px]">
-                    অক্ষর: <strong className="text-white">{message.length}</strong> | এসএমএস গণনা:{' '}
+                    অক্ষর: <strong className="text-white">{resolvedMessage.length}</strong> | এসএমএস গণনা:{' '}
                     <strong className="text-teal-400">{smsCount}টি</strong>
                   </span>
                 </div>
-                <textarea
-                  required
-                  rows={4}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="আপনার বার্তা বাংলায় বা ইংরেজিতে লিখুন..."
-                  className="w-full p-3 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs leading-relaxed focus:border-teal-500 focus:outline-none"
-                />
+                <div className="relative p-3.5 bg-slate-950 rounded-xl border border-slate-800 text-slate-100 text-xs leading-relaxed whitespace-pre-line min-h-[92px] select-text">
+                  <div className="pr-16">{resolvedMessage}</div>
+                  <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-[10px] font-bold text-amber-300">
+                    <Lock className="w-2.5 h-2.5" />
+                    লকড
+                  </span>
+                </div>
               </div>
 
               <button
@@ -454,7 +561,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    <span>এসএমএস পাঠান ({smsCount} টি ব্যালেন্স কর্তন)</span>
+                    <span>অ্যাডমিন নির্ধারিত তাগাদা পাঠান ({smsCount} টি ব্যালেন্স কর্তন)</span>
                   </>
                 )}
               </button>

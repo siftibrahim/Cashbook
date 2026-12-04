@@ -53,6 +53,38 @@ const SYSTEM_DEFAULT_TEMPLATES: TagadaTemplate[] = [
     isDefault: false,
     isActive: true,
   },
+  {
+    id: 'tpl_deposit',
+    title: 'জমা ও বিল পরিশোধের রশিদ',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার {currency} {amount} টাকা জমা গ্রহণ করা হয়েছে। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    category: 'reminder',
+    isDefault: false,
+    isActive: true,
+  },
+  {
+    id: 'tpl_ngo_polite',
+    title: 'সমিতি কিস্তি রিমাইন্ডার (সাধারণ)',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার চলমান ঋণ স্থিতি {currency} {amount} টাকা। নির্ধারিত সময়ে কিস্তি জমা দেওয়ার জন্য অনুরোধ রইল। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    category: 'regular',
+    isDefault: false,
+    isActive: true,
+  },
+  {
+    id: 'tpl_ngo_urgent',
+    title: 'জরুরি কিস্তি পরিশোধের অনুরোধ',
+    message: 'শ্রদ্ধেয় {customer}, {store}-এ আপনার বকেয়া ঋণ/কিস্তি {currency} {amount} টাকা। অনুগ্রহ করে দ্রুত অফিস বা মাঠকর্মীর নিকট কিস্তি পরিশোধ করে সহযোগিতা করুন। যোগাযোগ: {phone}',
+    category: 'urgent',
+    isDefault: false,
+    isActive: true,
+  },
+  {
+    id: 'tpl_ngo_deposit',
+    title: 'সমিতি কিস্তি ও সঞ্চয় জমা রশিদ',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার কিস্তি/সঞ্চয় বাবদ {currency} {amount} টাকা সফলভাবে জমা হয়েছে। ধন্যবাদ, {store} ({phone})',
+    category: 'reminder',
+    isDefault: false,
+    isActive: true,
+  },
 ];
 
 interface TagadaTemplatesTabProps {

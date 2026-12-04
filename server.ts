@@ -25,7 +25,7 @@ import mediaRoutes from './server/routes/mediaRoutes';
 import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
-import { verifyToken, getEffectiveTenantUserId } from './server/authMiddleware';
+import { verifyToken, getEffectiveTenantUserId, isUserSuperAdmin } from './server/authMiddleware';
 import { dynamicSubdomainMiddleware, wildcardCors } from './server/middleware/subdomainMiddleware';
 
 dotenv.config();
@@ -83,8 +83,9 @@ async function startServer() {
       return res.status(401).json({ error: 'অবৈধ বা মেয়াদোত্তীর্ণ সেশন' });
     }
 
-    const userId = getEffectiveTenantUserId(decoded) || decoded.userId;
-    const role = decoded.role || 'user';
+    const isSuper = isUserSuperAdmin(decoded);
+    const userId = isSuper ? decoded.userId : (getEffectiveTenantUserId(decoded) || decoded.userId);
+    const role = isSuper ? 'super_admin' : (decoded.role || 'user');
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -94,20 +95,37 @@ async function startServer() {
 
     const clientId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     realtimeEvents.addClient(clientId, userId, res, role);
-    res.write(`event: connected\ndata: ${JSON.stringify({ status: 'connected', userId })}\n\n`);
+    res.write(`event: connected\ndata: ${JSON.stringify({ status: 'connected', userId, role })}\n\n`);
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+      }
+    }, 25000);
+
+    res.on('close', () => {
+      clearInterval(heartbeat);
+    });
   });
 
-  // Dynamic ads.txt for Google AdSense verification
-  app.get('/ads.txt', async (_req, res) => {
+  // Dynamic ads.txt & app-ads.txt for Google AdSense verification
+  app.get(['/ads.txt', '/app-ads.txt'], async (_req, res) => {
     try {
       const adSettings = await getSystemConfig<any>('system_ad_settings');
       const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1640120163217778').trim();
       const numericId = pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1640120163217778';
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Robots-Tag', 'all');
+      res.setHeader('Cache-Control', 'public, max-age=300');
       return res.send(`google.com, pub-${numericId}, DIRECT, f08c47fec0942fa0\n`);
     } catch {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Robots-Tag', 'all');
+      res.setHeader('Cache-Control', 'public, max-age=300');
       return res.send('google.com, pub-1640120163217778, DIRECT, f08c47fec0942fa0\n');
     }
   });

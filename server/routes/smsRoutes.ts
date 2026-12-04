@@ -106,7 +106,82 @@ export const DEFAULT_TAGADA_TEMPLATES = [
     isActive: true,
     category: 'reminder',
   },
+  {
+    id: 'tpl_deposit',
+    title: 'জমা ও বিল পরিশোধের রশিদ',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার {currency} {amount} টাকা জমা গ্রহণ করা হয়েছে। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    isDefault: false,
+    isActive: true,
+    category: 'reminder',
+  },
+  {
+    id: 'tpl_ngo_polite',
+    title: 'সমিতি কিস্তি রিমাইন্ডার (সাধারণ)',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার চলমান ঋণ স্থিতি {currency} {amount} টাকা। নির্ধারিত সময়ে কিস্তি জমা দেওয়ার জন্য অনুরোধ রইল। ধন্যবাদ, {store}। যোগাযোগ: {phone}',
+    isDefault: false,
+    isActive: true,
+    category: 'regular',
+  },
+  {
+    id: 'tpl_ngo_urgent',
+    title: 'জরুরি কিস্তি পরিশোধের অনুরোধ',
+    message: 'শ্রদ্ধেয় {customer}, {store}-এ আপনার বকেয়া ঋণ/কিস্তি {currency} {amount} টাকা। অনুগ্রহ করে দ্রুত অফিস বা মাঠকর্মীর নিকট কিস্তি পরিশোধ করে সহযোগিতা করুন। যোগাযোগ: {phone}',
+    isDefault: false,
+    isActive: true,
+    category: 'urgent',
+  },
+  {
+    id: 'tpl_ngo_deposit',
+    title: 'সমিতি কিস্তি ও সঞ্চয় জমা রশিদ',
+    message: 'আসসালামু আলাইকুম {customer}, {store}-এ আপনার কিস্তি/সঞ্চয় বাবদ {currency} {amount} টাকা সফলভাবে জমা হয়েছে। ধন্যবাদ, {store} ({phone})',
+    isDefault: false,
+    isActive: true,
+    category: 'reminder',
+  },
 ];
+
+export function sanitizeSmsPlaceholder(val: unknown, maxLen = 60): string {
+  return String(val ?? '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/www\.\S+/gi, '')
+    .replace(/[{}]/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function sanitizeAmountPlaceholder(val: unknown): string {
+  const cleaned = String(val ?? '0')
+    .replace(/[^\d\u09E6-\u09EF.,-]/g, '')
+    .trim()
+    .slice(0, 24);
+  if (!cleaned) return '0';
+  const num = Number(cleaned.replace(/,/g, ''));
+  if (Number.isFinite(num)) {
+    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(num);
+  }
+  return cleaned;
+}
+
+export function renderTagadaTemplateMessage(
+  rawTemplate: string,
+  vars: {
+    customer: string;
+    amount: string;
+    currency: string;
+    store: string;
+    phone: string;
+  }
+): string {
+  return String(rawTemplate || '')
+    .replace(/{customer}/gi, vars.customer)
+    .replace(/{amount}/gi, vars.amount)
+    .replace(/{currency}/gi, vars.currency)
+    .replace(/{store}/gi, vars.store)
+    .replace(/{phone}/gi, vars.phone)
+    .trim();
+}
 
 export async function getDynamicTagadaTemplates(_unused?: any): Promise<any[]> {
   try {
@@ -148,7 +223,10 @@ router.get('/packages', async (_req, res) => {
 router.get('/tagada-templates', async (_req, res) => {
   try {
     const templates = await getDynamicTagadaTemplates();
-    return res.json({ templates });
+    const active = Array.isArray(templates)
+      ? templates.filter((t: any) => t && t.isActive !== false && t.message)
+      : [];
+    return res.json({ templates: active.length > 0 ? active : DEFAULT_TAGADA_TEMPLATES });
   } catch {
     return res.json({ templates: DEFAULT_TAGADA_TEMPLATES });
   }
@@ -257,25 +335,98 @@ router.get('/logs', async (req: AuthenticatedRequest, res: Response) => {
 
 /**
  * POST /api/sms/send
- * Sends Tagada or payment confirmation SMS to customer
+ * Sends Super-Admin-approved Tagada / reminder SMS to customer.
+ * Regular users across all categories CANNOT send arbitrary custom text;
+ * message text is strictly rendered server-side from an active Super Admin template.
  */
 router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const { customerName, customerPhone, message, smsType } = req.body;
-    if (!customerPhone || !message) {
-      return res.status(400).json({ error: 'মোবাইল নম্বর ও মেসেজ আবশ্যক' });
+    const {
+      customerName,
+      customerPhone,
+      message,
+      smsType,
+      templateId,
+      dueAmount,
+      storeName,
+      storePhone,
+      currencySymbol,
+    } = req.body || {};
+
+    if (!customerPhone || !String(customerPhone).trim()) {
+      return res.status(400).json({ error: 'প্রাপকের মোবাইল নম্বর আবশ্যক' });
     }
 
-    const userSnap = await col(COLLECTIONS.USERS).doc(userId).get();
+    const cleanRecipientPhone = normalizePhone(String(customerPhone));
+    if (!cleanRecipientPhone || cleanRecipientPhone.length < 11) {
+      return res.status(400).json({ error: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর প্রদান করুন' });
+    }
+
+    const [userSnap, storeSnap, dynamicTemplates] = await Promise.all([
+      col(COLLECTIONS.USERS).doc(userId).get(),
+      col(COLLECTIONS.STORE_PROFILES).doc(userId).get(),
+      getDynamicTagadaTemplates(),
+    ]);
+
     if (!userSnap.exists) {
       return res.status(404).json({ error: 'ইউজার পাওয়া যায়নি' });
     }
+
     const userData = userSnap.data() || {};
+    const storeData = storeSnap.exists ? storeSnap.data() || {} : {};
     const currentBalance = Number(userData.smsBalance ?? userData.sms_balance ?? 20);
     const isSuper = isUserSuperAdmin(req.user);
+
+    const activeTemplates = (Array.isArray(dynamicTemplates) ? dynamicTemplates : DEFAULT_TAGADA_TEMPLATES).filter(
+      (t: any) => t && t.isActive !== false && t.message
+    );
+
+    let matchedTpl = templateId
+      ? activeTemplates.find((t: any) => String(t.id) === String(templateId).trim())
+      : undefined;
+
+    if (!isSuper) {
+      if (!templateId || !String(templateId).trim()) {
+        return res.status(403).json({
+          error: 'কাস্টম মেসেজ পাঠানো অনুমোদিত নয়। শুধুমাত্র সুপার অ্যাডমিন নির্ধারিত তাগাদা টেমপ্লেট পাঠানো যাবে।',
+        });
+      }
+      if (!matchedTpl) {
+        return res.status(403).json({
+          error: 'নির্বাচিত তাগাদা মেসেজ টেমপ্লেটটি বৈধ বা সক্রিয় নয়। অনুগ্রহ করে সুপার অ্যাডমিনের দেওয়া অপশন বাছাই করুন।',
+        });
+      }
+    }
+
+    const resolvedCustomer = sanitizeSmsPlaceholder(customerName || 'সম্মানিত গ্রাহক', 50) || 'সম্মানিত গ্রাহক';
+    const resolvedAmount = sanitizeAmountPlaceholder(dueAmount ?? 0);
+    const resolvedStore =
+      sanitizeSmsPlaceholder(storeData.name || userData.shopName || storeName || 'আমাদের প্রতিষ্ঠান', 60) ||
+      'আমাদের প্রতিষ্ঠান';
+    const resolvedPhone = sanitizeSmsPlaceholder(storeData.phone || userData.phone || storePhone || '', 20);
+    const resolvedCurrency = sanitizeSmsPlaceholder(storeData.currencySymbol || currencySymbol || '৳', 6) || '৳';
+
+    let finalMessage = '';
+    if (matchedTpl) {
+      finalMessage = renderTagadaTemplateMessage(matchedTpl.message, {
+        customer: resolvedCustomer,
+        amount: resolvedAmount,
+        currency: resolvedCurrency,
+        store: resolvedStore,
+        phone: resolvedPhone,
+      });
+    } else if (isSuper && message && String(message).trim()) {
+      finalMessage = String(message).trim();
+    } else {
+      return res.status(400).json({ error: 'মেসেজ বা টেমপ্লেট নির্বাচন আবশ্যক' });
+    }
+
+    if (!finalMessage) {
+      return res.status(400).json({ error: 'মেসেজ তৈরি করা যায়নি' });
+    }
 
     if (!isSuper && currentBalance < 1) {
       return res.status(400).json({
@@ -284,7 +435,8 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    const smsResult = await sendSmsNotification(customerPhone, message);
+    const safeSmsType = smsType === 'deposit' ? 'deposit' : smsType === 'reminder' ? 'reminder' : 'tagada';
+    const smsResult = await sendSmsNotification(cleanRecipientPhone, finalMessage);
     const logId = 'sms_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
     const now = Date.now();
 
@@ -294,10 +446,11 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
         .set({
           id: logId,
           userId,
-          customerName: customerName || 'গ্রাহক',
-          customerPhone,
-          message,
-          smsType: smsType || 'tagada',
+          customerName: resolvedCustomer,
+          customerPhone: cleanRecipientPhone,
+          message: finalMessage,
+          templateId: matchedTpl?.id || null,
+          smsType: safeSmsType,
           status: 'failed',
           costSms: 0,
           createdAt: now,
@@ -323,10 +476,11 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
       tx.set(col(COLLECTIONS.SMS_LOGS).doc(logId), {
         id: logId,
         userId,
-        customerName: customerName || 'গ্রাহক',
-        customerPhone,
-        message,
-        smsType: smsType || 'tagada',
+        customerName: resolvedCustomer,
+        customerPhone: cleanRecipientPhone,
+        message: finalMessage,
+        templateId: matchedTpl?.id || null,
+        smsType: safeSmsType,
         status: 'sent',
         costSms: 1,
         createdAt: now,
@@ -337,6 +491,7 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
     return res.json({
       success: true,
       message: smsResult.message || '✅ গ্রাহকের মোবাইলে সফলভাবে এসএমএস পাঠানো হয়েছে!',
+      sentMessage: finalMessage,
       newBalance,
       smsResult,
     });

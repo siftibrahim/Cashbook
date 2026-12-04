@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { StoreProfile, Customer, Transaction, DailyExpense, PrintPaperSize, ThemeColor, BusinessCategoryId } from '../types';
-import { authApi, getStoredUser } from '../services/apiService';
+import { StoreProfile, Customer, Transaction, DailyExpense, PrintPaperSize, ThemeColor, BusinessCategoryId, TagadaTemplate } from '../types';
+import { authApi, getStoredUser, userSmsApi } from '../services/apiService';
 import { BUSINESS_CATEGORIES, normalizeBusinessCategory, getBusinessProfile } from '../utils/businessProfile';
 import {
   X,
@@ -91,10 +91,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       : getBusinessProfile(store.businessType).terms.defaultCreditLimit;
   const [defaultCreditLimit, setDefaultCreditLimit] = useState(initCreditLimit > 0 ? initCreditLimit : 10000);
   const [isDefaultUnlimited, setIsDefaultUnlimited] = useState(initCreditLimit === 0);
-  const [tagadaTemplate, setTagadaTemplate] = useState(
-    store.tagadaTemplate ||
-      'আসসালামু আলাইকুম {customer}, {store}-এ আপনার বর্তমান বকেয়া {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
-  );
+  const [systemTemplates, setSystemTemplates] = useState<TagadaTemplate[]>([]);
   const [bkashNumber, setBkashNumber] = useState(store.bkashNumber || '');
   const [nagadNumber, setNagadNumber] = useState(store.nagadNumber || '');
   const [rocketNumber, setRocketNumber] = useState(store.rocketNumber || '');
@@ -140,10 +137,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setHighDueLimit(store.highDueLimit ?? 5000);
     setIsDefaultUnlimited(storedLimit === 0);
     setDefaultCreditLimit(storedLimit > 0 ? storedLimit : bizDefLimit);
-    setTagadaTemplate(
-      store.tagadaTemplate ||
-        'আসসালামু আলাইকুম {customer}, {store}-এ আপনার বর্তমান বকেয়া {currency} {amount}। সুবিধাজনক সময়ে পরিশোধ করার জন্য অনুরোধ রইল।\n\nধন্যবাদ,\n{store}\nযোগাযোগ: {phone}'
-    );
     setBkashNumber(store.bkashNumber || '');
     setNagadNumber(store.nagadNumber || '');
     setRocketNumber(store.rocketNumber || '');
@@ -152,6 +145,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPrintPaperSize(store.printPaperSize || 'thermal_80');
     setShowQrOnInvoice(store.showQrOnInvoice !== false);
     setLogoUrl(store.logoUrl || '');
+    userSmsApi
+      .getTagadaTemplates()
+      .then((tpls) => {
+        if (Array.isArray(tpls)) {
+          setSystemTemplates(tpls.filter((t) => t && t.isActive !== false && t.message));
+        }
+      })
+      .catch(() => {});
   }, [isOpen, store]);
 
   if (!isOpen) return null;
@@ -200,7 +201,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         currencySymbol: currencySymbol.trim() || '৳',
         highDueLimit: Math.max(0, Number(highDueLimit) || 0),
         defaultCreditLimit: resolvedDefaultLimit,
-        tagadaTemplate: tagadaTemplate.trim(),
+        tagadaTemplate: store.tagadaTemplate || '',
         bkashNumber: bkashNumber.trim(),
         nagadNumber: nagadNumber.trim(),
         rocketNumber: rocketNumber.trim(),
@@ -235,7 +236,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         currencySymbol,
         highDueLimit,
         defaultCreditLimit,
-        tagadaTemplate,
+        tagadaTemplate: store.tagadaTemplate || '',
         bkashNumber,
         nagadNumber,
         rocketNumber,
@@ -350,10 +351,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } finally {
       setResettingPassword(false);
     }
-  };
-
-  const insertTag = (tag: string) => {
-    setTagadaTemplate((prev) => prev + tag);
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -699,66 +696,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: TAGADA TEMPLATE */}
+          {/* TAB 3: TAGADA TEMPLATE (READ-ONLY LOCKED TO SUPER ADMIN) */}
           {activeTab === 'tagada' && (
             <div className="space-y-4 animate-in fade-in">
-              <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-100 text-xs text-emerald-800 flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>
-                  WhatsApp বা SMS তাগাদার জন্য নিজের মনমতো মেসেজ ফরম্যাট সাজিয়ে নিন।
-                </span>
-              </div>
-
-              {/* Tags Quick Insert */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  ডায়নামিক ট্যাগ বোতাম (ক্লিক করলেই মেসেজে যুক্ত হবে):
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { label: `+ ${activeBizProfile.terms.customerSingular} নাম`, tag: '{customer}' },
-                    { label: activeBizProfile.features.isNgoSomity ? '+ ঋণ/কিস্তি টাকা' : '+ বাকি টাকা', tag: '{amount}' },
-                    { label: '+ কারেন্সি চিহ্ন', tag: '{currency}' },
-                    { label: `+ ${activeBizProfile.terms.orgNameLabel}`, tag: '{store}' },
-                    { label: '+ অফিসিয়াল মোবাইল', tag: '{phone}' },
-                  ].map((btn) => (
-                    <button
-                      key={btn.tag}
-                      type="button"
-                      onClick={() => insertTag(btn.tag)}
-                      className="px-2.5 py-1 bg-white hover:bg-teal-50 text-teal-800 border border-teal-200 rounded-lg text-xs font-bold shadow-2xs transition cursor-pointer"
-                    >
-                      {btn.label}
-                    </button>
-                  ))}
+              <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5 leading-relaxed">
+                <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-black text-amber-950">
+                    তাগাদা মেসেজ সুপার অ্যাডমিন দ্বারা নিয়ন্ত্রিত (এডিট লকড)
+                  </p>
+                  <p className="mt-0.5 text-amber-800">
+                    নিরাপত্তা ও মান বজায় রাখতে কোনো ইউজার নিজ থেকে মেসেজ লিখতে বা পরিবর্তন করতে পারবেন না। সকল ক্যাটাগরির ইউজার শুধুমাত্র সুপার অ্যাডমিন নির্ধারিত তাগাদা টেমপ্লেট পাঠাতে পারবেন।
+                  </p>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  তাগাদা বার্তা টেমপ্লেট
-                </label>
-                <textarea
-                  rows={4}
-                  value={tagadaTemplate}
-                  onChange={(e) => setTagadaTemplate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/40 text-xs sm:text-sm font-mono text-slate-800"
-                />
-              </div>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-teal-700" />
+                    <span>সক্রিয় তাগাদা মেসেজ টেমপ্লেট ({systemTemplates.length}টি)</span>
+                  </h4>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                    শুধুমাত্র দেখার জন্য
+                  </span>
+                </div>
 
-              {/* Preview */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  লাইভ প্রিভিউ (উদাহরণ {activeBizProfile.terms.customerSingular}: রহিম)
-                </span>
-                <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
-                  {tagadaTemplate
-                    .replace(/{customer}/g, 'রহিম')
-                    .replace(/{amount}/g, '১,৪৫০')
-                    .replace(/{currency}/g, currencySymbol)
-                    .replace(/{store}/g, name || 'TWING হিসাবি')
-                    .replace(/{phone}/g, phone || '০১৩০৬৯০৮১১৫')}
-                </p>
+                {systemTemplates.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
+                    সুপার অ্যাডমিন নির্ধারিত মেসেজ টেমপ্লেট লোড হচ্ছে...
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {systemTemplates.map((tpl) => {
+                      const sampleRendered = (tpl.message || '')
+                        .replace(/{customer}/gi, 'রহিম')
+                        .replace(/{amount}/gi, '১,৪৫০')
+                        .replace(/{currency}/gi, currencySymbol)
+                        .replace(/{store}/gi, name || 'TWING হিসাবি')
+                        .replace(/{phone}/gi, phone || '০১৩০৬৯০৮১১৫');
+                      return (
+                        <div
+                          key={tpl.id}
+                          className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-slate-800">{tpl.title}</span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                              <Lock className="w-2.5 h-2.5" />
+                              অ্যাডমিন লকড
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed bg-white p-2.5 rounded-xl border border-slate-100">
+                            {sampleRendered}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
