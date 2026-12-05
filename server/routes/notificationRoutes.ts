@@ -10,12 +10,14 @@ import {
   BatchWriteOperation,
 } from '../db';
 import { AuthenticatedRequest, authenticateUser, isUserSuperAdmin } from '../authMiddleware';
+import { sanitizePublicHref } from '../utils/urlGuard';
 
 const router = Router();
 
 function checkIsAdmin(req: AuthenticatedRequest): boolean {
-  const userRole = req.user?.role;
-  const userEmail = (req.user?.email || '').toLowerCase().trim();
+  if (!req.user || req.user.isImpersonated) return false;
+  const userRole = req.user.role;
+  const userEmail = (req.user.email || '').toLowerCase().trim();
   return (
     isUserSuperAdmin(req.user) ||
     userRole === 'super_admin' ||
@@ -431,8 +433,8 @@ router.post('/announcements', authenticateUser, async (req: AuthenticatedRequest
       priority: ann.priority || 'info',
       isActive: ann.isActive !== false,
       showAsPopup: Boolean(ann.showAsPopup),
-      actionButtonText: ann.actionButtonText || '',
-      actionButtonUrl: ann.actionButtonUrl || '',
+      actionButtonText: ann.actionButtonText ? String(ann.actionButtonText) : '',
+      actionButtonUrl: sanitizePublicHref(ann.actionButtonUrl),
       expiresAt: ann.expiresAt ? Number(ann.expiresAt) : null,
       createdAt: ann.createdAt ? Number(ann.createdAt) : now,
     };
@@ -500,7 +502,10 @@ router.post('/app-update', authenticateUser, async (req: AuthenticatedRequest, r
       return res.status(403).json({ error: 'শুধুমাত্র অ্যাডমিন বা অনুমোদিত স্টাফদের জন্য প্রযোজ্য' });
     }
 
-    const config = req.body;
+    const config = {
+      ...(req.body || {}),
+      downloadUrl: sanitizePublicHref(req.body?.downloadUrl) || 'https://play.google.com/store',
+    };
     await setSystemConfig('app_update_config', config, req.user?.email || 'admin');
 
     return res.json({ message: '✅ অ্যাপ আপডেট কনফিগারেশন সংরক্ষিত হয়েছে', config });

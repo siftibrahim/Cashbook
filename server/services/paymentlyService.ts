@@ -1,6 +1,7 @@
 import { firestore, col, COLLECTIONS, getSystemConfig } from '../db';
 import { realtimeEvents } from './realtimeEvents';
 import { DEFAULT_SMS_PACKAGES } from '../routes/smsRoutes';
+import { validateSafeExternalUrl } from '../utils/urlGuard';
 
 export interface PaymentlyConfig {
   isEnabled: boolean;
@@ -62,6 +63,7 @@ export class PaymentlyService {
     }
 
     try {
+      validateSafeExternalUrl(baseUrl);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 6000);
       const resp = await fetch(`${baseUrl}/checkout/verify`, {
@@ -146,6 +148,7 @@ export class PaymentlyService {
 
     if (config.isEnabled && config.apiKey && !config.isSandbox) {
       try {
+        validateSafeExternalUrl(config.baseUrl);
         const resp = await fetch(`${config.baseUrl}/checkout/create`, {
           method: 'POST',
           headers: {
@@ -225,6 +228,7 @@ export class PaymentlyService {
 
     if (!isSimulated && config.apiKey) {
       try {
+        validateSafeExternalUrl(config.baseUrl);
         const resp = await fetch(`${config.baseUrl}/checkout/verify`, {
           method: 'POST',
           headers: {

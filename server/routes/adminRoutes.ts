@@ -437,7 +437,14 @@ router.get('/payments', async (_req: AuthenticatedRequest, res: Response) => {
         paymentMethod: row.paymentMethod,
         paymentMode: row.paymentMode,
         trxId: row.trxId,
-        bankDetails: typeof row.bankDetails === 'string' ? JSON.parse(row.bankDetails) : row.bankDetails,
+        bankDetails: (() => {
+          if (typeof row.bankDetails !== 'string') return row.bankDetails;
+          try {
+            return JSON.parse(row.bankDetails);
+          } catch {
+            return null;
+          }
+        })(),
         status: row.status,
         refundStatus: row.refundStatus,
         refundReason: row.refundReason,
@@ -734,7 +741,18 @@ router.get('/staff', async (_req: AuthenticatedRequest, res: Response) => {
         email: row.email,
         role: row.role,
         status: row.status,
-        permissions: typeof row.permissions === 'string' ? JSON.parse(row.permissions) : row.permissions || [],
+        permissions: (() => {
+          if (Array.isArray(row.permissions)) return row.permissions;
+          if (typeof row.permissions === 'string') {
+            try {
+              const parsed = JSON.parse(row.permissions);
+              return Array.isArray(parsed) ? parsed : [];
+            } catch {
+              return [];
+            }
+          }
+          return [];
+        })(),
         createdAt: Number(row.createdAt || 0),
         lastActiveAt: row.lastActiveAt ? Number(row.lastActiveAt) : undefined,
         notes: row.notes || '',
@@ -1586,7 +1604,7 @@ router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => 
 
     const defaultAds = {
       isAdsEnabled: true,
-      adProvider: 'google_adsense',
+      adProvider: 'hybrid',
       adsensePublisherId: 'ca-pub-1640120163217778',
       bannerAdSlotId: '',
       cardAdSlotId: '9936542565',
@@ -1594,9 +1612,12 @@ router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => 
       adFormat: 'auto',
       enableAutoAds: true,
       adTestMode: false,
-      admobAppId: '',
-      admobBannerUnitId: '',
+      admobEnabled: true,
+      admobAppId: 'ca-app-pub-1640120163217778~1711913089',
+      admobBannerUnitId: 'ca-app-pub-1640120163217778/5894700671',
+      admobFooterBannerUnitId: 'ca-app-pub-1640120163217778/3485380943',
       admobInterstitialUnitId: '',
+      admobTestMode: false,
       bannerAdEnabled: false,
       dashboardCardAdEnabled: true,
       footerBannerAdEnabled: true,
@@ -1605,6 +1626,13 @@ router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => 
 
     if (stored) {
       const { customAds: _removed, ...rest } = stored;
+      const validProviders = ['hybrid', 'google_adsense', 'admob'];
+      const isLegacyAdSenseDoc = rest.adProvider === 'google_adsense' && !('admobEnabled' in rest);
+      const resolvedProvider = isLegacyAdSenseDoc
+        ? 'hybrid'
+        : validProviders.includes(rest.adProvider)
+        ? rest.adProvider
+        : 'hybrid';
       return res.json({
         settings: {
           ...defaultAds,
@@ -1612,7 +1640,13 @@ router.get('/ad-settings', async (_req: AuthenticatedRequest, res: Response) => 
           adsensePublisherId: rest.adsensePublisherId || 'ca-pub-1640120163217778',
           cardAdSlotId: rest.cardAdSlotId || '9936542565',
           footerAdSlotId: rest.footerAdSlotId || '1774981514',
-          adProvider: rest.adProvider === 'admob' ? 'admob' : 'google_adsense',
+          admobAppId: rest.admobAppId || 'ca-app-pub-1640120163217778~1711913089',
+          admobBannerUnitId: rest.admobBannerUnitId || 'ca-app-pub-1640120163217778/5894700671',
+          admobFooterBannerUnitId:
+            rest.admobFooterBannerUnitId || 'ca-app-pub-1640120163217778/3485380943',
+          adProvider: resolvedProvider,
+          admobEnabled: rest.admobEnabled !== false,
+          admobTestMode: Boolean(rest.admobTestMode),
         },
       });
     }
@@ -1638,9 +1672,28 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
       }
     }
 
+    const admobAppId = String(raw.admobAppId || '').trim();
+    const admobBannerUnitId = String(raw.admobBannerUnitId || '').trim();
+    const admobFooterBannerUnitId = String(raw.admobFooterBannerUnitId || '').trim();
+    const admobInterstitialUnitId = String(raw.admobInterstitialUnitId || '').trim();
+
+    if (admobAppId && !/^ca-app-pub-\d{10,20}~\d{6,15}$/i.test(admobAppId)) {
+      return res.status(400).json({ error: 'সঠিক AdMob App ID দিন (যেমন: ca-app-pub-1234567890123456~1234567890)' });
+    }
+    if (admobBannerUnitId && !/^ca-app-pub-\d{10,20}\/\d{6,15}$/i.test(admobBannerUnitId)) {
+      return res.status(400).json({ error: 'সঠিক AdMob Banner Unit ID দিন (যেমন: ca-app-pub-1234567890123456/1234567890)' });
+    }
+    if (admobFooterBannerUnitId && !/^ca-app-pub-\d{10,20}\/\d{6,15}$/i.test(admobFooterBannerUnitId)) {
+      return res.status(400).json({ error: 'সঠিক AdMob দ্বিতীয় Banner Unit ID দিন (ca-app-pub-.../...)' });
+    }
+    if (admobInterstitialUnitId && !/^ca-app-pub-\d{10,20}\/\d{6,15}$/i.test(admobInterstitialUnitId)) {
+      return res.status(400).json({ error: 'সঠিক AdMob Interstitial Unit ID দিন (ca-app-pub-.../...)' });
+    }
+
+    const validProviders = ['hybrid', 'google_adsense', 'admob'];
     const sanitizedSettings = {
       isAdsEnabled: raw.isAdsEnabled !== false,
-      adProvider: raw.adProvider === 'admob' ? 'admob' : 'google_adsense',
+      adProvider: validProviders.includes(raw.adProvider) ? raw.adProvider : 'hybrid',
       adsensePublisherId: pubId,
       bannerAdSlotId: String(raw.bannerAdSlotId || '').trim(),
       cardAdSlotId: String(raw.cardAdSlotId || '').trim(),
@@ -1648,10 +1701,13 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
       adFormat: ['auto', 'horizontal', 'rectangle', 'fluid'].includes(raw.adFormat) ? raw.adFormat : 'auto',
       enableAutoAds: Boolean(raw.enableAutoAds),
       adTestMode: Boolean(raw.adTestMode),
-      admobAppId: String(raw.admobAppId || '').trim(),
-      admobBannerUnitId: String(raw.admobBannerUnitId || '').trim(),
-      admobInterstitialUnitId: String(raw.admobInterstitialUnitId || '').trim(),
-      bannerAdEnabled: raw.bannerAdEnabled !== false,
+      admobEnabled: raw.admobEnabled !== false,
+      admobAppId,
+      admobBannerUnitId,
+      admobFooterBannerUnitId,
+      admobInterstitialUnitId,
+      admobTestMode: Boolean(raw.admobTestMode),
+      bannerAdEnabled: Boolean(raw.bannerAdEnabled),
       dashboardCardAdEnabled: raw.dashboardCardAdEnabled !== false,
       footerBannerAdEnabled: raw.footerBannerAdEnabled !== false,
       updatedAt: now,
@@ -1664,11 +1720,11 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
       action: 'UPDATE_AD_SETTINGS',
       targetEntity: 'AdsSettings',
       targetId: 'system_ad_settings',
-      targetName: 'Google Ads মনিটাইজেশন',
-      details: `Google Ads সেটিংস আপডেট করা হয়েছে (স্ট্যাটাস: ${sanitizedSettings.isAdsEnabled ? 'চালু' : 'বন্ধ'}, Publisher: ${pubId || 'সেট করা হয়নি'})`,
+      targetName: 'Google AdSense & AdMob মনিটাইজেশন',
+      details: `অ্যাড সেটিংস আপডেট (মোড: ${sanitizedSettings.adProvider}, স্ট্যাটাস: ${sanitizedSettings.isAdsEnabled ? 'চালু' : 'বন্ধ'}, AdSense: ${pubId || 'নাই'}, AdMob App: ${admobAppId || 'নাই'})`,
     });
 
-    return res.json({ message: '✅ Google Ads সেটিংস সফলভাবে সংরক্ষিত হয়েছে!', settings: sanitizedSettings });
+    return res.json({ message: '✅ Google AdSense ও AdMob সেটিংস সফলভাবে সংরক্ষিত হয়েছে!', settings: sanitizedSettings });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

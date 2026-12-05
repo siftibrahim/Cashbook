@@ -1727,7 +1727,7 @@ export const adminApi = {
     } catch {
       return {
         isAdsEnabled: true,
-        adProvider: 'google_adsense',
+        adProvider: 'hybrid',
         adsensePublisherId: 'ca-pub-1640120163217778',
         bannerAdSlotId: '',
         cardAdSlotId: '9936542565',
@@ -1735,6 +1735,12 @@ export const adminApi = {
         adFormat: 'auto',
         enableAutoAds: true,
         adTestMode: false,
+        admobEnabled: true,
+        admobAppId: 'ca-app-pub-1640120163217778~1711913089',
+        admobBannerUnitId: 'ca-app-pub-1640120163217778/5894700671',
+        admobFooterBannerUnitId: 'ca-app-pub-1640120163217778/3485380943',
+        admobInterstitialUnitId: '',
+        admobTestMode: false,
         bannerAdEnabled: false,
         dashboardCardAdEnabled: true,
         footerBannerAdEnabled: true,
@@ -2023,7 +2029,7 @@ export const publicAdApi = {
     } catch {
       return {
         isAdsEnabled: true,
-        adProvider: 'google_adsense',
+        adProvider: 'hybrid',
         adsensePublisherId: 'ca-pub-1640120163217778',
         bannerAdSlotId: '',
         cardAdSlotId: '9936542565',
@@ -2031,6 +2037,12 @@ export const publicAdApi = {
         adFormat: 'auto',
         enableAutoAds: true,
         adTestMode: false,
+        admobEnabled: true,
+        admobAppId: 'ca-app-pub-1640120163217778~1711913089',
+        admobBannerUnitId: 'ca-app-pub-1640120163217778/5894700671',
+        admobFooterBannerUnitId: 'ca-app-pub-1640120163217778/3485380943',
+        admobInterstitialUnitId: '',
+        admobTestMode: false,
         bannerAdEnabled: false,
         dashboardCardAdEnabled: true,
         footerBannerAdEnabled: true,

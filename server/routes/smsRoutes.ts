@@ -377,7 +377,7 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
 
     const userData = userSnap.data() || {};
     const storeData = storeSnap.exists ? storeSnap.data() || {} : {};
-    const currentBalance = Number(userData.smsBalance ?? userData.sms_balance ?? 20);
+    const currentBalance = Number(userData.smsBalance ?? userData.sms_balance ?? 0);
     const isSuper = isUserSuperAdmin(req.user);
 
     const activeTemplates = (Array.isArray(dynamicTemplates) ? dynamicTemplates : DEFAULT_TAGADA_TEMPLATES).filter(

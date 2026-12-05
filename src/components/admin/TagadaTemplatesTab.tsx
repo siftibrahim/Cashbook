@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { TagadaTemplate } from '../../types';
 import { adminApi } from '../../services/apiService';
+import { ConfirmModal } from '../ConfirmModal';
 
 const SYSTEM_DEFAULT_TEMPLATES: TagadaTemplate[] = [
   {
@@ -105,6 +106,14 @@ export const TagadaTemplatesTab: React.FC<TagadaTemplatesTabProps> = ({ onShowTo
   const [formCategory, setFormCategory] = useState<'regular' | 'urgent' | 'short' | 'reminder' | 'custom'>('regular');
   const [formMessage, setFormMessage] = useState('');
   const [formIsDefault, setFormIsDefault] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText: string;
+    type: 'danger' | 'warning' | 'info';
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     loadTemplates();
@@ -228,15 +237,7 @@ export const TagadaTemplatesTab: React.FC<TagadaTemplatesTabProps> = ({ onShowTo
     }
   };
 
-  const handleDelete = async (tplId: string) => {
-    if (templates.length <= 1) {
-      onShowToast('⚠️ কমপক্ষে একটি মেসেজ অপশন রাখা আবশ্যক!');
-      return;
-    }
-    if (!window.confirm('আপনি কি নিশ্চিত এই মেসেজ অপশনটি মুছে ফেলতে চান?')) {
-      return;
-    }
-
+  const executeDelete = async (tplId: string) => {
     setIsSaving(true);
     try {
       let updatedList = templates.filter((t) => t.id !== tplId);
@@ -254,10 +255,25 @@ export const TagadaTemplatesTab: React.FC<TagadaTemplatesTabProps> = ({ onShowTo
     }
   };
 
-  const handleRestoreDefaults = async () => {
-    if (!window.confirm('আপনি কি পূর্বনির্ধারিত ৪টি ডিফল্ট মেসেজ অপশন ফিরিয়ে আনতে চান?')) {
+  const handleDelete = (tplId: string) => {
+    if (templates.length <= 1) {
+      onShowToast('⚠️ কমপক্ষে একটি মেসেজ অপশন রাখা আবশ্যক!');
       return;
     }
+    setConfirmState({
+      isOpen: true,
+      title: 'মেসেজ অপশন মুছুন',
+      message: 'আপনি কি নিশ্চিত এই মেসেজ অপশনটি মুছে ফেলতে চান?',
+      confirmText: 'হ্যাঁ, মুছে ফেলুন',
+      type: 'danger',
+      onConfirm: () => {
+        setConfirmState(null);
+        void executeDelete(tplId);
+      },
+    });
+  };
+
+  const executeRestoreDefaults = async () => {
     setIsSaving(true);
     try {
       await adminApi.saveTagadaTemplates(SYSTEM_DEFAULT_TEMPLATES);
@@ -268,6 +284,20 @@ export const TagadaTemplatesTab: React.FC<TagadaTemplatesTabProps> = ({ onShowTo
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleRestoreDefaults = () => {
+    setConfirmState({
+      isOpen: true,
+      title: 'ডিফল্ট মেসেজ রিসেট ও রিস্টোর',
+      message: 'আপনি কি পূর্বনির্ধারিত ডিফল্ট মেসেজ অপশনগুলো ফিরিয়ে আনতে চান?',
+      confirmText: 'হ্যাঁ, রিস্টোর করুন',
+      type: 'warning',
+      onConfirm: () => {
+        setConfirmState(null);
+        void executeRestoreDefaults();
+      },
+    });
   };
 
   // Sample preview rendering
@@ -678,6 +708,18 @@ export const TagadaTemplatesTab: React.FC<TagadaTemplatesTabProps> = ({ onShowTo
             </form>
           </div>
         </div>
+      )}
+
+      {confirmState && (
+        <ConfirmModal
+          isOpen={confirmState.isOpen}
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmText={confirmState.confirmText}
+          type={confirmState.type}
+          onConfirm={confirmState.onConfirm}
+          onCancel={() => setConfirmState(null)}
+        />
       )}
     </div>
   );

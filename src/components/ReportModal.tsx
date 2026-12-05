@@ -135,7 +135,13 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
 
     try {
-      window.open(waUrl, '_blank');
+      const link = document.createElement('a');
+      link.href = waUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     } catch {
       window.location.href = waUrl;
     }

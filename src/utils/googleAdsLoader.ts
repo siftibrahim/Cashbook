@@ -1,4 +1,5 @@
 // Singleton Google AdSense script loader & safe React StrictMode-compatible ad slot initializer
+import { isPlayStoreAndroidAppRuntime, isTvBrowserDevice } from './platformRuntime';
 
 declare global {
   interface Window {
@@ -42,6 +43,11 @@ export function ensureAdSenseScript(
   enableAutoAds = true
 ): Promise<boolean> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(false);
+  }
+
+  // Never initialize AdSense inside Google Play Store Android runtime (uses AdMob) or blocked TV browsers
+  if (isTvBrowserDevice() || isPlayStoreAndroidAppRuntime()) {
     return Promise.resolve(false);
   }
 
@@ -134,6 +140,7 @@ export function ensureAdSenseScript(
 
 export function pushAdSenseUnit(insEl: HTMLElement | null): void {
   if (typeof window === 'undefined' || !insEl || !document.body.contains(insEl)) return;
+  if (isTvBrowserDevice() || isPlayStoreAndroidAppRuntime()) return;
 
   // React StrictMode & re-render protection: never push twice on an already initialized slot
   if (

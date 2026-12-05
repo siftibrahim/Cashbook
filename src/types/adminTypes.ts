@@ -432,7 +432,7 @@ export interface SmsGatewayConfig {
 export interface SystemAdSettings {
   id?: 'system_ad_settings';
   isAdsEnabled: boolean; // Master switch: গুগল অ্যাড চালু / বন্ধ
-  adProvider: 'google_adsense' | 'admob';
+  adProvider: 'hybrid' | 'google_adsense' | 'admob';
   adsensePublisherId?: string; // ca-pub-xxxxxxxxxxxxxxxx
   bannerAdSlotId?: string; // Header / Top banner AdSense slot ID
   cardAdSlotId?: string; // Dashboard card AdSense slot ID
@@ -440,9 +440,12 @@ export interface SystemAdSettings {
   adFormat?: 'auto' | 'horizontal' | 'rectangle';
   enableAutoAds?: boolean; // Google AdSense Auto Ads script in <head>
   adTestMode?: boolean; // data-adtest="on"
+  admobEnabled?: boolean; // Enable AdMob inside Play Store / Android app runtime
   admobAppId?: string;
   admobBannerUnitId?: string;
+  admobFooterBannerUnitId?: string;
   admobInterstitialUnitId?: string;
+  admobTestMode?: boolean; // Use official Google AdMob test units in Android app
   bannerAdEnabled: boolean; // Switch: হেডার ব্যানার বিজ্ঞাপন
   dashboardCardAdEnabled: boolean; // Switch: ড্যাশবোর্ড কার্ড বিজ্ঞাপন
   footerBannerAdEnabled: boolean; // Switch: ফুটার স্লিম ব্যানার

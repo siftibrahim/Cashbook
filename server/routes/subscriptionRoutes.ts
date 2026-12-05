@@ -1,6 +1,6 @@
 import { Router, Response, Request } from 'express';
 import { COLLECTIONS, col, docToObject, getSystemConfig } from '../db';
-import { AuthenticatedRequest, authenticateUser, verifyToken } from '../authMiddleware';
+import { AuthenticatedRequest, authenticateUser, requireAdminOrStaff, verifyToken } from '../authMiddleware';
 import { PaymentGatewayManager } from '../services/paymentProviders';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { PaymentlyService } from '../services/paymentlyService';
@@ -8,6 +8,15 @@ import { realtimeEvents } from '../services/realtimeEvents';
 import { getPlatformConfig } from '../services/platformConfigService';
 
 const router = Router();
+
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 /**
  * GET /api/subscription/events (Server-Sent Events)
@@ -413,9 +422,9 @@ router.post('/paymently/webhook', async (req, res) => {
 });
 
 /**
- * 5. POST /api/subscription/paymently/test-connection (Authenticated)
+ * 5. POST /api/subscription/paymently/test-connection (Admin / Staff Only)
  */
-router.post('/paymently/test-connection', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/paymently/test-connection', requireAdminOrStaff, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { baseUrl, apiKey } = req.body || {};
     const result = await PaymentlyService.testConnection({ baseUrl, apiKey });
@@ -492,10 +501,10 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
         <p class="sub">লাইসেন্সপ্রাপ্ত অটোমেটিক গেটওয়েতে <strong>বিকাশ, নগদ, রকেট ও ব্যাংক কার্ড</strong> সমর্থিত</p>
 
         <div class="tabs">
-          <button class="tab-btn active" onclick="setTab('bqr')">🇧🇩 বাংলা QR</button>
-          <button class="tab-btn" onclick="setTab('bkash')">বিকাশ</button>
-          <button class="tab-btn" onclick="setTab('nagad')">নগদ</button>
-          <button class="tab-btn" onclick="setTab('rocket')">রকেট</button>
+          <button class="tab-btn active" onclick="setTab(this, 'bqr')">🇧🇩 বাংলা QR</button>
+          <button class="tab-btn" onclick="setTab(this, 'bkash')">বিকাশ</button>
+          <button class="tab-btn" onclick="setTab(this, 'nagad')">নগদ</button>
+          <button class="tab-btn" onclick="setTab(this, 'rocket')">রকেট</button>
         </div>
 
         <div id="content-bqr" class="tab-content">
@@ -504,10 +513,10 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
             <div style="width:160px;height:160px;background:#004D40;color:white;margin:0 auto;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;padding:8px;box-sizing:border-box;">
               <div style="font-size:24px;margin-bottom:4px;">🇧🇩</div>
               <div style="font-weight:bold;">BANGLA QR</div>
-              <div style="font-family:monospace;font-size:11px;margin-top:4px;">${bqrMid}</div>
+              <div style="font-family:monospace;font-size:11px;margin-top:4px;">${escapeHtml(bqrMid)}</div>
             </div>
-            <div style="font-size:11px;color:#475569;margin-top:6px;font-weight:bold;">${bqrTitle}</div>
-            <div style="font-size:10px;color:#64748b;font-family:monospace;">মার্চেন্ট আইডি: ${bqrMid}</div>
+            <div style="font-size:11px;color:#475569;margin-top:6px;font-weight:bold;">${escapeHtml(bqrTitle)}</div>
+            <div style="font-size:10px;color:#64748b;font-family:monospace;">মার্চেন্ট আইডি: ${escapeHtml(bqrMid)}</div>
           </div>
           <p style="font-size:11px;color:#94a3b8;margin:0 0 12px;">বিকাশ, নগদ, সেলফিন বা যেকোনো ব্যাংক অ্যাপ দিয়ে কিউআর কোড স্ক্যান করে পেমেন্ট করুন।</p>
         </div>
@@ -534,21 +543,21 @@ router.get('/paymently/sandbox-checkout', async (req, res) => {
         </div>
 
         <div class="details">
-          <div class="row"><span>অর্ডার / প্যাকেজ:</span> <span>${plan_name || 'SMS প্যাকেজ'}</span></div>
-          <div class="row"><span>রেফারেন্স:</span> <span>${payment_id || 'pay_test'}</span></div>
-          <div class="row"><span>মোট প্রদেয়:</span> <span>৳${amount || 99}</span></div>
+          <div class="row"><span>অর্ডার / প্যাকেজ:</span> <span>${escapeHtml(plan_name || 'SMS প্যাকেজ')}</span></div>
+          <div class="row"><span>রেফারেন্স:</span> <span>${escapeHtml(payment_id || 'pay_test')}</span></div>
+          <div class="row"><span>মোট প্রদেয়:</span> <span>৳${escapeHtml(amount || 99)}</span></div>
         </div>
 
-        <a href="${successUrl}" class="btn-success">✅ পেমেন্ট সম্পন্ন করেছি (Confirm Payment)</a>
-        <a href="${cancelUrl}" class="btn-cancel">❌ বাতিল করুন (Cancel)</a>
+        <a href="${escapeHtml(successUrl)}" class="btn-success">✅ পেমেন্ট সম্পন্ন করেছি (Confirm Payment)</a>
+        <a href="${escapeHtml(cancelUrl)}" class="btn-cancel">❌ বাতিল করুন (Cancel)</a>
       </div>
 
       <script>
-        function setTab(name) {
-          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-          event.target.classList.add('active');
-          document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
-          const target = document.getElementById('content-' + name);
+        function setTab(btn, name) {
+          document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.remove('active'); });
+          if (btn) btn.classList.add('active');
+          document.querySelectorAll('.tab-content').forEach(function(c) { c.style.display = 'none'; });
+          var target = document.getElementById('content-' + name);
           if (target) target.style.display = 'block';
         }
       </script>
@@ -584,7 +593,7 @@ router.get('/ad-settings', async (_req, res) => {
 
     const defaultAds = {
       isAdsEnabled: true,
-      adProvider: 'google_adsense',
+      adProvider: 'hybrid',
       adsensePublisherId: 'ca-pub-1640120163217778',
       bannerAdSlotId: '',
       cardAdSlotId: '9936542565',
@@ -592,9 +601,12 @@ router.get('/ad-settings', async (_req, res) => {
       adFormat: 'auto',
       enableAutoAds: true,
       adTestMode: false,
-      admobAppId: '',
-      admobBannerUnitId: '',
+      admobEnabled: true,
+      admobAppId: 'ca-app-pub-1640120163217778~1711913089',
+      admobBannerUnitId: 'ca-app-pub-1640120163217778/5894700671',
+      admobFooterBannerUnitId: 'ca-app-pub-1640120163217778/3485380943',
       admobInterstitialUnitId: '',
+      admobTestMode: false,
       bannerAdEnabled: false,
       dashboardCardAdEnabled: true,
       footerBannerAdEnabled: true,
@@ -603,6 +615,13 @@ router.get('/ad-settings', async (_req, res) => {
 
     if (stored) {
       const { customAds: _removed, ...rest } = stored;
+      const validProviders = ['hybrid', 'google_adsense', 'admob'];
+      const isLegacyAdSenseDoc = rest.adProvider === 'google_adsense' && !('admobEnabled' in rest);
+      const resolvedProvider = isLegacyAdSenseDoc
+        ? 'hybrid'
+        : validProviders.includes(rest.adProvider)
+        ? rest.adProvider
+        : 'hybrid';
       return res.json({
         settings: {
           ...defaultAds,
@@ -610,7 +629,13 @@ router.get('/ad-settings', async (_req, res) => {
           adsensePublisherId: rest.adsensePublisherId || 'ca-pub-1640120163217778',
           cardAdSlotId: rest.cardAdSlotId || '9936542565',
           footerAdSlotId: rest.footerAdSlotId || '1774981514',
-          adProvider: rest.adProvider === 'admob' ? 'admob' : 'google_adsense',
+          admobAppId: rest.admobAppId || 'ca-app-pub-1640120163217778~1711913089',
+          admobBannerUnitId: rest.admobBannerUnitId || 'ca-app-pub-1640120163217778/5894700671',
+          admobFooterBannerUnitId:
+            rest.admobFooterBannerUnitId || 'ca-app-pub-1640120163217778/3485380943',
+          adProvider: resolvedProvider,
+          admobEnabled: rest.admobEnabled !== false,
+          admobTestMode: Boolean(rest.admobTestMode),
         },
       });
     }

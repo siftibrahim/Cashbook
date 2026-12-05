@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { firestore, col, COLLECTIONS, getSystemConfig, setSystemConfig } from '../db';
+import { validateSafeExternalUrl } from '../utils/urlGuard';
 
 export interface SmsGatewaySettings {
   provider: 'bulksmsbd' | 'alphasms' | 'greenweb' | 'custom';
@@ -138,11 +139,13 @@ export async function sendSmsNotification(
         signal: controller.signal,
       });
     } else if (settings.provider === 'custom' && settings.customUrl) {
+      validateSafeExternalUrl(settings.customUrl);
       const url = settings.customUrl
         .replace('{api_key}', encodeURIComponent(settings.apiKey))
         .replace('{sender_id}', encodeURIComponent(settings.senderId || ''))
         .replace('{phone}', encodeURIComponent(target88))
         .replace('{message}', encodeURIComponent(message));
+      validateSafeExternalUrl(url);
       resp = await fetch(url, { method: 'GET', signal: controller.signal });
     } else {
       // Default: BulkSMSBD

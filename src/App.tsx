@@ -103,6 +103,8 @@ import { UserSupportModal } from './components/support/UserSupportModal';
 import { UserNotificationModal } from './components/UserNotificationModal';
 import { AppPermissionsModal } from './components/AppPermissionsModal';
 import { UserSmsModal } from './components/sms/UserSmsModal';
+import { TvBlockedScreen } from './components/TvBlockedScreen';
+import { isTvBrowserDevice } from './utils/platformRuntime';
 
 const BackupModal = lazy(() => import('./components/BackupModal').then((m) => ({ default: m.BackupModal })));
 const AnalyticsModal = lazy(() => import('./components/AnalyticsModal').then((m) => ({ default: m.AnalyticsModal })));
@@ -2596,6 +2598,12 @@ export const App: React.FC = () => {
     await saveStoreProfileToCloud(safeUpdatedStore);
     showToast('প্রতিষ্ঠানের সেটিংস ক্লাউডে সংরক্ষিত হয়েছে!');
   };
+
+  const isBlockedTvBrowser = useMemo(() => isTvBrowserDevice(), []);
+
+  if (isBlockedTvBrowser) {
+    return <TvBlockedScreen />;
+  }
 
   // Unauthenticated TWING Hisabi Merchant: Show TWING Hisabi AuthScreen
   if (!isLoggedIn) {

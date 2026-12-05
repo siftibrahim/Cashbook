@@ -35,6 +35,7 @@ import {
   saveAdminSmsPackages,
   resetUserSmsPackage,
 } from '../../services/adminService';
+import { ConfirmModal } from '../ConfirmModal';
 
 interface SmsPurchasesTabProps {
   users: AppUser[];
@@ -70,6 +71,14 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
   const [balanceAmount, setBalanceAmount] = useState('50');
   const [balanceNote, setBalanceNote] = useState('');
   const [isUpdatingBalance, setIsUpdatingBalance] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText: string;
+    type: 'danger' | 'warning' | 'info';
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     const unsub = subscribeToSmsPurchases(
@@ -112,13 +121,10 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
     }
   };
 
-  const handleResetUserSms = async (u: AppUser) => {
-    if (!window.confirm(`আপনি কি নিশ্চিত যে ${u.name} (${u.shopName || ''})-এর বর্তমান SMS ব্যালেন্স ও প্যাকেজ সম্পূর্ণ রিসেট (০) করতে চান?`)) {
-      return;
-    }
+  const executeResetUserSms = async (u: AppUser) => {
     setIsResettingUser(u.id);
     try {
-      const res = await resetUserSmsPackage(u.id, 'সুপার অ্যাডমিন দ্বারা ম্যানুয়াল রিসেট');
+      await resetUserSmsPackage(u.id, 'সুপার অ্যাডমিন দ্বারা ম্যানুয়াল রিসেট');
       onShowToast(`✅ ${u.name}-এর এসএমএস প্যাকেজ রিসেট সফল হয়েছে (ব্যালেন্স: ০)`);
       if (onRefreshUsers) onRefreshUsers();
     } catch (err: any) {
@@ -126,6 +132,20 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
     } finally {
       setIsResettingUser(null);
     }
+  };
+
+  const handleResetUserSms = (u: AppUser) => {
+    setConfirmState({
+      isOpen: true,
+      title: 'এসএমএস প্যাকেজ রিসেট',
+      message: `আপনি কি নিশ্চিত যে ${u.name} (${u.shopName || ''})-এর বর্তমান SMS ব্যালেন্স ও প্যাকেজ সম্পূর্ণ রিসেট (০) করতে চান?`,
+      confirmText: 'হ্যাঁ, রিসেট করুন',
+      type: 'danger',
+      onConfirm: () => {
+        setConfirmState(null);
+        void executeResetUserSms(u);
+      },
+    });
   };
 
   const handleApprove = async (p: SmsPurchaseRecord) => {
@@ -640,11 +660,19 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
                           onShowToast('⚠️ কমপক্ষে একটি প্যাকেজ থাকতে হবে');
                           return;
                         }
-                        if (window.confirm(`আপনি কি "${pkg.name}" প্যাকেজটি মুছে ফেলতে চান?`)) {
-                          const updated = packages.filter((_, i) => i !== idx);
-                          setPackages(updated);
-                          handleSaveAllPackages(updated);
-                        }
+                        setConfirmState({
+                          isOpen: true,
+                          title: 'এসএমএস প্যাকেজ মুছুন',
+                          message: `আপনি কি "${pkg.name}" প্যাকেজটি মুছে ফেলতে চান?`,
+                          confirmText: 'হ্যাঁ, মুছে ফেলুন',
+                          type: 'danger',
+                          onConfirm: () => {
+                            setConfirmState(null);
+                            const updated = packages.filter((_, i) => i !== idx);
+                            setPackages(updated);
+                            void handleSaveAllPackages(updated);
+                          },
+                        });
                       }}
                       className="p-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/30 text-rose-400 transition cursor-pointer"
                       title="প্যাকেজ মুছুন"
@@ -963,6 +991,18 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {confirmState && (
+        <ConfirmModal
+          isOpen={confirmState.isOpen}
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmText={confirmState.confirmText}
+          type={confirmState.type}
+          onConfirm={confirmState.onConfirm}
+          onCancel={() => setConfirmState(null)}
+        />
       )}
     </div>
   );

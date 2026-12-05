@@ -195,6 +195,18 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const openExternalUri = (url: string, newTab: boolean) => {
+    const link = document.createElement('a');
+    link.href = url;
+    if (newTab) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const handleWhatsApp = () => {
     if (!customer.phone) {
       onShowToast(`❌ এই ${biz.terms.customerSingular}-এর মোবাইল নম্বর নেই!`);
@@ -202,7 +214,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
     }
     const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
     const fullNumber = cleanPhone.startsWith('88') ? cleanPhone : '88' + cleanPhone;
-    window.open(`https://wa.me/${fullNumber}?text=${encodeURIComponent(finalMessage)}`, '_blank');
+    openExternalUri(`https://wa.me/${fullNumber}?text=${encodeURIComponent(finalMessage)}`, true);
   };
 
   const handleNativeSMS = () => {
@@ -210,7 +222,7 @@ export const TagadaModal: React.FC<TagadaModalProps> = ({
       onShowToast(`❌ এই ${biz.terms.customerSingular}-এর মোবাইল নম্বর নেই!`);
       return;
     }
-    window.open(`sms:${customer.phone}?body=${encodeURIComponent(finalMessage)}`, '_blank');
+    openExternalUri(`sms:${customer.phone}?body=${encodeURIComponent(finalMessage)}`, false);
   };
 
   /**

@@ -38,10 +38,19 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Bypass non-GET requests, API routes, Vite dev server endpoints, and source files
+  // Never intercept cross-origin requests (AdSense, Google Fonts, payment gateways, etc.)
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Bypass non-GET requests, API routes, verification files, Vite dev server endpoints, and source files
   if (
     event.request.method !== 'GET' ||
     url.pathname.startsWith('/api/') ||
+    url.pathname === '/ads.txt' ||
+    url.pathname === '/app-ads.txt' ||
+    url.pathname === '/robots.txt' ||
+    url.pathname === '/sitemap.xml' ||
     url.pathname.startsWith('/@vite') ||
     url.pathname.startsWith('/@fs') ||
     url.pathname.startsWith('/@id') ||
