@@ -213,6 +213,8 @@ export const ShoppingMallDashboard: React.FC<ShoppingMallDashboardProps> = ({
         </div>
       </section>
 
+      <AdBanner placement="below_banner" />
+
       {/* 4 Primary KPI Cards */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between">
@@ -322,6 +324,8 @@ export const ShoppingMallDashboard: React.FC<ShoppingMallDashboardProps> = ({
           ))}
         </div>
       </section>
+
+      <AdBanner placement="above_services" />
 
       {/* 8 Mall Enterprise Quick Services */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
