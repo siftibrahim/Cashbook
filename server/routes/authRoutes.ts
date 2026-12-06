@@ -623,12 +623,22 @@ router.post('/register', async (req, res) => {
     }
     const rawPass = (password || pin || '').trim();
     const rawPhone = (phone || '').trim();
-    const cleanShop = (shopName || '').trim();
-    const cleanName = (name || cleanShop || 'ব্যবহারকারী').trim();
+    const rawShop = (shopName || '').trim();
+    const rawName = (name || '').trim();
+    const isGarmentsCat = requestedCatId === 'garments_worker';
 
-    if (!cleanShop) {
-      return res.status(400).json({ error: 'প্রতিষ্ঠান / কারখানা / দোকানের নাম আবশ্যক' });
+    if (isGarmentsCat && !rawName && !rawShop) {
+      return res.status(400).json({ error: 'আপনার নাম (কর্মীর পূর্ণ নাম) আবশ্যক' });
     }
+    if (!isGarmentsCat && !rawShop) {
+      return res.status(400).json({ error: 'প্রতিষ্ঠান / দোকানের নাম আবশ্যক' });
+    }
+
+    const cleanName = (rawName || rawShop || 'ব্যবহারকারী').trim();
+    const cleanShop = isGarmentsCat
+      ? rawShop || `${cleanName}-এর ওভারটাইম খাতা`
+      : rawShop;
+
     if (!rawPhone) {
       return res.status(400).json({ error: '১১-সংখ্যার মোবাইল নম্বর আবশ্যক' });
     }
@@ -825,6 +835,18 @@ router.post('/register', async (req, res) => {
         subscriptionExpiresAt,
         smsBalance: 0,
       },
+      store: {
+        id: userId,
+        userId,
+        name: cleanShop,
+        owner: cleanName,
+        phone: cleanPhone,
+        address: address || 'বাংলাদেশ',
+        businessType: resolvedBusinessType,
+        currencySymbol: '৳',
+        themeColor: 'teal',
+        updatedAt: now,
+      },
     });
   } catch (err: any) {
     console.error('Registration Error:', err);
@@ -937,7 +959,17 @@ router.post('/login', async (req, res) => {
       }
       await col(COLLECTIONS.USERS).doc(user.id).set(userUpdate, { merge: true }).catch(() => {});
 
-      const syncedSub = await SubscriptionEngine.recalculateAndSyncUserSubscription(user.id);
+      const [syncedSub, storeSnap] = await Promise.all([
+        SubscriptionEngine.recalculateAndSyncUserSubscription(user.id),
+        col(COLLECTIONS.STORE_PROFILES).doc(user.id).get(),
+      ]);
+      const storeDoc = storeSnap.exists ? docToObject<any>(storeSnap) : null;
+      const resolvedBizType = normalizeAllowedBusinessType(
+        (storeDoc?.businessType && storeDoc.businessType !== 'জেনারেল স্টোর' ? storeDoc.businessType : '') ||
+          (user.businessType && user.businessType !== 'জেনারেল স্টোর' ? user.businessType : '') ||
+          'grocery'
+      );
+      const resolvedShopName = storeDoc?.name || user.shopName || user.shop_name || '';
 
       const token = generateToken({
         userId: user.id,
@@ -945,7 +977,7 @@ router.post('/login', async (req, res) => {
         phone: user.phone,
         name: user.name,
         role: 'user',
-        shopName: user.shopName || user.shop_name,
+        shopName: resolvedShopName,
       });
 
       return res.json({
@@ -956,14 +988,22 @@ router.post('/login', async (req, res) => {
           name: user.name,
           phone: user.phone,
           email: cleanUserEmail,
-          shopName: user.shopName || user.shop_name,
-          businessType: user.businessType || 'grocery',
+          shopName: resolvedShopName,
+          businessType: resolvedBizType,
           role: 'user',
           status: user.status,
           subscriptionPlan: syncedSub.subscriptionPlan,
           subscriptionStatus: syncedSub.subscriptionStatus,
           subscriptionExpiresAt: syncedSub.subscriptionExpiresAt,
         },
+        ...(storeDoc
+          ? {
+              store: {
+                ...storeDoc,
+                businessType: resolvedBizType,
+              },
+            }
+          : {}),
       });
     }
 
@@ -1098,6 +1138,7 @@ router.post('/login', async (req, res) => {
               canDisburseLoan: Boolean(matchedOfficer.canDisburseLoan),
               canWithdrawSavings: Boolean(matchedOfficer.canWithdrawSavings),
             },
+            ...(ownerStore ? { store: { ...ownerStore, businessType } } : {}),
           });
         }
       }
@@ -1736,9 +1777,19 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
         subscriptionStatus: u.subscriptionStatus,
         subscriptionExpiresAt: Number(u.subscriptionExpiresAt || 0),
       };
-      try {
-        syncedSub = await SubscriptionEngine.recalculateAndSyncUserSubscription(userId);
-      } catch {}
+      const [syncedSubRes, storeSnap] = await Promise.all([
+        SubscriptionEngine.recalculateAndSyncUserSubscription(userId).catch(() => syncedSub),
+        !isSuperAdminAccount ? col(COLLECTIONS.STORE_PROFILES).doc(userId).get() : Promise.resolve(null),
+      ]);
+      syncedSub = syncedSubRes || syncedSub;
+      const storeDoc = storeSnap && storeSnap.exists ? docToObject<any>(storeSnap) : null;
+      const resolvedBiz = isSuperAdminAccount
+        ? u.businessType
+        : normalizeAllowedBusinessType(
+            (storeDoc?.businessType && storeDoc.businessType !== 'জেনারেল স্টোর' ? storeDoc.businessType : '') ||
+              (u.businessType && u.businessType !== 'জেনারেল স্টোর' ? u.businessType : '') ||
+              'grocery'
+          );
 
       return res.json({
         user: {
@@ -1747,8 +1798,8 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
           name: u.name,
           phone: u.phone,
           email: isSuperAdminAccount ? u.email : sanitizeAutoEmail(u.email),
-          shopName: u.shopName,
-          businessType: u.businessType,
+          shopName: (!isSuperAdminAccount && storeDoc?.name) ? storeDoc.name : u.shopName,
+          businessType: resolvedBiz,
           address: u.address,
           role: effectiveRole,
           status: u.status,
@@ -1760,6 +1811,7 @@ router.get('/me', authenticateUser, async (req: AuthenticatedRequest, res: Respo
           subscriptionStatus: syncedSub.subscriptionStatus,
           subscriptionExpiresAt: syncedSub.subscriptionExpiresAt,
         },
+        ...(storeDoc ? { store: { ...storeDoc, businessType: resolvedBiz } } : {}),
       });
     }
 

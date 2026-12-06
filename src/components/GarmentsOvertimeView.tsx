@@ -875,19 +875,23 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-emerald-400/20 border border-emerald-300/30 flex items-center justify-center shrink-0">
-              <Factory className="w-5 h-5 text-emerald-300" />
+              <Clock className="w-5 h-5 text-emerald-300" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-sm sm:text-base font-black truncate">
-                  {store.name || 'আমার গার্মেন্টস ওভারটাইম'}
+                  {store.owner && store.owner !== 'দোকান মালিক'
+                    ? `${store.owner}-এর ওভারটাইম খাতা`
+                    : store.name && store.name !== 'আমার দোকান'
+                    ? store.name
+                    : 'আমার ওভারটাইম খাতা'}
                 </h2>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-300/40 text-rose-100 font-bold shrink-0">
-                  My Overtime
+                  ব্যক্তিগত খাতা
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100/80 truncate">
-                {store.owner || 'কর্মী'} • সহজ ওভারটাইম ও হাজিরা হিসাব
+                গার্মেন্টস কর্মী হাজিরা, ওভারটাইম ও বেতন হিসাব
               </p>
             </div>
           </div>

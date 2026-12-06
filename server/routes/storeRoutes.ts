@@ -247,6 +247,13 @@ router.put('/profile', authenticateUser, async (req: AuthenticatedRequest, res: 
     }
     const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
+    if (
+      (req.user?.role === 'super_admin' || userId === 'usr_super_admin') &&
+      !req.user?.isImpersonated &&
+      !req.user?.isSuperAdminSandbox
+    ) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন প্রোফাইল দিয়ে সাধারণ দোকান সেভ করা যাবে না' });
+    }
 
     const {
       name,
@@ -371,6 +378,13 @@ router.post('/profile-picture', authenticateUser, async (req: AuthenticatedReque
     }
     const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
+    if (
+      (req.user?.role === 'super_admin' || userId === 'usr_super_admin') &&
+      !req.user?.isImpersonated &&
+      !req.user?.isSuperAdminSandbox
+    ) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্ট থেকে ছবি আপলোড অনুমোদিত নয়' });
+    }
 
     const { photoUrl } = req.body;
     if (!photoUrl) {
@@ -420,6 +434,13 @@ router.post('/sync-all', authenticateUser, async (req: AuthenticatedRequest, res
     }
     const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
+    if (
+      (req.user?.role === 'super_admin' || userId === 'usr_super_admin') &&
+      !req.user?.isImpersonated &&
+      !req.user?.isSuperAdminSandbox
+    ) {
+      return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্টে দোকান সিঙ্ক অনুমোদিত নয়' });
+    }
 
     const { store, customers, transactions, expenses, products } = req.body;
     const now = Date.now();

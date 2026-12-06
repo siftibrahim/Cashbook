@@ -165,9 +165,8 @@ export const App: React.FC = () => {
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(() => {
     return Boolean(getAuthToken() && getStoredUser());
   });
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    return Boolean(getAuthToken() && getStoredUser());
-  });
+  const [isAccountHydrating, setIsAccountHydrating] = useState<boolean>(false);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [userRole, setUserRole] = useState<string>(() => {
     return localStorage.getItem('ibrahim_user_role') || 'দোকানদার';
   });
@@ -499,18 +498,19 @@ export const App: React.FC = () => {
   };
 
   // Load current user's specific data from Firebase Firestore backend
-  const loadUserAccountData = async (uid?: string) => {
+  const loadUserAccountData = async (uid?: string, preloadedStore?: StoreProfile | null) => {
     const user = getStoredUser();
     const userId = uid || user?.id || 'guest';
     try {
-      const [storeData, custList, txMap, expList, prodList, smsData] = await Promise.all([
-        storeApi.getProfile().catch(() => null),
+      const [fetchedStoreData, custList, txMap, expList, prodList, smsData] = await Promise.all([
+        preloadedStore ? Promise.resolve(preloadedStore) : storeApi.getProfile().catch(() => null),
         customerApi.getAll().catch(() => []),
         transactionApi.getAll().catch(() => ({ map: {} })),
         expenseApi.getAll().catch(() => []),
         productApi.getAll().catch(() => []),
         userSmsApi.getBalance().catch(() => ({ balance: 0, totalSent: 0, hasPendingPurchase: false, pendingPurchase: null, latestConfirmed: null })),
       ]);
+      const storeData = fetchedStoreData || preloadedStore || null;
 
       if (smsData) {
         setUserSmsBalance(smsData.balance || 0);
@@ -530,6 +530,7 @@ export const App: React.FC = () => {
 
       if (storeData && storeData.name && storeData.name !== 'আমার দোকান' && storeData.name !== 'TWING হিসাবি') {
         const resolvedStore: StoreProfile = {
+          ...DEFAULT_STORE,
           ...storeData,
           businessType: resolvedBizType,
           owner: (storeData.owner && storeData.owner !== 'দোকান মালিক' && storeData.owner !== 'মালিক') ? storeData.owner : (userName || storeData.owner || 'মালিক'),
@@ -553,7 +554,7 @@ export const App: React.FC = () => {
         setStore(customStore);
         saveStoreProfile(customStore, userId);
       } else if (storeData) {
-        const resolvedStore: StoreProfile = { ...storeData, businessType: resolvedBizType };
+        const resolvedStore: StoreProfile = { ...DEFAULT_STORE, ...storeData, businessType: resolvedBizType };
         setStore(resolvedStore);
         saveStoreProfile(resolvedStore, userId);
       }
@@ -635,6 +636,7 @@ export const App: React.FC = () => {
               });
               setUserRole('স্টাফ অ্যাকাউন্ট');
               setIsAdminPanelOpen(true);
+              setIsLoggedIn(true);
               setIsAuthChecking(false);
             } else if (!hasImpersonation && isSuperAdminUser(currentUser)) {
               setAdminSession({
@@ -643,6 +645,7 @@ export const App: React.FC = () => {
               });
               setUserRole('প্রধান সুপার অ্যাডমিন');
               setIsAdminPanelOpen(true);
+              setIsLoggedIn(true);
               setIsAuthChecking(false);
             } else if (currentUser.role === 'field_officer') {
               currentUser.role = 'field_officer';
@@ -650,16 +653,46 @@ export const App: React.FC = () => {
               setUserRole('মাঠকর্মী');
               setAdminSession(null);
               setIsAdminPanelOpen(false);
+              if (res?.store) {
+                const resolvedStore: StoreProfile = {
+                  ...DEFAULT_STORE,
+                  ...res.store,
+                  businessType: normalizeBusinessCategory(res.store.businessType || currentUser.businessType || 'ngo_somity'),
+                };
+                setStore(resolvedStore);
+                saveStoreProfile(resolvedStore, currentUser.id);
+              }
+              if (!res?.networkError && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                await Promise.race([
+                  loadUserAccountData(currentUser.id, res?.store || null),
+                  new Promise((r) => setTimeout(r, 4500)),
+                ]);
+              }
+              setIsLoggedIn(true);
               setIsAuthChecking(false);
-              loadUserAccountData(currentUser.id).catch(() => {});
             } else {
               currentUser.role = 'user';
               setStoredUser(currentUser);
               setUserRole('দোকান মালিক');
               setAdminSession(null);
               setIsAdminPanelOpen(false);
+              if (res?.store) {
+                const resolvedStore: StoreProfile = {
+                  ...DEFAULT_STORE,
+                  ...res.store,
+                  businessType: normalizeBusinessCategory(res.store.businessType || currentUser.businessType || 'grocery'),
+                };
+                setStore(resolvedStore);
+                saveStoreProfile(resolvedStore, currentUser.id);
+              }
+              if (!res?.networkError && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                await Promise.race([
+                  loadUserAccountData(currentUser.id, res?.store || null),
+                  new Promise((r) => setTimeout(r, 4500)),
+                ]);
+              }
+              setIsLoggedIn(true);
               setIsAuthChecking(false);
-              loadUserAccountData(currentUser.id).catch(() => {});
             }
           } else {
             authApi.logout();
@@ -696,10 +729,10 @@ export const App: React.FC = () => {
       }
     };
 
-    // Safety fallback: guaranteed unblock after at most 1.5 seconds
+    // Safety fallback: guaranteed unblock after at most 5 seconds
     const safetyTimer = setTimeout(() => {
       setIsAuthChecking(false);
-    }, 1500);
+    }, 5000);
 
     checkAuth().finally(() => {
       clearTimeout(safetyTimer);
@@ -738,38 +771,56 @@ export const App: React.FC = () => {
 
   const currentUserId = getStoredUser()?.id || '';
 
-  // Save to LocalStorage as instant per-user local cache (never when logged out or inside AdminPanel)
+  // Save to LocalStorage as instant per-user local cache (never when logged out, checking, hydrating, or inside AdminPanel)
   useEffect(() => {
-    const uid = getStoredUser()?.id;
-    if (isLoggedIn && !isAdminPanelOpen && uid) {
+    const u = getStoredUser();
+    const uid = u?.id;
+    const isSuperBlock = isSuperAdminUser(u) && !isImpersonating;
+    if (isLoggedIn && !isAuthChecking && !isAccountHydrating && !isAdminPanelOpen && !isSuperBlock && uid && uid !== 'usr_super_admin') {
       saveCustomers(customers, uid);
     }
-  }, [customers, isLoggedIn, isAdminPanelOpen, currentUserId]);
+  }, [customers, isLoggedIn, isAuthChecking, isAccountHydrating, isAdminPanelOpen, isImpersonating, currentUserId]);
 
   useEffect(() => {
-    const uid = getStoredUser()?.id;
-    if (isLoggedIn && !isAdminPanelOpen && uid) {
+    const u = getStoredUser();
+    const uid = u?.id;
+    const isSuperBlock = isSuperAdminUser(u) && !isImpersonating;
+    if (isLoggedIn && !isAuthChecking && !isAccountHydrating && !isAdminPanelOpen && !isSuperBlock && uid && uid !== 'usr_super_admin') {
       saveTransactions(transactions, uid);
     }
-  }, [transactions, isLoggedIn, isAdminPanelOpen, currentUserId]);
+  }, [transactions, isLoggedIn, isAuthChecking, isAccountHydrating, isAdminPanelOpen, isImpersonating, currentUserId]);
 
   useEffect(() => {
-    const uid = getStoredUser()?.id;
-    if (isLoggedIn && !isAdminPanelOpen && uid) {
+    const u = getStoredUser();
+    const uid = u?.id;
+    const isSuperBlock = isSuperAdminUser(u) && !isImpersonating;
+    if (isLoggedIn && !isAuthChecking && !isAccountHydrating && !isAdminPanelOpen && !isSuperBlock && uid && uid !== 'usr_super_admin') {
       saveStoreProfile(store, uid);
     }
-  }, [store, isLoggedIn, isAdminPanelOpen, currentUserId]);
+  }, [store, isLoggedIn, isAuthChecking, isAccountHydrating, isAdminPanelOpen, isImpersonating, currentUserId]);
 
   useEffect(() => {
-    const uid = getStoredUser()?.id;
-    if (isLoggedIn && !isAdminPanelOpen && uid) {
+    const u = getStoredUser();
+    const uid = u?.id;
+    const isSuperBlock = isSuperAdminUser(u) && !isImpersonating;
+    if (isLoggedIn && !isAuthChecking && !isAccountHydrating && !isAdminPanelOpen && !isSuperBlock && uid && uid !== 'usr_super_admin') {
       saveDailyExpenses(expenses, uid);
     }
-  }, [expenses, isLoggedIn, isAdminPanelOpen, currentUserId]);
+  }, [expenses, isLoggedIn, isAuthChecking, isAccountHydrating, isAdminPanelOpen, isImpersonating, currentUserId]);
 
   // Real-time Firebase Firestore Backend Subscriptions (Scoped to Authenticated User)
   useEffect(() => {
-    if (!isLoggedIn || isAdminPanelOpen || !currentUserId) return;
+    const u = getStoredUser();
+    if (
+      !isLoggedIn ||
+      isAuthChecking ||
+      isAccountHydrating ||
+      isAdminPanelOpen ||
+      !currentUserId ||
+      (isSuperAdminUser(u) && !isImpersonating)
+    ) {
+      return;
+    }
 
     let lastStoreJson = '';
     let lastCustomersJson = '';
@@ -960,47 +1011,25 @@ export const App: React.FC = () => {
     (m) => m.sender === 'admin' && !m.isReadByUser
   ).length;
 
-  const handleLoginSuccess = async (email: string, roleName: string, loggedInUser?: any) => {
+  const handleLoginSuccess = async (
+    email: string,
+    roleName: string,
+    loggedInUser?: any,
+    preloadedStore?: StoreProfile | null
+  ) => {
     const user = loggedInUser || getStoredUser();
+    const isStaffRole =
+      roleName === 'staff' ||
+      user?.role === 'staff' ||
+      user?.role === 'manager' ||
+      (Array.isArray(user?.permissions) && user.permissions.length > 0);
+    const isSuper =
+      roleName === 'super_admin' ||
+      roleName === 'admin' ||
+      isSuperAdminUser(user) ||
+      isSuperAdminUser({ email, phone: user?.phone, id: user?.id, role: roleName });
 
-    // CRITICAL: Immediately prepare and set user-specific profile, shop name, owner, and records
-    // BEFORE setting isLoggedIn(true). This completely eliminates any flash of default placeholder data
-    // and guarantees that only the logged-in user's profile is rendered on the screen.
-    if (user) {
-      const uid = user.id || user.userId;
-      const userShopName = user.shopName || user.shop_name;
-      const userName = user.name || user.owner;
-      const userPhone = user.phone;
-      const cachedStore = uid ? loadStoreProfile(uid) : null;
-
-      const instantStore: StoreProfile = {
-        ...DEFAULT_STORE,
-        ...(cachedStore || {}),
-        businessType: normalizeBusinessCategory(user.businessType || cachedStore?.businessType || DEFAULT_STORE.businessType),
-        name: (cachedStore?.name && cachedStore.name !== 'আমার দোকান' && cachedStore.name !== 'TWING হিসাবি')
-          ? cachedStore.name
-          : (userShopName || cachedStore?.name || DEFAULT_STORE.name),
-        owner: (cachedStore?.owner && cachedStore.owner !== 'দোকান মালিক' && cachedStore.owner !== 'মালিক')
-          ? cachedStore.owner
-          : (userName || cachedStore?.owner || DEFAULT_STORE.owner),
-        phone: (cachedStore?.phone && cachedStore.phone !== '০১XXXXXXXXX' && cachedStore.phone !== '০১৭০০০০০০০০')
-          ? cachedStore.phone
-          : (userPhone || cachedStore?.phone || DEFAULT_STORE.phone),
-      };
-
-      setStore(instantStore);
-      if (uid) {
-        saveStoreProfile(instantStore, uid);
-        setCustomers(loadCustomers(uid));
-        setTransactions(loadTransactions(uid));
-        setExpenses(loadDailyExpenses(uid));
-        setProducts(loadProducts(uid));
-      }
-    }
-
-    setIsLoggedIn(true);
-    setActiveTab('dashboard');
-    if (roleName === 'staff' || user?.role === 'staff' || user?.role === 'manager' || (Array.isArray(user?.permissions) && user.permissions.length > 0)) {
+    if (isStaffRole) {
       setUserRole('স্টাফ অ্যাকাউন্ট');
       setAdminSession({
         role: 'staff',
@@ -1008,36 +1037,107 @@ export const App: React.FC = () => {
         staffData: user,
       });
       setIsAdminPanelOpen(true);
+      setIsLoggedIn(true);
+      setIsAccountHydrating(false);
       showToast(`👋 স্বাগতম ${user?.name || 'স্টাফ মেম্বার'}!`);
       return;
     }
 
-    if (user?.id) {
-      await loadUserAccountData(user.id);
+    if (isSuper) {
+      setUserRole('প্রধান সুপার অ্যাডমিন');
+      setAdminSession({
+        role: 'super_admin',
+        email: user?.email || email || ADMIN_EMAIL,
+      });
+      setIsAdminPanelOpen(true);
+      setIsLoggedIn(true);
+      setIsAccountHydrating(false);
+      localStorage.setItem('ibrahim_is_logged_in', 'true');
+      localStorage.setItem('ibrahim_user_role', 'প্রধান সুপার অ্যাডমিন');
+      return;
     }
-    const isSuper = roleName === 'super_admin' || isSuperAdminUser(user) || isSuperAdminUser({ email, phone: user?.phone, id: user?.id, role: roleName });
-    const isOfficer = !isSuper && (roleName === 'field_officer' || user?.role === 'field_officer');
-    const resolvedRole = isSuper ? 'প্রধান সুপার অ্যাডমিন' : isOfficer ? 'মাঠকর্মী' : 'দোকান মালিক';
-    if (!isSuper && user) {
-      user.role = isOfficer ? 'field_officer' : 'user';
-      setStoredUser(user);
-    }
-    setUserRole(resolvedRole);
-    if (!isSuper) {
+
+    setIsAccountHydrating(true);
+    try {
+      setActiveCustomerId(null);
+      setSearchQuery('');
+      setSomitySubModeOverride('collect');
+      setActiveTab('dashboard');
+
+      // Immediately prepare user-specific store & cache BEFORE revealing the dashboard
+      if (user) {
+        const uid = user.id || user.userId;
+        const userShopName = user.shopName || user.shop_name;
+        const userName = user.name || user.owner;
+        const userPhone = user.phone;
+        const cachedStore = uid ? loadStoreProfile(uid) : null;
+        const sourceStore = preloadedStore || cachedStore;
+
+        const instantStore: StoreProfile = {
+          ...DEFAULT_STORE,
+          ...(sourceStore || {}),
+          businessType: normalizeBusinessCategory(
+            sourceStore?.businessType || user.businessType || DEFAULT_STORE.businessType
+          ),
+          name:
+            sourceStore?.name && sourceStore.name !== 'আমার দোকান' && sourceStore.name !== 'TWING হিসাবি'
+              ? sourceStore.name
+              : userShopName || sourceStore?.name || DEFAULT_STORE.name,
+          owner:
+            sourceStore?.owner && sourceStore.owner !== 'দোকান মালিক' && sourceStore.owner !== 'মালিক'
+              ? sourceStore.owner
+              : userName || sourceStore?.owner || DEFAULT_STORE.owner,
+          phone:
+            sourceStore?.phone && sourceStore.phone !== '০১XXXXXXXXX' && sourceStore.phone !== '০১৭০০০০০০০০'
+              ? sourceStore.phone
+              : userPhone || sourceStore?.phone || DEFAULT_STORE.phone,
+        };
+
+        setStore(instantStore);
+        if (uid) {
+          saveStoreProfile(instantStore, uid);
+          setCustomers(loadCustomers(uid));
+          setTransactions(loadTransactions(uid));
+          setExpenses(loadDailyExpenses(uid));
+          setProducts(loadProducts(uid));
+        }
+      }
+
+      if (user?.id && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        await Promise.race([
+          loadUserAccountData(user.id, preloadedStore || null),
+          new Promise((r) => setTimeout(r, 6000)),
+        ]);
+      }
+
+      const isOfficer = roleName === 'field_officer' || user?.role === 'field_officer';
+      const resolvedRole = isOfficer ? 'মাঠকর্মী' : 'দোকান মালিক';
+      if (user) {
+        user.role = isOfficer ? 'field_officer' : 'user';
+        setStoredUser(user);
+      }
+      setUserRole(resolvedRole);
       setIsAdminPanelOpen(false);
       setAdminSession(null);
-    }
-    localStorage.setItem('ibrahim_is_logged_in', 'true');
-    localStorage.setItem('ibrahim_user_role', resolvedRole);
-    showToast(isOfficer ? `☁️ মাঠকর্মী প্যানেলে স্বাগতম (${user?.name || 'অফিসার'})!` : '☁️ আপনার দোকানে সফলভাবে লগইন হয়েছে!');
+      localStorage.setItem('ibrahim_is_logged_in', 'true');
+      localStorage.setItem('ibrahim_user_role', resolvedRole);
+      setIsLoggedIn(true);
+      showToast(
+        isOfficer
+          ? `☁️ মাঠকর্মী প্যানেলে স্বাগতম (${user?.name || 'অফিসার'})!`
+          : '☁️ আপনার অ্যাকাউন্টে সফলভাবে লগইন হয়েছে!'
+      );
 
-    // Show app permissions popup on dashboard if not accepted yet
-    const hasAcceptedPermissions = localStorage.getItem('twing_permissions_accepted_v2');
-    if (!hasAcceptedPermissions) {
-      setTimeout(() => {
-        setIsFirstInstallPrompt(true);
-        setIsPermissionsModalOpen(true);
-      }, 500);
+      // Show app permissions popup on dashboard if not accepted yet
+      const hasAcceptedPermissions = localStorage.getItem('twing_permissions_accepted_v2');
+      if (!hasAcceptedPermissions) {
+        setTimeout(() => {
+          setIsFirstInstallPrompt(true);
+          setIsPermissionsModalOpen(true);
+        }, 500);
+      }
+    } finally {
+      setIsAccountHydrating(false);
     }
   };
 
@@ -2571,6 +2671,34 @@ export const App: React.FC = () => {
     return <TvBlockedScreen />;
   }
 
+  // Wait cleanly until existing session & exact user account data are hydrated (zero flash of default dashboard)
+  if (isAuthChecking || isAccountHydrating) {
+    return (
+      <div className="w-full h-full min-h-[100dvh] flex flex-col items-center justify-center p-6 text-slate-100 font-sans antialiased bg-[#002820] select-none">
+        {showSplash && (
+          <AppSplashIntro
+            onFinish={() => {
+              sessionStorage.setItem('twing_splash_completed', '1');
+              setShowSplash(false);
+            }}
+          />
+        )}
+        <div className="flex flex-col items-center gap-4 text-center max-w-xs">
+          <div className="w-20 h-20 rounded-2xl bg-[#00382E] border-2 border-[#00796B] flex items-center justify-center overflow-hidden shadow-xl">
+            <img src="/icon-192.png" alt="TwingHisabi" className="w-full h-full object-cover" />
+          </div>
+          <div className="flex items-center gap-2 text-emerald-300 text-sm font-bold">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>আপনার অ্যাকাউন্ট লোড হচ্ছে...</span>
+          </div>
+          <p className="text-[11px] text-teal-200/70">
+            নিরাপদভাবে আপনার নিজস্ব হিসাব ও তথ্য প্রস্তুত করা হচ্ছে
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // Unauthenticated TWING Hisabi Merchant: Show TWING Hisabi AuthScreen
   if (!isLoggedIn) {
     return (
@@ -2587,7 +2715,6 @@ export const App: React.FC = () => {
         {/* App Launch Splash Animation */}
         {showSplash && (
           <AppSplashIntro
-            storeName={store?.name}
             onFinish={() => {
               sessionStorage.setItem('twing_splash_completed', '1');
               setShowSplash(false);
@@ -2599,7 +2726,7 @@ export const App: React.FC = () => {
           store={store}
           onLoginSuccess={handleLoginSuccess}
           onAdminLoginSuccess={(adminEmail, session) => {
-            handleLoginSuccess(adminEmail, session?.role === 'staff' ? 'staff' : 'admin');
+            handleLoginSuccess(adminEmail, session?.role === 'staff' ? 'staff' : 'super_admin');
             setAdminSession(session || { role: 'super_admin', email: adminEmail });
             setIsAdminPanelOpen(true);
           }}
@@ -2628,7 +2755,6 @@ export const App: React.FC = () => {
       {/* App Launch Splash Animation */}
       {showSplash && (
         <AppSplashIntro
-          storeName={store?.name}
           onFinish={() => {
             sessionStorage.setItem('twing_splash_completed', '1');
             setShowSplash(false);

@@ -50,7 +50,7 @@ import { PublicLegalPagesModal, PublicPageTab } from './PublicLegalPagesModal';
 
 interface AuthScreenProps {
   store: StoreProfile;
-  onLoginSuccess: (email: string, role: string, userPayload?: any) => void;
+  onLoginSuccess: (email: string, role: string, userPayload?: any, preloadedStore?: StoreProfile | null) => void | Promise<void>;
   onAdminLoginSuccess?: (email: string, session?: AdminSession) => void;
 }
 
@@ -407,10 +407,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
 
-      setSuccessMsg('✅ দোকানে সফলভাবে প্রবেশ করা হয়েছে!');
-      setTimeout(() => {
-        onLoginSuccess(res.user?.phone || res.user?.email || cleanIdentifier, 'দোকানদার', res.user);
-      }, 300);
+      setSuccessMsg('✅ অ্যাকাউন্টে সফলভাবে প্রবেশ করা হচ্ছে...');
+      await onLoginSuccess(
+        res.user?.phone || res.user?.email || cleanIdentifier,
+        res.user?.role || 'দোকানদার',
+        res.user,
+        res.store || null
+      );
     } catch (err: any) {
       console.warn('Unified Auth Error:', err);
 
@@ -541,12 +544,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
-    const cleanShop = regShopName.trim();
+    const isGarmentsReg = regBusinessType === 'garments_worker';
+    const rawShop = regShopName.trim();
     const cleanOwner = regOwnerName.trim();
+    const cleanShop = isGarmentsReg
+      ? rawShop || (cleanOwner ? `${cleanOwner}-এর ওভারটাইম খাতা` : '')
+      : rawShop;
     const cleanPhone = toEnglishDigits(regPhone.trim()).replace(/\D/g, '');
     const cleanPin = toEnglishDigits(regPin.trim());
 
-    if (!cleanShop) {
+    if (isGarmentsReg && !cleanOwner && !rawShop) {
+      setErrorMsg('অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন');
+      return;
+    }
+    if (!isGarmentsReg && !cleanShop) {
       setErrorMsg(`অনুগ্রহ করে ${selectedBizProfile.terms.orgNameLabel} লিখুন`);
       return;
     }
@@ -567,8 +578,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     try {
       const res = await authApi.sendRegistrationOtp({
-        shopName: cleanShop,
-        name: cleanOwner,
+        shopName: cleanShop || `${cleanOwner}-এর ওভারটাইম খাতা`,
+        name: cleanOwner || cleanShop,
         phone: cleanPhone,
       });
 
@@ -610,8 +621,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     try {
       const cleanPhone = toEnglishDigits(regPhone.trim()).replace(/\D/g, '');
-      const cleanShop = regShopName.trim();
-      const cleanOwner = regOwnerName.trim() || cleanShop;
+      const isGarmentsReg = regBusinessType === 'garments_worker';
+      const rawShop = regShopName.trim();
+      const rawOwner = regOwnerName.trim();
+      const cleanOwner = rawOwner || rawShop || 'ব্যবহারকারী';
+      const cleanShop = isGarmentsReg
+        ? rawShop || `${cleanOwner}-এর ওভারটাইম খাতা`
+        : rawShop;
       const cleanPin = toEnglishDigits(regPin.trim());
 
       const res = await authApi.register({
@@ -625,10 +641,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         businessType: regBusinessType,
       });
 
-      setSuccessMsg(res.message || '🎉 আপনার নতুন দোকান সফলভাবে খোলা হয়েছে! স্বাগতম...');
-      setTimeout(() => {
-        onLoginSuccess(res.user?.phone || cleanPhone, cleanOwner || 'দোকানদার', res.user);
-      }, 400);
+      setSuccessMsg(res.message || '🎉 আপনার অ্যাকাউন্ট সফলভাবে খোলা হয়েছে! ড্যাশবোর্ড প্রস্তুত হচ্ছে...');
+      await onLoginSuccess(
+        res.user?.phone || cleanPhone,
+        cleanOwner || 'ব্যবহারকারী',
+        res.user,
+        res.store || null
+      );
     } catch (err: any) {
       console.error('Verify & Register Error:', err);
       setErrorMsg(err.message || 'দোকান তৈরিতে সমস্যা হয়েছে। সঠিক ওটিপি দিন।');
@@ -1384,40 +1403,85 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </div>
                   )}
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
-                      {selectedBizProfile.terms.orgNameLabel} <span className="text-emerald-400">*</span>
-                    </label>
-                    <div className="relative">
-                      {renderCategoryIcon(selectedBizProfile.iconKey, 'w-4 h-4 text-slate-500 absolute left-3.5 top-3.5')}
-                      <input
-                        type="text"
-                        required
-                        value={regShopName}
-                        onFocus={handleInputFocus}
-                        onChange={(e) => setRegShopName(e.target.value)}
-                        placeholder={selectedBizProfile.terms.orgNamePlaceholder}
-                        className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
-                      />
-                    </div>
-                  </div>
+                  {regBusinessType === 'garments_worker' ? (
+                    <>
+                      <div className="p-3 rounded-2xl bg-cyan-950/35 border border-cyan-500/30 text-[11px] text-cyan-200 leading-relaxed">
+                        ℹ️ গার্মেন্টস কর্মী মোডে কোনো কারখানা/প্রতিষ্ঠানের নাম দেওয়া বাধ্যতামূলক নয়। এটি আপনার ব্যক্তিগত ওভারটাইম ও বেতন হিসাবের খাতা — আপনার নামেই অ্যাকাউন্ট খোলা হবে।
+                      </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">
-                      আপনার নাম ({selectedBizProfile.terms.ownerLabel})
-                    </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
-                      <input
-                        type="text"
-                        value={regOwnerName}
-                        onFocus={handleInputFocus}
-                        onChange={(e) => setRegOwnerName(e.target.value)}
-                        placeholder="যেমন: মো: রফিকুল ইসলাম"
-                        className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
-                      />
-                    </div>
-                  </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">
+                          আপনার নাম ({selectedBizProfile.terms.ownerLabel}) <span className="text-emerald-400">*</span>
+                        </label>
+                        <div className="relative">
+                          <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                          <input
+                            type="text"
+                            required
+                            value={regOwnerName}
+                            onFocus={handleInputFocus}
+                            onChange={(e) => setRegOwnerName(e.target.value)}
+                            placeholder="যেমন: মো: রফিকুল ইসলাম"
+                            className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">
+                          {selectedBizProfile.terms.orgNameLabel}
+                        </label>
+                        <div className="relative">
+                          {renderCategoryIcon(selectedBizProfile.iconKey, 'w-4 h-4 text-slate-500 absolute left-3.5 top-3.5')}
+                          <input
+                            type="text"
+                            value={regShopName}
+                            onFocus={handleInputFocus}
+                            onChange={(e) => setRegShopName(e.target.value)}
+                            placeholder={selectedBizProfile.terms.orgNamePlaceholder}
+                            className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">
+                          {selectedBizProfile.terms.orgNameLabel} <span className="text-emerald-400">*</span>
+                        </label>
+                        <div className="relative">
+                          {renderCategoryIcon(selectedBizProfile.iconKey, 'w-4 h-4 text-slate-500 absolute left-3.5 top-3.5')}
+                          <input
+                            type="text"
+                            required
+                            value={regShopName}
+                            onFocus={handleInputFocus}
+                            onChange={(e) => setRegShopName(e.target.value)}
+                            placeholder={selectedBizProfile.terms.orgNamePlaceholder}
+                            className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">
+                          আপনার নাম ({selectedBizProfile.terms.ownerLabel})
+                        </label>
+                        <div className="relative">
+                          <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                          <input
+                            type="text"
+                            value={regOwnerName}
+                            onFocus={handleInputFocus}
+                            onChange={(e) => setRegOwnerName(e.target.value)}
+                            placeholder="যেমন: মো: রফিকুল ইসলাম"
+                            className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-slate-900/90 border border-slate-700 rounded-2xl focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-white placeholder-slate-500"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
 
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1">

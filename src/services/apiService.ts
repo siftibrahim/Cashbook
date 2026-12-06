@@ -267,13 +267,16 @@ export const authApi = {
     address?: string;
   }) {
     try {
-      const res = await apiRequest<{ token: string; user: any; message: string }>('/auth/register', {
+      const res = await apiRequest<{ token: string; user: any; store?: StoreProfile; message: string }>('/auth/register', {
         method: 'POST',
         body: JSON.stringify(params),
       });
       if (res.token && res.user) {
         setAuthToken(res.token);
         setStoredUser(res.user);
+        if (res.store && res.user.id) {
+          saveStoreProfile(res.store, res.user.id);
+        }
         if (res.user.role === 'user') {
           saveOfflineCredential(res.user, params.pin || params.password || '');
         }
@@ -305,6 +308,7 @@ export const authApi = {
       const res = await apiRequest<{
         token?: string;
         user?: any;
+        store?: StoreProfile;
         staff?: any;
         requires2FA?: boolean;
         requiresOtpOnly?: boolean;
@@ -324,6 +328,9 @@ export const authApi = {
         setAuthToken(res.token);
         if (res.user) {
           setStoredUser(res.user);
+          if (res.store && res.user.id) {
+            saveStoreProfile(res.store, res.user.id);
+          }
           if (res.user.role === 'user') {
             saveOfflineCredential(res.user, password);
           }
@@ -501,12 +508,15 @@ export const authApi = {
     }
   },
 
-  async getCurrentUser(): Promise<{ user: any; unauthorized?: boolean; networkError?: boolean } | null> {
+  async getCurrentUser(): Promise<{ user: any; store?: StoreProfile; unauthorized?: boolean; networkError?: boolean } | null> {
     try {
-      const res = await apiRequest<{ user: any }>('/auth/me');
+      const res = await apiRequest<{ user: any; store?: StoreProfile }>('/auth/me');
       if (res && res.user) {
         setStoredUser(res.user);
-        return { user: res.user };
+        if (res.store && res.user.id && res.user.role !== 'super_admin' && res.user.role !== 'staff' && res.user.role !== 'manager') {
+          saveStoreProfile(res.store, res.user.id);
+        }
+        return { user: res.user, store: res.store };
       }
       return { user: null, unauthorized: true };
     } catch (err: any) {

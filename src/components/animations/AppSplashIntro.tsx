@@ -23,7 +23,7 @@ export const AppSplashIntro: React.FC<AppSplashIntroProps> = ({
     // Dynamic progress bar & text sequencing
     const t1 = setTimeout(() => {
       setProgress(45);
-      setStepText('দোকানের হিসাব ও স্টক যাচাই করা হচ্ছে...');
+      setStepText('আপনার অ্যাকাউন্ট ও হিসাব যাচাই করা হচ্ছে...');
     }, 450);
 
     const t2 = setTimeout(() => {
@@ -33,7 +33,7 @@ export const AppSplashIntro: React.FC<AppSplashIntroProps> = ({
 
     const t3 = setTimeout(() => {
       setProgress(100);
-      setStepText('স্বাগতম! খাতা প্রস্তুত...');
+      setStepText('স্বাগতম! আপনার খাতা প্রস্তুত...');
     }, 1450);
 
     const t4 = setTimeout(() => {
@@ -166,18 +166,6 @@ export const AppSplashIntro: React.FC<AppSplashIntroProps> = ({
                 <span className="text-xs text-teal-200/90 font-medium">সহজ হিসাব খাতা</span>
               </div>
             </motion.div>
-
-            {/* Store Name Customization if available */}
-            {storeName && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.35 }}
-                className="mt-3 px-3.5 py-1 rounded-full bg-emerald-900/60 border border-emerald-700/40 text-emerald-200 text-xs font-semibold max-w-[260px] truncate"
-              >
-                🏪 {storeName}
-              </motion.div>
-            )}
 
             {/* Feature Pills Cascade */}
             <motion.div

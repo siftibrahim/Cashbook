@@ -467,9 +467,9 @@ export const BUSINESS_CATEGORIES: BusinessCategoryConfig[] = [
     badgeClasses: 'bg-rose-50 text-rose-800 border-rose-200',
     darkCardClasses: 'border-rose-400/60 bg-rose-500/15 text-rose-300',
     terms: {
-      orgNameLabel: 'কারখানা / গার্মেন্টসের নাম',
-      orgNamePlaceholder: 'যেমন: হা-মীম গ্রুপ / স্ট্যান্ডার্ড গার্মেন্টস',
-      ownerLabel: 'আপনার নাম',
+      orgNameLabel: 'আপনার ওভারটাইম খাতার নাম (ঐচ্ছিক)',
+      orgNamePlaceholder: 'যেমন: আমার ওভারটাইম খাতা (চাইলে কর্মস্থল লিখতে পারেন)',
+      ownerLabel: 'আপনার পূর্ণ নাম (কর্মী)',
       customerSingular: 'দিন',
       customerPlural: 'হাজিরা রেকর্ড',
       addCustomerBtn: '+ আজকের হাজিরা',

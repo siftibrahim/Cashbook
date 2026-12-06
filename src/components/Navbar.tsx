@@ -134,12 +134,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title={store.name || biz.terms.orgNameLabel}
                   className="text-xs sm:text-sm font-bold text-white tracking-tight truncate cursor-pointer hover:text-emerald-200 transition max-w-[140px] xs:max-w-[200px] sm:max-w-[320px]"
                 >
-                  {store.name ||
-                    (biz.features.isGarmentsWorker
-                      ? 'আমার ওভারটাইম খাতা'
-                      : biz.features.isNgoSomity
-                      ? 'আমার সমিতি'
-                      : 'আমার প্রতিষ্ঠান')}
+                  {biz.features.isGarmentsWorker
+                    ? store.owner && store.owner !== 'দোকান মালিক'
+                      ? `${store.owner}-এর ওভারটাইম খাতা`
+                      : store.name && store.name !== 'আমার দোকান'
+                      ? store.name
+                      : 'আমার ওভারটাইম খাতা'
+                    : store.name ||
+                      (biz.features.isNgoSomity
+                        ? 'আমার সমিতি'
+                        : 'আমার প্রতিষ্ঠান')}
                 </h1>
 
               {/* Online / Sync Status Dot */}

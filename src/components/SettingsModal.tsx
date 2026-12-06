@@ -571,11 +571,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {activeBizProfile.terms.orgNameLabel} <span className="text-red-500">*</span>
+                  {activeBizProfile.terms.orgNameLabel}{' '}
+                  {!activeBizProfile.features.isGarmentsWorker && <span className="text-red-500">*</span>}
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!activeBizProfile.features.isGarmentsWorker}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={activeBizProfile.terms.orgNamePlaceholder}
