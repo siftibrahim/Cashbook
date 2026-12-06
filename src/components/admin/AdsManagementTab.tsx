@@ -40,7 +40,7 @@ const DEFAULT_AD_SETTINGS: SystemAdSettings = {
   bannerAdSlotId: '',
   cardAdSlotId: '9936542565',
   footerAdSlotId: '1774981514',
-  adFormat: 'auto',
+  adFormat: 'horizontal',
   enableAutoAds: true,
   adTestMode: false,
   admobEnabled: true,
@@ -408,7 +408,7 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
             <div>
               <label className="text-xs font-bold text-slate-300 block mb-1.5">Ad Format</label>
               <select
-                value={settings.adFormat || 'auto'}
+                value={settings.adFormat || 'horizontal'}
                 onChange={(e) =>
                   setSettings((prev) => ({
                     ...prev,
@@ -417,9 +417,9 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
                 }
                 className="w-full px-3.5 py-2.5 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-bold focus:border-emerald-500 focus:outline-none"
               >
-                <option value="auto">Auto Responsive</option>
-                <option value="horizontal">Horizontal Banner</option>
-                <option value="rectangle">Rectangle Card</option>
+                <option value="horizontal">হরিজন্টাল ব্যানার (কমপ্যাক্ট সাইজ - প্রস্তাবিত)</option>
+                <option value="auto">কম্প্যাক্ট রেসপন্সিভ ব্যানার</option>
+                <option value="rectangle">লিডারবোর্ড ব্যানার (৯০px উচ্চতা)</option>
               </select>
             </div>
 

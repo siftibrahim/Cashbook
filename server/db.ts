@@ -333,7 +333,7 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           bannerAdSlotId: '',
           cardAdSlotId: '9936542565',
           footerAdSlotId: '1774981514',
-          adFormat: 'auto',
+          adFormat: 'horizontal',
           enableAutoAds: true,
           adTestMode: false,
           admobEnabled: true,

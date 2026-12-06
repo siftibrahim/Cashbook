@@ -232,7 +232,7 @@ router.get('/ad-settings', async (_req, res) => {
       bannerAdSlotId: '',
       cardAdSlotId: '9936542565',
       footerAdSlotId: '1774981514',
-      adFormat: 'auto',
+      adFormat: 'horizontal',
       enableAutoAds: true,
       adTestMode: false,
       admobEnabled: true,

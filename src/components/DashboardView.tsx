@@ -1355,7 +1355,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             );
           })}
           </div>
-          <AdBanner placement="dashboard_bottom" className="m-2" />
+          <div className="p-2">
+            <AdBanner placement="dashboard_bottom" />
+          </div>
         </section>
       </div>
 

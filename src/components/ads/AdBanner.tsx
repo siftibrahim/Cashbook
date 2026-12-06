@@ -160,7 +160,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
       tryPush();
       timerId = setTimeout(tryPush, 250);
 
-      // Collapse cleanly if AdSense neither fills nor responds within 5s (e.g., blocked by browser extension)
+      // Collapse cleanly if AdSense neither fills nor responds within 3.5s (e.g., blocked by browser extension)
       settleTimerId = setTimeout(() => {
         if (cancelled || !insRef.current) return;
         const status = insRef.current.getAttribute('data-ad-status');
@@ -169,7 +169,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         } else if (!insRef.current.querySelector('iframe')) {
           setAdStatus('unfilled');
         }
-      }, 5000);
+      }, 3500);
 
       if (typeof ResizeObserver !== 'undefined' && insRef.current && insRef.current.offsetWidth <= 0) {
         resizeObserver = new ResizeObserver(() => {
@@ -248,7 +248,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         data-admob-appid={settings?.admobAppId || ''}
         className={`w-full rounded-xl bg-white border border-[#d2e8de] shadow-2xs px-2 py-1.5 overflow-hidden ${className}`}
       >
-        <div className="w-full h-[54px] sm:h-[60px] rounded-lg border border-dashed border-sky-300 bg-gradient-to-r from-sky-50 via-white to-emerald-50 px-3 flex items-center justify-between gap-2">
+        <div className="w-full h-[52px] sm:h-[58px] rounded-lg border border-dashed border-sky-300 bg-gradient-to-r from-sky-50 via-white to-emerald-50 px-3 flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2">
             <span className="px-1.5 py-0.5 rounded bg-sky-700 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
               AdMob
@@ -260,7 +260,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
               <div className="text-[10px] font-semibold text-sky-700 truncate">
                 {admobState.handledNatively
                   ? 'Android AdMob Native Banner সক্রিয় রয়েছে'
-                  : 'AdMob Test Mode সক্রিয় — Play Store অ্যাপে এখানে ব্যানার অ্যাড চলবে'}
+                  : 'AdMob Test Mode · Play Store ব্যানার স্লট'}
               </div>
             </div>
           </div>
@@ -268,7 +268,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
             <span className="text-[9px] font-bold text-slate-600 block">
               {settings?.admobTestMode ? 'AdMob Test' : 'Native AdMob'}
             </span>
-            <div className="text-[9px] font-mono text-slate-400 truncate max-w-[140px]">
+            <div className="text-[9px] font-mono text-slate-400 truncate max-w-[130px] tabular-nums">
               {admobState.unitId || admobUnitId}
             </div>
           </div>
@@ -283,8 +283,12 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   const isUnfilled = adStatus === 'unfilled';
   const showVirtualPreview = isTestMode && !isFilled;
   const shouldCollapse = !isTestMode && isUnfilled;
-  const adFormat = settings?.adFormat === 'horizontal' || settings?.adFormat === 'rectangle' ? settings.adFormat : 'auto';
-  const isResponsiveAuto = adFormat === 'auto';
+  // Strictly enforce slim horizontal banner height so AdSense never inflates into a 350px-450px vertical block on mobile
+  const isLargeLeaderboard = settings?.adFormat === 'rectangle';
+  const bannerHeightPx = isLargeLeaderboard ? 90 : 54;
+  const bannerHeightClass = isLargeLeaderboard
+    ? 'h-[80px] sm:h-[90px] max-h-[90px]'
+    : 'h-[52px] sm:h-[60px] max-h-[60px]';
 
   return (
     <div
@@ -297,56 +301,52 @@ export const AdBanner: React.FC<AdBannerProps> = ({
           : `w-full overflow-hidden ${className}`
       }
     >
-      {showVirtualPreview && (
-        <div className="w-full h-[54px] sm:h-[60px] rounded-lg border border-dashed border-emerald-300 bg-gradient-to-r from-[#eefaf5] via-white to-[#f0fdf9] px-3 flex items-center justify-between gap-2">
-          <div className="min-w-0 flex items-center gap-2">
-            <span className="px-1.5 py-0.5 rounded bg-[#004D40] text-white text-[9px] font-black uppercase tracking-wider shrink-0">
-              AD
-            </span>
-            <div className="min-w-0">
-              <div className="text-[11px] font-black text-slate-800 truncate">
-                {placementLabel} (AdSense Web)
-              </div>
-              <div className="text-[10px] font-semibold text-emerald-700 truncate">
-                {scriptLoaded
-                  ? 'AdSense কোড সক্রিয় — ক্রোম ও ব্রাউজারে ব্যানার অ্যাড চলবে'
-                  : 'AdSense স্ক্রিপ্ট যাচাই হচ্ছে...'}
-              </div>
-            </div>
-          </div>
-          <div className="text-right shrink-0">
-            <span className="inline-block text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-              Test Mode
-            </span>
-            <div className="text-[9px] font-mono text-slate-400 mt-0.5">
-              {adsenseSlotId}
-            </div>
-          </div>
-        </div>
-      )}
-
       <div
-        className={
-          showVirtualPreview
-            ? 'w-full max-w-5xl mx-auto overflow-hidden'
-            : 'w-full max-w-5xl mx-auto overflow-hidden flex items-center justify-center'
-        }
+        className={`relative w-full max-w-[728px] mx-auto ${bannerHeightClass} overflow-hidden flex items-center justify-center rounded-lg`}
       >
+        {showVirtualPreview && (
+          <div className="absolute inset-0 z-10 rounded-lg border border-dashed border-emerald-300 bg-gradient-to-r from-[#eefaf5] via-white to-[#f0fdf9] px-2.5 sm:px-3 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="px-1.5 py-0.5 rounded bg-[#004D40] text-white text-[9px] font-black uppercase tracking-wider shrink-0">
+                AD
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-black text-slate-800 truncate">
+                  {placementLabel} · AdSense ব্যানার
+                </div>
+                <div className="text-[10px] font-semibold text-emerald-700 truncate">
+                  {scriptLoaded
+                    ? 'AdSense কোড সক্রিয় — ব্রাউজারে কমপ্যাক্ট ব্যানার চলবে'
+                    : 'AdSense স্ক্রিপ্ট যাচাই হচ্ছে...'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-[10px] font-bold text-amber-800 whitespace-nowrap">
+                Test Mode
+              </div>
+              <div className="text-[9px] font-mono text-slate-500 tabular-nums">
+                {adsenseSlotId}
+              </div>
+            </div>
+          </div>
+        )}
+
         <ins
-          key={`${publisherId}_${adsenseSlotId}_${placement}_${isTestMode ? 'test' : 'live'}_${adFormat}`}
+          key={`${publisherId}_${adsenseSlotId}_${placement}_${isTestMode ? 'test' : 'live'}_${isLargeLeaderboard ? 'leaderboard' : 'horizontal'}`}
           ref={insRef}
-          style={
-            isResponsiveAuto
-              ? { display: 'block', width: '100%', minHeight: showVirtualPreview ? '0px' : '50px' }
-              : adFormat === 'rectangle'
-              ? { display: 'block', width: '100%', minHeight: '90px' }
-              : { display: 'block', width: '100%', height: '60px' }
-          }
+          style={{
+            display: 'inline-block',
+            width: '100%',
+            height: `${bannerHeightPx}px`,
+            maxHeight: `${bannerHeightPx}px`,
+            overflow: 'hidden',
+          }}
           className="adsbygoogle block w-full"
           data-ad-client={publisherId}
           data-ad-slot={adsenseSlotId}
-          data-ad-format={adFormat}
-          data-full-width-responsive={isResponsiveAuto ? 'true' : 'false'}
+          data-ad-format="horizontal"
+          data-full-width-responsive="false"
           {...(isTestMode ? { 'data-adtest': 'on' } : {})}
         />
       </div>
