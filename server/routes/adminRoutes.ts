@@ -38,7 +38,6 @@ import {
 } from '../services/smsService';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { DEFAULT_SMS_PACKAGES, getDynamicSmsPackages, DEFAULT_TAGADA_TEMPLATES, getDynamicTagadaTemplates } from './smsRoutes';
-import { DEFAULT_PAYMENTLY_CONFIG, normalizePaymentlyKey } from '../services/paymentlyService';
 import { realtimeEvents } from '../services/realtimeEvents';
 import {
   getSystemDataSummary,
@@ -233,7 +232,7 @@ router.put('/users/:id', async (req: AuthenticatedRequest, res: Response) => {
       updates.id = userId;
       updates.role = updates.role || 'user';
       updates.status = updates.status || 'active';
-      updates.smsBalance = 10;
+      updates.smsBalance = 0;
       updates.registeredAt = now;
       updates.lastActiveAt = now;
       updates.email = updates.email ?? '';
@@ -663,24 +662,12 @@ router.post('/payments/:id/refund', async (req: AuthenticatedRequest, res: Respo
 router.get('/payment-settings', async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const settings = (await getSystemConfig<any>('system_payment_settings')) || {};
-    const envApiKey = process.env.PAYMENTLY_API_KEY || process.env.PAYMENTLY_KEY || '';
-    const envBaseUrl = process.env.PAYMENTLY_BASE_URL || DEFAULT_PAYMENTLY_CONFIG.baseUrl;
-
-    const rawKey = settings.paymently?.apiKey || envApiKey || DEFAULT_PAYMENTLY_CONFIG.apiKey;
-    const finalApiKey = normalizePaymentlyKey(rawKey);
-
-    const mergedPaymently = {
-      isEnabled: settings.paymently?.isEnabled !== undefined ? !!settings.paymently.isEnabled : true,
-      baseUrl: settings.paymently?.baseUrl || envBaseUrl,
-      apiKey: finalApiKey,
-      isSandbox: settings.paymently?.isSandbox !== undefined ? !!settings.paymently.isSandbox : false,
-      isConfigured: true,
-    };
+    const { paymently: _removedPaymently, gateways: _removedGateways, ...manualSettings } = settings;
 
     const sanitizedSettings = {
-      ...settings,
-      ...(settings.banglaQr ? { banglaQr: { ...settings.banglaQr, qrCodeUrl: '' } } : {}),
-      paymently: mergedPaymently,
+      ...manualSettings,
+      ...(manualSettings.banglaQr ? { banglaQr: { ...manualSettings.banglaQr, qrCodeUrl: '' } } : {}),
+      gateways: [],
     };
 
     return res.json({
@@ -693,17 +680,13 @@ router.get('/payment-settings', async (_req: AuthenticatedRequest, res: Response
 
 router.put('/payment-settings', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const settings = { ...req.body };
+    const { paymently: _removedPaymently, ...restBody } = req.body || {};
+    const settings = {
+      ...restBody,
+      gateways: [],
+    };
     if (settings.banglaQr) {
       settings.banglaQr = { ...settings.banglaQr, qrCodeUrl: '' };
-    }
-    if (settings.paymently) {
-      if (settings.paymently.apiKey) {
-        settings.paymently.apiKey = normalizePaymentlyKey(settings.paymently.apiKey);
-      }
-      if (!settings.paymently.baseUrl) {
-        settings.paymently.baseUrl = DEFAULT_PAYMENTLY_CONFIG.baseUrl;
-      }
     }
 
     await setSystemConfig('system_payment_settings', settings, req.user?.email || 'admin');
@@ -716,11 +699,11 @@ router.put('/payment-settings', async (req: AuthenticatedRequest, res: Response)
       action: 'UPDATE_PAYMENT_SETTINGS',
       targetEntity: 'PaymentSettings',
       targetId: 'system_payment_settings',
-      targetName: 'SMS পেমেন্ট গেটওয়ে সেটিংস',
-      details: `সিস্টেম পেমেন্ট গেটওয়ে (বিকাশ/নগদ/রকেট/ব্যাংক/Paymently) কনফিগারেশন আপডেট করা হয়েছে`,
+      targetName: 'SMS ম্যানুয়াল পেমেন্ট সেটিংস',
+      details: `সিস্টেম ম্যানুয়াল পেমেন্ট চ্যানেল (বিকাশ/নগদ/রকেট/উপায়/ব্যাংকিং) কনফিগারেশন আপডেট করা হয়েছে`,
     });
 
-    return res.json({ message: '✅ পেমেন্ট গেটওয়ে ও নম্বর সফলভাবে সংরক্ষিত হয়েছে' });
+    return res.json({ message: '✅ ম্যানুয়াল পেমেন্ট নম্বর ও ব্যাংকিং চ্যানেল সফলভাবে সংরক্ষিত হয়েছে' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1454,7 +1437,21 @@ router.post('/sms-config', requireStaffPermission('sms_gateway_manage'), async (
       details: `এসএমএস ও ওটিপি গেটওয়ে কনফিগারেশন আপডেট করা হয়েছে (প্রোভাইডার: ${newSettings.provider}, স্ট্যাটাস: ${newSettings.isEnabled ? 'চালু' : 'বন্ধ'})`,
     });
     const serverIp = await getServerPublicIp();
-    return res.json({ message: '✅ SMS গেটওয়ে সেটিংস সংরক্ষিত হয়েছে', settings: newSettings, serverIp });
+    return res.json({
+      message: '✅ SMS গেটওয়ে সেটিংস সংরক্ষিত হয়েছে',
+      settings: {
+        provider: newSettings.provider,
+        senderId: newSettings.senderId,
+        username: newSettings.username,
+        customUrl: newSettings.customUrl,
+        isEnabled: newSettings.isEnabled,
+        hasApiKey: Boolean(newSettings.apiKey),
+        maskedApiKey: newSettings.apiKey
+          ? newSettings.apiKey.substring(0, 4) + '****' + newSettings.apiKey.substring(newSettings.apiKey.length - 4)
+          : '',
+      },
+      serverIp,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1815,19 +1812,25 @@ router.get('/sms-purchases', async (_req: AuthenticatedRequest, res: Response) =
     const snap = await col(COLLECTIONS.SMS_PURCHASES).get();
     const purchases = snap.docs
       .map((d) => docToObject(d)!)
+      .filter((row) => row.status !== 'initiated')
       .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, 100)
+      .slice(0, 150)
       .map((row) => ({
         id: row.id,
         userId: row.userId,
         userName: row.userName,
         userPhone: row.userPhone,
+        senderNumber: row.senderNumber || row.userPhone,
+        accountPhone: row.accountPhone || '',
         shopName: row.shopName,
+        packageName: row.packageName || '',
         smsCount: Number(row.smsCount || 0),
         amount: Number(row.amount || 0),
         paymentMethod: row.paymentMethod,
+        bankDetails: row.bankDetails || null,
         trxId: row.trxId,
         status: row.status,
+        rejectedReason: row.rejectedReason || '',
         createdAt: Number(row.createdAt || 0),
         approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
       }));
@@ -1929,8 +1932,11 @@ router.post('/sms-purchases/:id/reject', async (req: AuthenticatedRequest, res: 
     const pSnap = await pRef.get();
     if (!pSnap.exists) return res.status(404).json({ error: 'অনুরোধ পাওয়া যায়নি' });
     const p = docToObject(pSnap)!;
+    if (p.status === 'confirmed' || p.status === 'approved' || p.isCredited) {
+      return res.status(400).json({ error: 'এই পেমেন্টটি ইতিমধ্যেই অনুমোদিত ও ব্যালেন্সে যোগ হয়েছে' });
+    }
 
-    await pRef.set({ status: 'rejected', rejectedReason: reason || '' }, { merge: true });
+    await pRef.set({ status: 'rejected', isCredited: false, rejectedReason: reason || '' }, { merge: true });
 
     const notifId = 'notif_sms_rej_' + now;
     await col(COLLECTIONS.NOTIFICATIONS).doc(notifId).set({
@@ -1944,6 +1950,12 @@ router.post('/sms-purchases/:id/reject', async (req: AuthenticatedRequest, res: 
       priority: 'high',
       isRead: false,
       createdAt: now,
+    });
+
+    realtimeEvents.broadcastToUser(p.userId, 'sms_balance_updated', {
+      purchaseId,
+      status: 'rejected',
+      rejectedReason: reason || '',
     });
 
     await recordAdminAuditLog({

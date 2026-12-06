@@ -1051,71 +1051,6 @@ export const subscriptionApi = {
     }
   },
 
-  async createPaymentlyCheckout(planId: string): Promise<{
-    success: boolean;
-    paymentUrl: string;
-    paymentId: string;
-    isSandbox?: boolean;
-  }> {
-    return await apiRequest('/subscription/paymently/checkout', {
-      method: 'POST',
-      body: JSON.stringify({ planId }),
-    });
-  },
-
-  async verifyPaymentlyPayment(invoiceId: string, paymentId?: string): Promise<{
-    success: boolean;
-    status: 'approved' | 'pending' | 'failed' | 'cancelled' | 'error';
-    message: string;
-    trxId?: string;
-    amount?: number;
-    planName?: string;
-  }> {
-    return await apiRequest('/subscription/paymently/verify', {
-      method: 'POST',
-      body: JSON.stringify({ invoiceId, paymentId }),
-    });
-  },
-
-  async checkPaymentStatus(paymentId: string): Promise<{
-    success: boolean;
-    paymentId: string;
-    status: 'approved' | 'pending' | 'failed' | 'cancelled';
-    planName?: string;
-    amount?: number;
-    trxId?: string;
-    isSubscribed?: boolean;
-    subscriptionExpiresAt?: number;
-    daysRemaining?: number;
-  }> {
-    return await apiRequest(`/subscription/paymently/status/${encodeURIComponent(paymentId)}`, {
-      method: 'GET',
-    });
-  },
-
-  async cancelPaymentlySession(paymentId?: string): Promise<{
-    success: boolean;
-    message?: string;
-    status?: any;
-  }> {
-    return await apiRequest('/subscription/paymently/cancel', {
-      method: 'POST',
-      body: JSON.stringify({ paymentId }),
-    });
-  },
-
-  async testPaymentlyConnection(payload?: { baseUrl?: string; apiKey?: string }): Promise<{
-    success: boolean;
-    statusCode?: number;
-    message: string;
-    details?: any;
-  }> {
-    return await apiRequest('/subscription/paymently/test-connection', {
-      method: 'POST',
-      body: JSON.stringify(payload || {}),
-    });
-  },
-
   async getDashboardBanners(): Promise<any> {
     try {
       const res = await apiRequest<{ settings: any }>('/subscription/dashboard-banners');
@@ -1999,23 +1934,18 @@ export const userSmsApi = {
     paymentMethod: string;
     trxId: string;
     senderNumber?: string;
-  }): Promise<{ message: string; purchaseId: string }> {
+    bankingChannel?: string;
+    bankDetails?: {
+      bankName?: string;
+      accountName?: string;
+      accountNumber?: string;
+      branchName?: string;
+      note?: string;
+    };
+  }): Promise<{ message: string; purchaseId: string; status?: string }> {
     return await apiRequest('/sms/purchase', {
       method: 'POST',
       body: JSON.stringify(params),
-    });
-  },
-
-  async checkout(packageId: string, gatewayId?: string): Promise<{
-    success: boolean;
-    paymentUrl?: string;
-    paymentId?: string;
-    isSandbox?: boolean;
-    warning?: string;
-  }> {
-    return await apiRequest('/sms/checkout', {
-      method: 'POST',
-      body: JSON.stringify({ packageId, gatewayId }),
     });
   },
 };

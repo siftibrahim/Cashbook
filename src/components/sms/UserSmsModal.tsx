@@ -10,20 +10,16 @@ import {
   History,
   Clock,
   CheckCircle2,
-  AlertTriangle,
-  Sparkles,
   ShoppingBag,
   RefreshCw,
   X,
   Phone,
-  MessageSquare,
   DollarSign,
   ShieldCheck,
   Check,
   Copy,
   Building,
   RotateCcw,
-  Zap,
   Lock,
   User,
 } from 'lucide-react';
@@ -134,14 +130,14 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(FALLBACK_SYSTEM_TEMPLATES[0].id);
   const [isSending, setIsSending] = useState(false);
 
-  // Purchase Package State
+  // Purchase Package State (Manual Payment Only — Verified by Super Admin)
   const [selectedPkg, setSelectedPkg] = useState<SmsPackageItem | null>(null);
-  const [checkoutMode, setCheckoutMode] = useState<'online' | 'manual'>('online');
-  const [paymentMethod, setPaymentMethod] = useState<'bkash' | 'nagad' | 'rocket' | 'bank'>('bkash');
+  const [paymentMethod, setPaymentMethod] = useState<'bkash' | 'nagad' | 'rocket' | 'upay' | 'bank'>('bkash');
+  const [bankingChannel, setBankingChannel] = useState('');
   const [trxId, setTrxId] = useState('');
   const [senderNumber, setSenderNumber] = useState('');
+  const [paymentNote, setPaymentNote] = useState('');
   const [isPurchasing, setIsPurchasing] = useState(false);
-  const [isGatewayLoading, setIsGatewayLoading] = useState(false);
 
   const wasOpenRef = useRef(false);
 
@@ -289,24 +285,45 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
     e.preventDefault();
     if (!selectedPkg) return;
     if (!trxId.trim() || !senderNumber.trim()) {
-      onShowToast('অনুগ্রহ করে ট্রানজেকশন আইডি (TrxID) ও প্রেরক নম্বর দিন');
+      onShowToast('অনুগ্রহ করে প্রেরক নম্বর ও ট্রানজেকশন আইডি (TrxID) প্রদান করুন');
+      return;
+    }
+    if (paymentMethod === 'bank' && !bankingChannel.trim() && !(paymentSettings?.bankTransfer?.accounts?.length)) {
+      onShowToast('অনুগ্রহ করে ব্যাংক বা ব্যাংকিং মাধ্যমের নাম লিখুন');
       return;
     }
 
     setIsPurchasing(true);
     try {
+      const selectedBankAcc = paymentSettings?.bankTransfer?.accounts?.[0];
       const res = await userSmsApi.purchasePackage({
         packageId: selectedPkg.id,
         paymentMethod,
         trxId: trxId.trim(),
         senderNumber: senderNumber.trim(),
+        ...(paymentMethod === 'bank'
+          ? {
+              bankingChannel: bankingChannel.trim() || selectedBankAcc?.bankName || 'ব্যাংক ট্রান্সফার / অন্যান্য ব্যাংকিং',
+              bankDetails: {
+                bankName: bankingChannel.trim() || selectedBankAcc?.bankName || 'অন্যান্য ব্যাংকিং',
+                accountName: selectedBankAcc?.accountName || '',
+                accountNumber: selectedBankAcc?.accountNumber || '',
+                branchName: selectedBankAcc?.branchName || '',
+                note: paymentNote.trim(),
+              },
+            }
+          : paymentNote.trim()
+          ? { bankDetails: { note: paymentNote.trim() } }
+          : {}),
       });
 
       if (res?.purchaseId || res?.message) {
-        onShowToast('✅ এসএমএস প্যাকেজ কেনার অনুরোধ সফলভাবে জমা হয়েছে! অনুমোদনের পর বর্তমান ব্যালেন্সের সাথে SMS যোগ হবে।');
+        onShowToast('✅ পেমেন্ট রিকোয়েস্ট সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে! পেমেন্ট যাচাই করে ভেরিফাই করলে আপনার একাউন্টে SMS যোগ হবে।');
         setSelectedPkg(null);
         setTrxId('');
         setSenderNumber('');
+        setBankingChannel('');
+        setPaymentNote('');
         onBalanceChanged?.();
         loadData();
       } else {
@@ -316,24 +333,6 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
       onShowToast(`❌ রিকোয়েস্ট ব্যর্থ: ${err.message || 'ত্রুটি'}`);
     } finally {
       setIsPurchasing(false);
-    }
-  };
-
-  const handleOnlineCheckout = async () => {
-    if (!selectedPkg) return;
-
-    setIsGatewayLoading(true);
-    try {
-      const res = await userSmsApi.checkout(selectedPkg.id);
-      if (res.paymentUrl) {
-        onShowToast('🚀 পেমেন্ট গেটওয়েতে রিডাইরেক্ট করা হচ্ছে...');
-        window.location.href = res.paymentUrl;
-      } else {
-        throw new Error('পেমেন্ট লিংক পাওয়া যায়নি');
-      }
-    } catch (err: any) {
-      onShowToast(`❌ গেটওয়ে ত্রুটি: ${err.message || 'অনলাইন পেমেন্ট চালু করা যায়নি'}`);
-      setIsGatewayLoading(false);
     }
   };
 
@@ -598,19 +597,17 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                 </div>
               )}
 
-              {/* Additive balance info — unlimited repeat purchases allowed */}
+              {/* Manual verification notice */}
               <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-3">
                 <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="text-xs space-y-1">
                   <p className="font-black text-emerald-300">
                     {balance > 0
-                      ? `বর্তমান ব্যালেন্স ${balance}টি SMS — যত খুশি তত নতুন প্যাকেজ কিনতে পারবেন!`
-                      : 'যেকোনো সময় পছন্দমতো SMS প্যাকেজ কিনুন'}
+                      ? `বর্তমান ব্যালেন্স ${balance}টি SMS — প্রয়োজন অনুযায়ী আরও প্যাকেজ কিনুন`
+                      : 'বিকাশ, নগদ, রকেট, উপায় বা ব্যাংকিংয়ের মাধ্যমে ম্যানুয়ালি SMS প্যাকেজ কিনুন'}
                   </p>
                   <p className="text-slate-300 leading-relaxed text-[11px]">
-                    {balance > 0
-                      ? `নতুন প্যাকেজ কিনলে কেনা SMS গুলো স্বয়ংক্রিয়ভাবে আপনার বর্তমান ${balance}টি SMS-এর সাথে যোগ হবে (${balance} + নতুন SMS)।`
-                      : 'অনলাইনে পেমেন্ট করলে সাথে সাথে ব্যালেন্সে যোগ হবে, অথবা ম্যানুয়াল TrxID দিয়েও কিনতে পারবেন।'}
+                    পছন্দের প্যাকেজ বেছে ম্যানুয়াল পেমেন্ট পাঠিয়ে TrxID সাবমিট করলে রিকোয়েস্ট সুপার অ্যাডমিনের কাছে যাবে। সুপার অ্যাডমিন পেমেন্ট পেয়ে ভেরিফাই করলে আপনার একাউন্টে SMS ব্যালেন্স যোগ হবে।
                   </p>
                 </div>
               </div>
@@ -663,42 +660,61 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                     <div className="pt-2 border-t border-slate-800 space-y-2">
                       <h4 className="text-xs font-black text-slate-300">সাম্প্রতিক প্যাকেজ ক্রয়ের তালিকা</h4>
                       <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                        {purchases.slice(0, 8).map((p: any) => (
-                          <div
-                            key={p.id}
-                            className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-bold text-white truncate">
-                                {p.packageName || 'SMS প্যাকেজ'} ({p.smsCount}টি SMS)
-                              </p>
-                              <p className="text-[10px] text-slate-400 font-mono truncate">
-                                ৳{formatMoney(p.amount)} • {p.paymentMethod || 'online'} • TrxID: {p.trxId || 'N/A'}
-                              </p>
-                            </div>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
-                                p.status === 'confirmed' || p.status === 'approved'
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                  : p.status === 'rejected' || p.status === 'cancelled'
-                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                              }`}
+                        {purchases.slice(0, 8).map((p: any) => {
+                          const methodLabel =
+                            p.paymentMethod === 'bkash'
+                              ? 'বিকাশ'
+                              : p.paymentMethod === 'nagad'
+                              ? 'নগদ'
+                              : p.paymentMethod === 'rocket'
+                              ? 'রকেট'
+                              : p.paymentMethod === 'upay'
+                              ? 'উপায়'
+                              : p.paymentMethod === 'bank' || p.paymentMethod === 'other_banking'
+                              ? 'ব্যাংকিং'
+                              : p.paymentMethod || 'ম্যানুয়াল';
+                          return (
+                            <div
+                              key={p.id}
+                              className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2 text-xs"
                             >
-                              {p.status === 'confirmed' || p.status === 'approved'
-                                ? 'ব্যালেন্সে যোগ হয়েছে'
-                                : p.status === 'rejected' || p.status === 'cancelled'
-                                ? 'বাতিল'
-                                : 'অপেক্ষমান'}
-                            </span>
-                          </div>
-                        ))}
+                              <div className="min-w-0">
+                                <p className="font-bold text-white truncate">
+                                  {p.packageName || 'SMS প্যাকেজ'} ({p.smsCount}টি SMS)
+                                </p>
+                                <p className="text-[10px] text-slate-400 font-mono truncate">
+                                  ৳{formatMoney(p.amount)} • {methodLabel} • TrxID: {p.trxId || 'N/A'}
+                                </p>
+                                {(p.status === 'rejected' || p.status === 'cancelled') && p.rejectedReason && (
+                                  <p className="text-[10px] text-rose-400 truncate mt-0.5">
+                                    কারণ: {p.rejectedReason}
+                                  </p>
+                                )}
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                                  p.status === 'confirmed' || p.status === 'approved'
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : p.status === 'rejected' || p.status === 'cancelled'
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                }`}
+                              >
+                                {p.status === 'confirmed' || p.status === 'approved'
+                                  ? 'ব্যালেন্সে যোগ হয়েছে'
+                                  : p.status === 'rejected' || p.status === 'cancelled'
+                                  ? 'বাতিল'
+                                  : 'যাচাই অপেক্ষমাণ'}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
                 </div>
               ) : (
-                /* Checkout for Selected Package with dynamic Shared Payment Gateway */
+                /* Manual Payment Submission Form (bKash, Nagad, Rocket, Upay, Bank / Other Banking) */
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
                     <div>
@@ -719,276 +735,306 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Payment Mode Selector */}
-                  <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950/90 rounded-2xl border border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setCheckoutMode('online')}
-                      className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                        checkoutMode === 'online'
-                          ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md font-black shadow-emerald-900/40'
-                          : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-                      }`}
-                    >
-                      <Zap className="w-3.5 h-3.5 text-amber-300" />
-                      <span>অনলাইন পেমেন্ট (তাৎক্ষণিক)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCheckoutMode('manual')}
-                      className={`py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                        checkoutMode === 'manual'
-                          ? 'bg-slate-800 text-white shadow-md font-black border border-slate-700'
-                          : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-                      }`}
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>ম্যানুয়াল পেমেন্ট (TrxID)</span>
-                    </button>
+                  <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-start gap-2.5 text-[11px] text-sky-200 leading-relaxed">
+                    <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>ম্যানুয়াল পেমেন্ট ও সুপার অ্যাডমিন ভেরিফিকেশন:</strong> নিচের যেকোনো মাধ্যমে টাকা পাঠিয়ে প্রেরক নম্বর ও TrxID জমা দিন। সুপার অ্যাডমিন পেমেন্ট প্রাপ্তি যাচাই করে অনুমোদন দিলে সাথে সাথে আপনার একাউন্টে SMS ব্যালেন্স যোগ হবে।
+                    </span>
                   </div>
 
-                  {/* OPTION A: AUTOMATED ONLINE GATEWAY */}
-                  {checkoutMode === 'online' && (
-                    <div className="space-y-4">
-                      <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/40 to-slate-900 border border-emerald-500/30 space-y-2.5">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="w-4 h-4 text-emerald-400" />
-                          <span className="text-xs font-black text-emerald-300">
-                            স্বয়ংক্রিয় গেটওয়েতে তাৎক্ষণিক রিচার্জ
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-300 leading-relaxed">
-                          বিকাশ, নগদ, রকেট, উপায় অথবা যেকোনো ব্যাংক কার্ড দিয়ে সরাসরি পেমেন্ট করুন। পেমেন্ট সম্পন্ন হওয়া মাত্রই আপনার একাউন্টে <strong>{selectedPkg.smsCount}টি SMS</strong> স্বয়ংক্রিয়ভাবে যোগ হবে (অ্যাডমিন ভেরিফিকেশনের জন্য অপেক্ষা করতে হবে না)।
-                        </p>
-                        <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-emerald-300">
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 font-bold">⚡ ইনস্ট্যান্ট অ্যাক্টিভেশন</span>
-                          <span className="px-2 py-0.5 rounded bg-teal-500/10 border border-teal-500/20 font-bold">🔒 সুরক্ষিত পেমেন্ট গেটওয়ে</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPkg(null)}
-                          className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
-                        >
-                          ফিরে যান
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isGatewayLoading}
-                          onClick={handleOnlineCheckout}
-                          className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-1.5"
-                        >
-                          {isGatewayLoading ? (
-                            <>
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              <span>গেটওয়ে লোড হচ্ছে...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Zap className="w-3.5 h-3.5 text-amber-300" />
-                              <span>অনলাইনে ৳{selectedPkg.price} পেমেন্ট করুন</span>
-                            </>
-                          )}
-                        </button>
+                  <form onSubmit={handlePurchasePackage} className="space-y-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-300 block mb-1.5">
+                        ম্যানুয়াল পেমেন্ট মাধ্যম বেছে নিন:
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {(
+                          [
+                            { id: 'bkash', label: 'বিকাশ', sub: 'bKash' },
+                            { id: 'nagad', label: 'নগদ', sub: 'Nagad' },
+                            { id: 'rocket', label: 'রকেট', sub: 'Rocket' },
+                            { id: 'upay', label: 'উপায়', sub: 'Upay' },
+                            { id: 'bank', label: 'ব্যাংকিং', sub: 'অন্যান্য ব্যাংক' },
+                          ] as const
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setPaymentMethod(m.id)}
+                            className={`p-2.5 rounded-xl border text-xs transition cursor-pointer text-center ${
+                              paymentMethod === m.id
+                                ? 'bg-teal-500/20 text-teal-200 border-teal-500/60 shadow-xs font-black'
+                                : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800 font-bold'
+                            }`}
+                          >
+                            <span className="block">{m.label}</span>
+                            <span className="text-[10px] opacity-75 font-semibold">{m.sub}</span>
+                          </button>
+                        ))}
                       </div>
                     </div>
-                  )}
 
-                  {/* OPTION B: MANUAL PAYMENT FORM */}
-                  {checkoutMode === 'manual' && (
-                    <form onSubmit={handlePurchasePackage} className="space-y-4">
+                    {/* Payment Instructions Based on Super Admin System Payment Settings */}
+                    <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-2.5">
+                      <p className="font-bold text-amber-300 flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>টাকা পাঠানোর নম্বর / অ্যাকাউন্ট তথ্য:</span>
+                      </p>
 
-                  <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                      পেমেন্ট মাধ্যম বেছে নিন:
-                    </label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {(['bkash', 'nagad', 'rocket', 'bank'] as const).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => setPaymentMethod(m)}
-                          className={`p-2.5 rounded-xl border text-xs font-black uppercase transition cursor-pointer text-center ${
-                            paymentMethod === m
-                              ? 'bg-teal-500/20 text-teal-300 border-teal-500/60 shadow-xs'
-                              : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:bg-slate-800'
-                          }`}
-                        >
-                          {m}
-                        </button>
-                      ))}
+                      {(() => {
+                        const bkashNum = paymentSettings?.bkash?.merchant?.number || paymentSettings?.bkash?.personal?.number || '01306908115';
+                        const bkashAccType = paymentSettings?.bkash?.merchant?.number ? 'Merchant' : (paymentSettings?.bkash?.personal?.accountType || 'Personal');
+
+                        const nagadNum = paymentSettings?.nagad?.merchant?.number || paymentSettings?.nagad?.personal?.number || '01306908115';
+                        const nagadAccType = paymentSettings?.nagad?.merchant?.number ? 'Merchant' : (paymentSettings?.nagad?.personal?.accountType || 'Personal');
+
+                        const rocketNum = paymentSettings?.rocket?.personal?.number || '01306908115-8';
+                        const rocketAccType = paymentSettings?.rocket?.personal?.accountType || 'Personal';
+
+                        const upayNum = paymentSettings?.upay?.personal?.number || '01306908115';
+                        const upayAccType = paymentSettings?.upay?.personal?.accountType || 'Personal';
+
+                        const bankAccounts = paymentSettings?.bankTransfer?.accounts || [];
+
+                        return (
+                          <>
+                            {paymentMethod === 'bkash' && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
+                                  <div>
+                                    <span className="text-slate-400 text-[11px] block">
+                                      বিকাশ নম্বর ({bkashAccType}):
+                                    </span>
+                                    <strong className="text-sm font-mono text-pink-400">{bkashNum}</strong>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(bkashNum);
+                                      onShowToast('📋 বিকাশ নম্বর কপি হয়েছে');
+                                    }}
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>কপি</span>
+                                  </button>
+                                </div>
+                                {paymentSettings?.bkash?.personal?.instructions && (
+                                  <p className="text-[11px] text-slate-400">{paymentSettings.bkash.personal.instructions}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {paymentMethod === 'nagad' && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
+                                  <div>
+                                    <span className="text-slate-400 text-[11px] block">
+                                      নগদ নম্বর ({nagadAccType}):
+                                    </span>
+                                    <strong className="text-sm font-mono text-orange-400">{nagadNum}</strong>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(nagadNum);
+                                      onShowToast('📋 নগদ নম্বর কপি হয়েছে');
+                                    }}
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>কপি</span>
+                                  </button>
+                                </div>
+                                {paymentSettings?.nagad?.personal?.instructions && (
+                                  <p className="text-[11px] text-slate-400">{paymentSettings.nagad.personal.instructions}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {paymentMethod === 'rocket' && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
+                                  <div>
+                                    <span className="text-slate-400 text-[11px] block">
+                                      রকেট নম্বর ({rocketAccType}):
+                                    </span>
+                                    <strong className="text-sm font-mono text-purple-400">{rocketNum}</strong>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(rocketNum);
+                                      onShowToast('📋 রকেট নম্বর কপি হয়েছে');
+                                    }}
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>কপি</span>
+                                  </button>
+                                </div>
+                                {paymentSettings?.rocket?.personal?.instructions && (
+                                  <p className="text-[11px] text-slate-400">{paymentSettings.rocket.personal.instructions}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {paymentMethod === 'upay' && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
+                                  <div>
+                                    <span className="text-slate-400 text-[11px] block">
+                                      উপায় নম্বর ({upayAccType}):
+                                    </span>
+                                    <strong className="text-sm font-mono text-sky-400">{upayNum}</strong>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(upayNum);
+                                      onShowToast('📋 উপায় নম্বর কপি হয়েছে');
+                                    }}
+                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>কপি</span>
+                                  </button>
+                                </div>
+                                {paymentSettings?.upay?.personal?.instructions && (
+                                  <p className="text-[11px] text-slate-400">{paymentSettings.upay.personal.instructions}</p>
+                                )}
+                              </div>
+                            )}
+
+                            {paymentMethod === 'bank' && (
+                              <div className="space-y-2">
+                                {bankAccounts.length > 0 ? (
+                                  bankAccounts.map((acc, idx) => (
+                                    <div key={idx} className="bg-slate-900 p-2.5 rounded-xl border border-slate-800 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          <Building className="w-4 h-4 text-emerald-400" />
+                                          <span className="font-bold text-white text-xs">{acc.bankName || 'ব্যাংক অ্যাকাউন্ট'}</span>
+                                        </div>
+                                        {acc.accountNumber && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              navigator.clipboard.writeText(acc.accountNumber);
+                                              onShowToast('📋 ব্যাংক অ্যাকাউন্ট নম্বর কপি হয়েছে');
+                                            }}
+                                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Copy className="w-3 h-3" />
+                                            <span>কপি</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] text-slate-300 space-y-0.5">
+                                        {acc.accountName && <p>অ্যাকাউন্ট নাম: <strong>{acc.accountName}</strong></p>}
+                                        {acc.accountNumber && (
+                                          <p>অ্যাকাউন্ট নম্বর: <strong className="font-mono text-emerald-400">{acc.accountNumber}</strong></p>
+                                        )}
+                                        {acc.branchName && <p>ব্রাঞ্চ: {acc.branchName}</p>}
+                                        {acc.routingNumber && <p>রাউটিং: <span className="font-mono">{acc.routingNumber}</span></p>}
+                                      </div>
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800 text-[11px] text-slate-300 space-y-1">
+                                    <div className="flex items-center gap-2 text-emerald-300 font-bold">
+                                      <Building className="w-4 h-4" />
+                                      <span>ব্যাংক ট্রান্সফার / অন্যান্য মোবাইল ব্যাংকিং (সেলফিন, এমক্যাশ, ট্যাপ, আইব্যাংকিং)</span>
+                                    </div>
+                                    <p className="text-slate-400">
+                                      সুপার অ্যাডমিনের কনফিগার করা নম্বর বা ব্যাংক অ্যাকাউন্টে টাকা পাঠিয়ে নিচে আপনার ব্যাংক/মাধ্যমের নাম এবং ট্রানজেকশন রেফারেন্স লিখুন।
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+
+                      <p className="text-[11px] text-slate-400">
+                        উপরের মাধ্যমে <strong>৳{selectedPkg.price}</strong> পাঠিয়ে নিচের ফর্ম পূরণ করে সাবমিট করুন।
+                      </p>
                     </div>
-                  </div>
 
-                  {/* Payment Instructions Based on super admin system payment settings */}
-                  <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-2">
-                    <p className="font-bold text-amber-300 flex items-center gap-1.5">
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>পেমেন্ট করার নিয়ম:</span>
-                    </p>
+                    {paymentMethod === 'bank' && (
+                      <div>
+                        <label className="text-xs font-bold text-slate-300 block mb-1">
+                          ব্যাংক / ব্যাংকিং মাধ্যমের নাম (যেমন: সেলফিন, সিটিটাচ, ইসলামী ব্যাংক, ডাচ-বাংলা):
+                        </label>
+                        <input
+                          type="text"
+                          value={bankingChannel}
+                          onChange={(e) => setBankingChannel(e.target.value)}
+                          placeholder="যেমন: Islami Bank / Cellfin / DBBL / Tap"
+                          className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs focus:border-teal-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
 
-                    {(() => {
-                      const bkashNum = paymentSettings?.bkash?.merchant?.number || paymentSettings?.bkash?.personal?.number || '01306908115';
-                      const bkashAccType = paymentSettings?.bkash?.merchant?.number ? 'Merchant' : (paymentSettings?.bkash?.personal?.accountType || 'Personal');
+                    <div>
+                      <label className="text-xs font-bold text-slate-300 block mb-1">
+                        আপনার প্রেরক মোবাইল/অ্যাকাউন্ট নম্বর <span className="text-rose-400">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={senderNumber}
+                        onChange={(e) => setSenderNumber(e.target.value)}
+                        placeholder="০১xxxxxxxxx অথবা ব্যাংক অ্যাকাউন্ট নম্বর"
+                        className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-teal-500 focus:outline-none"
+                      />
+                    </div>
 
-                      const nagadNum = paymentSettings?.nagad?.merchant?.number || paymentSettings?.nagad?.personal?.number || '01306908115';
-                      const nagadAccType = paymentSettings?.nagad?.merchant?.number ? 'Merchant' : (paymentSettings?.nagad?.personal?.accountType || 'Personal');
+                    <div>
+                      <label className="text-xs font-bold text-slate-300 block mb-1">
+                        ট্রানজেকশন আইডি / ব্যাংক রেফারেন্স (TrxID) <span className="text-rose-400">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={trxId}
+                        onChange={(e) => setTrxId(e.target.value)}
+                        placeholder="যেমন: 9J7A6K9L বা রেফারেন্স নম্বর"
+                        className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono uppercase focus:border-teal-500 focus:outline-none"
+                      />
+                    </div>
 
-                      const rocketNum = paymentSettings?.rocket?.personal?.number || '01306908115-8';
-                      const rocketAccType = paymentSettings?.rocket?.personal?.accountType || 'Personal';
+                    <div>
+                      <label className="text-xs font-bold text-slate-300 block mb-1">
+                        অতিরিক্ত নোট (ঐচ্ছিক):
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentNote}
+                        onChange={(e) => setPaymentNote(e.target.value)}
+                        placeholder="প্রয়োজনে পেমেন্টের সময় বা কোনো নোট লিখুন"
+                        className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs focus:border-teal-500 focus:outline-none"
+                      />
+                    </div>
 
-                      const firstBankAcc = paymentSettings?.bankTransfer?.accounts?.[0];
-                      const bName = firstBankAcc?.bankName || 'ব্যাংক ট্রান্সফার';
-                      const bAccName = firstBankAcc?.accountName || 'দোকানদার';
-                      const bAccNum = firstBankAcc?.accountNumber || '১২৩৪৫৬৭৮৯০';
-                      const bBranch = firstBankAcc?.branchName;
-
-                      return (
-                        <>
-                          {paymentMethod === 'bkash' && (
-                            <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                              <div>
-                                <span className="text-slate-400 text-[11px] block">
-                                  বিকাশ নম্বর ({bkashAccType}):
-                                </span>
-                                <strong className="text-sm font-mono text-pink-400">
-                                  {bkashNum}
-                                </strong>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(bkashNum);
-                                  onShowToast('📋 বিকাশ নম্বর কপি হয়েছে');
-                                }}
-                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>কপি</span>
-                              </button>
-                            </div>
-                          )}
-
-                          {paymentMethod === 'nagad' && (
-                            <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                              <div>
-                                <span className="text-slate-400 text-[11px] block">
-                                  নগদ নম্বর ({nagadAccType}):
-                                </span>
-                                <strong className="text-sm font-mono text-orange-400">
-                                  {nagadNum}
-                                </strong>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(nagadNum);
-                                  onShowToast('📋 নগদ নম্বর কপি হয়েছে');
-                                }}
-                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>কপি</span>
-                              </button>
-                            </div>
-                          )}
-
-                          {paymentMethod === 'rocket' && (
-                            <div className="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                              <div>
-                                <span className="text-slate-400 text-[11px] block">
-                                  রকেট নম্বর ({rocketAccType}):
-                                </span>
-                                <strong className="text-sm font-mono text-purple-400">
-                                  {rocketNum}
-                                </strong>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(rocketNum);
-                                  onShowToast('📋 রকেট নম্বর কপি হয়েছে');
-                                }}
-                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] flex items-center gap-1 cursor-pointer"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>কপি</span>
-                              </button>
-                            </div>
-                          )}
-
-                          {paymentMethod === 'bank' && (
-                            <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800 space-y-1">
-                              <div className="flex items-center gap-2">
-                                <Building className="w-4 h-4 text-emerald-400" />
-                                <span className="font-bold text-white text-xs">
-                                  {bName}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-300 space-y-0.5">
-                                <p>অ্যাকাউন্ট নাম: <strong>{bAccName}</strong></p>
-                                <p>অ্যাকাউন্ট নম্বর: <strong className="font-mono text-emerald-400">{bAccNum}</strong></p>
-                                {bBranch && <p>ব্রাঞ্চ: {bBranch}</p>}
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      );
-                    })()}
-
-                    <p className="text-[11px] text-slate-400">
-                      উপরের নম্বরে <strong>৳{selectedPkg.price}</strong> পাঠিয়ে নিচের বক্সে আপনার পাঠানো নম্বর ও TrxID লিখে সাবমিট করুন।
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1">
-                      আপনার প্রেরক মোবাইল/অ্যাকাউন্ট নম্বর:
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={senderNumber}
-                      onChange={(e) => setSenderNumber(e.target.value)}
-                      placeholder="০১xxxxxxxxx"
-                      className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-teal-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-300 block mb-1">
-                      ট্রানজেকশন আইডি (TrxID):
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={trxId}
-                      onChange={(e) => setTrxId(e.target.value)}
-                      placeholder="যেমন: 9J7A6K9L"
-                      className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono uppercase focus:border-teal-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPkg(null)}
-                      className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
-                    >
-                      ফিরে যান
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isPurchasing}
-                      className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-lg shadow-emerald-600/30"
-                    >
-                      {isPurchasing ? 'জমা হচ্ছে...' : 'পেমেন্ট সাবমিট করুন'}
-                    </button>
-                  </div>
-                </form>
-              )}
+                    <div className="flex items-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPkg(null)}
+                        className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        ফিরে যান
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isPurchasing}
+                        className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-lg shadow-emerald-600/30 disabled:opacity-50"
+                      >
+                        {isPurchasing ? 'রিকোয়েস্ট পাঠানো হচ্ছে...' : 'পেমেন্ট রিকোয়েস্ট পাঠান'}
+                      </button>
+                    </div>
+                  </form>
                 </div>
               )}
             </div>

@@ -165,7 +165,7 @@ export async function ensureUserDoc(userId: string, defaults?: Partial<Record<st
     address: defaults?.address || 'বাংলাদেশ',
     role: defaults?.role || 'user',
     status: defaults?.status || 'active',
-    smsBalance: typeof defaults?.smsBalance === 'number' ? defaults.smsBalance : 10,
+    smsBalance: typeof defaults?.smsBalance === 'number' ? defaults.smsBalance : 0,
     subscriptionPlan: 'ফ্রি আনলিমিটেড',
     subscriptionStatus: 'active',
     subscriptionExpiresAt: now + 36500 * 86400000,
@@ -360,6 +360,18 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           updatedAt: now,
         },
       },
+      {
+        id: 'system_sms_gateway',
+        data: {
+          provider: 'bulksmsbd',
+          apiKey: process.env.BULKSMSBD_API_KEY || process.env.SMS_API_KEY || 'NOhILJCtx0DZJWCRBODB',
+          senderId: process.env.SMS_SENDER_ID || '8809648910696',
+          username: process.env.SMS_USERNAME || '',
+          customUrl: process.env.SMS_GATEWAY_URL || '',
+          isEnabled: true,
+          migratedBulksms20261206: true,
+        },
+      },
     ];
 
     for (const cfg of defaultConfigs) {
@@ -372,6 +384,27 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           updatedAt: now,
           updatedBy: 'system',
         });
+      } else if (cfg.id === 'system_sms_gateway') {
+        const existingDoc = cfgSnap.data();
+        const existingData = existingDoc?.data || {};
+        if (!existingData.migratedBulksms20261206) {
+          await cfgRef.set(
+            {
+              id: cfg.id,
+              data: {
+                ...existingData,
+                provider: 'bulksmsbd',
+                apiKey: process.env.BULKSMSBD_API_KEY || process.env.SMS_API_KEY || 'NOhILJCtx0DZJWCRBODB',
+                senderId: process.env.SMS_SENDER_ID || '8809648910696',
+                isEnabled: true,
+                migratedBulksms20261206: true,
+              },
+              updatedAt: now,
+              updatedBy: 'system',
+            },
+            { merge: true }
+          );
+        }
       } else if (cfg.id === 'system_ad_settings') {
         const existingDoc = cfgSnap.data();
         const existingData = existingDoc?.data || {};

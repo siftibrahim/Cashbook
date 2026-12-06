@@ -418,16 +418,28 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
                     {/* Details Grid */}
                     <div className="grid grid-cols-2 gap-2 p-2.5 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-xs mb-4">
                       <div>
-                        <span className="text-[10px] text-slate-500 block">মোবাইল নম্বর</span>
+                        <span className="text-[10px] text-slate-500 block">প্রেরক নম্বর / অ্যাকাউন্ট</span>
                         <span className="font-mono text-slate-300 flex items-center gap-1">
                           <Phone className="w-3 h-3 text-indigo-400" />
-                          {p.userPhone}
+                          {p.senderNumber || p.userPhone}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 block">পেমেন্ট মেথড</span>
-                        <span className="font-bold text-slate-300 uppercase">
-                          {p.paymentMethod}
+                        <span className="text-[10px] text-slate-500 block">পেমেন্ট মাধ্যম</span>
+                        <span className="font-bold text-slate-300">
+                          {p.paymentMethod === 'bkash'
+                            ? 'বিকাশ (bKash)'
+                            : p.paymentMethod === 'nagad'
+                            ? 'নগদ (Nagad)'
+                            : p.paymentMethod === 'rocket'
+                            ? 'রকেট (Rocket)'
+                            : p.paymentMethod === 'upay'
+                            ? 'উপায় (Upay)'
+                            : p.paymentMethod === 'bank' || p.paymentMethod === 'other_banking'
+                            ? 'ব্যাংকিং / ব্যাংক'
+                            : p.paymentMethod === 'bangla_qr'
+                            ? 'বাংলা QR'
+                            : p.paymentMethod}
                         </span>
                       </div>
                       <div className="col-span-2">
@@ -436,6 +448,18 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
                           {p.trxId || 'N/A'}
                         </span>
                       </div>
+                      {p.bankDetails?.bankName && (
+                        <div className="col-span-2">
+                          <span className="text-[10px] text-slate-500 block">ব্যাংক / ব্যাংকিং চ্যানেল</span>
+                          <span className="font-bold text-emerald-300">{p.bankDetails.bankName}</span>
+                        </div>
+                      )}
+                      {p.bankDetails?.note && (
+                        <div className="col-span-2">
+                          <span className="text-[10px] text-slate-500 block">ইউজারের নোট</span>
+                          <span className="text-slate-300 text-[11px]">{p.bankDetails.note}</span>
+                        </div>
+                      )}
                       <div className="col-span-2 flex items-center gap-1 text-[11px] text-slate-400 mt-1">
                         <Calendar className="w-3 h-3 text-slate-500" />
                         <span>
@@ -519,7 +543,7 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
           {/* User Balances Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredUsers.map((u) => {
-              const currentSms = u.smsBalance !== undefined ? u.smsBalance : 10;
+              const currentSms = u.smsBalance !== undefined ? u.smsBalance : 0;
               return (
                 <div
                   key={u.id}
@@ -892,7 +916,7 @@ export const SmsPurchasesTab: React.FC<SmsPurchasesTabProps> = ({
                   {selectedUser.name} ({selectedUser.shopName})
                 </p>
                 <p className="text-[11px] text-teal-300 font-bold mt-0.5">
-                  বর্তমান ব্যালেন্স: {selectedUser.smsBalance ?? 10}টি SMS
+                  বর্তমান ব্যালেন্স: {selectedUser.smsBalance ?? 0}টি SMS
                 </p>
               </div>
             </div>

@@ -177,38 +177,9 @@ export const INITIAL_PAYMENT_SETTINGS: SystemPaymentSettings = {
       },
     ],
   },
-  gateways: [
-    {
-      gatewayId: 'bkash_direct',
-      name: 'bKash Official Direct Gateway (Tokenized)',
-      isEnabled: false,
-      isLive: false,
-      notes: 'অফিসিয়াল bKash Merchant API দিয়ে অটোমেটিক চেকআউট ও পেমেন্ট ভেরিফিকেশন।',
-    },
-    {
-      gatewayId: 'nagad_direct',
-      name: 'Nagad Official Direct Gateway',
-      isEnabled: false,
-      isLive: false,
-      notes: 'নগদ অফিসিয়াল গেটওয়ে ইন্টিগ্রেশন।',
-    },
-    {
-      gatewayId: 'sslcommerz',
-      name: 'SSLCommerz Multi-Gateway (Cards, NetBanking, MFS)',
-      isEnabled: false,
-      isLive: false,
-      notes: 'ভিসা, মাস্টারকার্ড, এমেক্স ও সকল ব্যাংকিং চ্যানেল সাপোর্ট।',
-    },
-  ],
-  paymently: {
-    isEnabled: true,
-    baseUrl: 'https://twinghisabi.paymently.io/api',
-    apiKey: 'r5y3NpBqR9NOlVf8qUmaQm3VaO6GtzkvpQlrr0iC',
-    isConfigured: true,
-    isSandbox: false,
-  },
+  gateways: [],
   updatedAt: Date.now(),
-  updatedBy: 'admin@twing.com',
+  updatedBy: 'super_admin',
 };
 
 const NOW = Date.now();

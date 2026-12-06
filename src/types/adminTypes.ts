@@ -339,9 +339,9 @@ export const ALL_STAFF_PERMISSION_CATEGORIES: StaffPermissionCategory[] = [
     ],
   },
   {
-    categoryName: 'পেমেন্ট গেটওয়ে ও চ্যানেল সেটিংস',
+    categoryName: 'পেমেন্ট চ্যানেল সেটিংস',
     permissions: [
-      { key: 'payment_settings_manage', label: 'পেমেন্ট চ্যানেল সেটিংস', description: 'এসএমএস কেনার জন্য বিকাশ, নগদ, রকেট, বাংলা কিউআর ও পেমেন্টলি কনফিগার করতে পারবে' },
+      { key: 'payment_settings_manage', label: 'পেমেন্ট চ্যানেল সেটিংস', description: 'এসএমএস কেনার জন্য বিকাশ, নগদ, রকেট, উপায়, ব্যাংকিং ও বাংলা কিউআর নম্বর কনফিগার করতে পারবে' },
     ],
   },
   {
@@ -480,12 +480,23 @@ export interface SmsPurchaseRecord {
   userId: string;
   userName: string;
   userPhone: string;
+  senderNumber?: string;
+  accountPhone?: string;
   shopName: string;
+  packageName?: string;
   smsCount: number;
   amount: number;
   paymentMethod: string;
+  bankDetails?: {
+    bankName?: string;
+    accountName?: string;
+    accountNumber?: string;
+    branchName?: string;
+    note?: string;
+  } | null;
   trxId: string;
-  status: 'pending' | 'confirmed' | 'approved' | 'rejected';
+  status: 'pending' | 'confirmed' | 'approved' | 'rejected' | 'cancelled';
+  rejectedReason?: string;
   createdAt: number;
   approvedAt?: number | null;
 }

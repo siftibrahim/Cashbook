@@ -18,8 +18,8 @@ const DEFAULT_SMS_SETTINGS: SmsGatewaySettings = {
     process.env.SMS_API_KEY ||
     process.env.ALPHASMS_API_KEY ||
     process.env.GREENWEB_SMS_TOKEN ||
-    'Y089wZ59dD79Q9c2uQ6u',
-  senderId: process.env.SMS_SENDER_ID || '8809617623370',
+    'NOhILJCtx0DZJWCRBODB',
+  senderId: process.env.SMS_SENDER_ID || '8809648910696',
   username: process.env.SMS_USERNAME || '',
   customUrl: process.env.SMS_GATEWAY_URL || '',
   isEnabled: true,
@@ -71,6 +71,25 @@ export async function getServerPublicIp(): Promise<string> {
   return 'N/A';
 }
 
+export async function getSuperAdminNotificationPhone(): Promise<string> {
+  try {
+    const [adminSnap, secCfg] = await Promise.all([
+      col(COLLECTIONS.USERS).doc('usr_super_admin').get(),
+      getSystemConfig<any>('super_admin_security'),
+    ]);
+    const row = adminSnap.exists ? adminSnap.data() || {} : {};
+    const phone = normalizePhone(
+      String(row.phone || secCfg?.phone || process.env.SUPER_ADMIN_PHONE || '01306908115')
+    );
+    if (phone && phone.length >= 11) {
+      return phone;
+    }
+  } catch (err: any) {
+    console.warn('⚠️ Failed to resolve Super Admin notification phone:', err?.message || err);
+  }
+  return normalizePhone(process.env.SUPER_ADMIN_PHONE || '01306908115') || '01306908115';
+}
+
 export async function getSmsGatewaySettings(): Promise<SmsGatewaySettings> {
   const stored = await getSystemConfig<Partial<SmsGatewaySettings>>('system_sms_gateway');
   if (stored && typeof stored === 'object') {
@@ -84,7 +103,50 @@ export async function getSmsGatewaySettings(): Promise<SmsGatewaySettings> {
 }
 
 export async function saveSmsGatewaySettings(settings: SmsGatewaySettings, updatedBy = 'super_admin'): Promise<void> {
-  await setSystemConfig('system_sms_gateway', settings, updatedBy);
+  await setSystemConfig(
+    'system_sms_gateway',
+    { ...settings, migratedBulksms20261206: true },
+    updatedBy
+  );
+}
+
+export async function getSmsGatewayBalance(): Promise<{
+  success: boolean;
+  balance?: string | number;
+  raw?: any;
+  error?: string;
+}> {
+  const settings = await getSmsGatewaySettings();
+  if (!settings.apiKey) {
+    return { success: false, error: 'API Key অনুপস্থিত' };
+  }
+  if (settings.provider !== 'bulksmsbd') {
+    return { success: false, error: 'শুধুমাত্র BulkSMSBD ব্যালেন্স চেক সাপোর্টেড' };
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const params = new URLSearchParams({ api_key: settings.apiKey });
+    const resp = await fetch(`https://bulksmsbd.net/api/getBalanceApi?${params.toString()}`, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const text = await resp.text();
+    let parsed: any = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // keep raw text
+    }
+    const bal = parsed?.balance ?? parsed?.data?.balance ?? parsed?.Balance;
+    if (resp.ok && bal !== undefined && bal !== null) {
+      return { success: true, balance: bal, raw: parsed };
+    }
+    return { success: false, raw: parsed, error: parsed?.error_message || 'ব্যালেন্স পাওয়া যায়নি' };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'গেটওয়ে সংযোগ ব্যর্থ হয়েছে' };
+  }
 }
 
 /**
@@ -153,7 +215,7 @@ export async function sendSmsNotification(
         api_key: settings.apiKey,
         type: 'text',
         number: target88,
-        senderid: settings.senderId || '8809617623370',
+        senderid: settings.senderId || '8809648910696',
         message,
       });
       resp = await fetch(`https://bulksmsbd.net/api/smsapi?${params.toString()}`, {

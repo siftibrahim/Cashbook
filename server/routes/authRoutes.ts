@@ -756,7 +756,7 @@ router.post('/register', async (req, res) => {
       lastActiveAt: now,
       totalCustomers: 0,
       totalTransactions: 0,
-      smsBalance: 10,
+      smsBalance: 0,
       isOnlineStoreAllowed: false,
       onlineStoreStatus: 'disabled',
     });
@@ -782,8 +782,8 @@ router.post('/register', async (req, res) => {
       .doc(notifId)
       .set({
         id: notifId,
-        title: '🎉 স্বাগতম ও ১০টি ফ্রি এসএমএস',
-        message: `স্বাগতম ${cleanName}! TWING হিসাবি অ্যাপে আপনার একাউন্টে ১০টি ফ্রি বাকি তাগাদার SMS যুক্ত করা হয়েছে। এখনই গ্রাহকদের বাকি তাগাদা পাঠান।`,
+        title: '🎉 স্বাগতম TWING হিসাবিতে',
+        message: `স্বাগতম ${cleanName}! TWING হিসাবি অ্যাপে আপনার একাউন্ট সফলভাবে তৈরি হয়েছে। প্রয়োজনে ম্যানুয়াল পেমেন্টের মাধ্যমে SMS প্যাকেজ কিনতে পারবেন।`,
         type: 'success',
         target: 'specific',
         targetUserId: userId,
@@ -823,7 +823,7 @@ router.post('/register', async (req, res) => {
         subscriptionPlan: initialPlanName,
         subscriptionStatus: initialStatus,
         subscriptionExpiresAt,
-        smsBalance: 10,
+        smsBalance: 0,
       },
     });
   } catch (err: any) {

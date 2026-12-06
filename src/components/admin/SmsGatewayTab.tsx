@@ -300,7 +300,7 @@ export const SmsGatewayTab: React.FC<SmsGatewayTabProps> = ({ onShowToast }) => 
                   type="text"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={hasApiKey ? 'নতুন API Key দিয়ে পরিবর্তন করতে এখানে লিখুন' : 'যেমন: NOhILJCtx0DZJWCRBODB...'}
+                  placeholder={hasApiKey ? 'নতুন API Key দিয়ে পরিবর্তন করতে এখানে লিখুন' : 'আপনার BulkSMSBD / Gateway API Key লিখুন'}
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono"
                 />
               </div>

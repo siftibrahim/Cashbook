@@ -592,7 +592,7 @@ export const AdminDashboardOverview: React.FC<AdminDashboardOverviewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-white">সাম্প্রতিক SMS পেমেন্ট রিকোয়েস্ট</h3>
-                  <p className="text-[11px] text-slate-400">বিকাশ/নগদ/রকেট/ব্যাংক ও Paymently</p>
+                  <p className="text-[11px] text-slate-400">বিকাশ, নগদ, রকেট, উপায় ও ব্যাংকিং (ম্যানুয়াল)</p>
                 </div>
               </div>
               <button

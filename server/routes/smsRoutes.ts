@@ -16,8 +16,8 @@ import {
   getEffectiveTenantUserId,
   isFieldOfficer,
 } from '../authMiddleware';
-import { sendSmsNotification, normalizePhone } from '../services/smsService';
-import { PaymentlyService } from '../services/paymentlyService';
+import { sendSmsNotification, normalizePhone, getSuperAdminNotificationPhone } from '../services/smsService';
+import { realtimeEvents } from '../services/realtimeEvents';
 
 const router = Router();
 
@@ -559,45 +559,29 @@ router.post('/tagada-templates', async (req: AuthenticatedRequest, res: Response
 
 /**
  * POST /api/sms/checkout
- * Initiates automated payment gateway checkout (Paymently / Live Gateway) for chosen SMS package
+ * Automated live/sandbox checkout is permanently disabled. Manual payment + Super Admin verification is required.
  */
-router.post('/checkout', authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    if (isFieldOfficer(req.user)) {
-      return res.status(403).json({ error: 'এসএমএস প্যাকেজ শুধুমাত্র মূল প্রতিষ্ঠান মালিক ক্রয় করতে পারবেন' });
-    }
-    const userId = getEffectiveTenantUserId(req.user);
-    if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
-
-    const { packageId, gatewayId } = req.body;
-    if (!packageId) return res.status(400).json({ error: 'এসএমএস প্যাকেজ আইডি আবশ্যক' });
-
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-    const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
-    const appBaseUrl = `${protocol}://${host}`;
-
-    const checkout = await PaymentlyService.createCheckout({
-      type: 'sms',
-      packageId,
-      userId,
-      userEmail: req.user?.email,
-      userName: req.user?.name,
-      userPhone: req.user?.phone,
-      shopName: req.user?.shopName,
-      appBaseUrl,
-      gatewayId,
-    });
-
-    return res.json(checkout);
-  } catch (err: any) {
-    console.error('SMS Gateway Checkout Error:', err);
-    return res.status(400).json({ error: err.message || 'এসএমএস পেমেন্ট গেটওয়ে সেশন তৈরিতে ত্রুটি হয়েছে' });
-  }
+router.post('/checkout', authenticateUser, async (_req: AuthenticatedRequest, res: Response) => {
+  return res.status(410).json({
+    error:
+      'লাইভ পেমেন্ট গেটওয়ে বন্ধ রয়েছে। শুধুমাত্র বিকাশ, নগদ, রকেট, উপায় বা ব্যাংকিংয়ের মাধ্যমে ম্যানুয়াল পেমেন্ট রিকোয়েস্ট পাঠান — সুপার অ্যাডমিন যাচাই করে অনুমোদন দিলে ব্যালেন্স যোগ হবে।',
+  });
 });
+
+const ALLOWED_MANUAL_SMS_METHODS = new Set([
+  'bkash',
+  'nagad',
+  'rocket',
+  'upay',
+  'bank',
+  'other_banking',
+  'bangla_qr',
+]);
 
 /**
  * POST /api/sms/purchase
- * User submits an SMS pack order with payment details
+ * User submits a manual SMS pack order (bKash, Nagad, Rocket, Upay, Bank / Other Banking).
+ * SMS balance is NEVER added here — only after Super Admin manually verifies receipt of payment.
  */
 router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -607,25 +591,39 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
     const userId = getEffectiveTenantUserId(req.user);
     if (!userId) return res.status(401).json({ error: 'লগইন করুন' });
 
-    const { packageId, paymentMethod, trxId, senderNumber } = req.body;
+    const { packageId, paymentMethod, trxId, senderNumber, bankDetails, bankingChannel } = req.body || {};
     const dynamicPackages = await getDynamicSmsPackages();
     const pack = dynamicPackages.find((p: any) => p.id === packageId);
     if (!pack) {
       return res.status(400).json({ error: 'অবৈধ এসএমএস প্যাকেজ' });
     }
-    if (!trxId || !paymentMethod) {
-      return res.status(400).json({ error: 'পেমেন্ট মাধ্যম এবং TrxID প্রদান করুন' });
+
+    const normalizedMethod = String(paymentMethod || '').trim().toLowerCase();
+    if (!ALLOWED_MANUAL_SMS_METHODS.has(normalizedMethod)) {
+      return res.status(400).json({
+        error: 'সঠিক পেমেন্ট মাধ্যম (বিকাশ, নগদ, রকেট, উপায় বা ব্যাংকিং) নির্বাচন করুন',
+      });
     }
 
-    const normalizedTrx = String(trxId).trim().toLowerCase();
+    const cleanTrx = String(trxId || '').trim();
+    const cleanSender = String(senderNumber || '').trim();
+    if (!cleanTrx || !cleanSender) {
+      return res.status(400).json({ error: 'প্রেরক নম্বর/অ্যাকাউন্ট নম্বর এবং ট্রানজেকশন আইডি (TrxID) প্রদান করুন' });
+    }
+
+    const normalizedTrx = cleanTrx.toLowerCase();
     const purchasesSnap = await col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', userId).get();
     const duplicateTrx = purchasesSnap.docs.find((d) => {
       const data = d.data() || {};
-      return String(data.trxId || '').trim().toLowerCase() === normalizedTrx && data.status !== 'rejected' && data.status !== 'cancelled';
+      return (
+        String(data.trxId || '').trim().toLowerCase() === normalizedTrx &&
+        data.status !== 'rejected' &&
+        data.status !== 'cancelled'
+      );
     });
     if (duplicateTrx) {
       return res.status(400).json({
-        error: `এই TrxID (${String(trxId).trim()}) দিয়ে ইতিমধ্যে একটি অনুরোধ জমা দেওয়া হয়েছে!`,
+        error: `এই TrxID (${cleanTrx}) দিয়ে ইতিমধ্যে একটি অনুরোধ জমা দেওয়া হয়েছে!`,
       });
     }
 
@@ -634,28 +632,93 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
       phone: req.user?.phone,
       email: req.user?.email,
       shopName: req.user?.shopName,
+      smsBalance: 0,
     });
+
+    const sanitizedBankDetails =
+      bankDetails && typeof bankDetails === 'object'
+        ? {
+            bankName: String(bankDetails.bankName || bankingChannel || '').trim().slice(0, 120),
+            accountName: String(bankDetails.accountName || '').trim().slice(0, 120),
+            accountNumber: String(bankDetails.accountNumber || '').trim().slice(0, 60),
+            branchName: String(bankDetails.branchName || '').trim().slice(0, 100),
+            note: String(bankDetails.note || '').trim().slice(0, 240),
+          }
+        : bankingChannel
+        ? { bankName: String(bankingChannel).trim().slice(0, 120) }
+        : undefined;
 
     const purchaseId = 'smspay_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
     const now = Date.now();
+    const isBankLike = normalizedMethod === 'bank' || normalizedMethod === 'other_banking';
 
-    await col(COLLECTIONS.SMS_PURCHASES).doc(purchaseId).set({
+    const purchaseRecord = {
       id: purchaseId,
       userId,
       userName: userDoc.name || req.user?.name || 'User',
-      userPhone: senderNumber || userDoc.phone || req.user?.phone || '',
+      userPhone: cleanSender || userDoc.phone || req.user?.phone || '',
+      senderNumber: cleanSender,
+      accountPhone: userDoc.phone || req.user?.phone || '',
       shopName: userDoc.shopName || req.user?.shopName || 'Shop',
+      packageId: pack.id,
+      packageName: pack.name,
       smsCount: Number(pack.smsCount),
       amount: Number(pack.price),
-      paymentMethod,
-      trxId: String(trxId).trim(),
+      paymentMethod: normalizedMethod,
+      paymentMode: isBankLike ? 'bank_transfer' : 'manual_mfs',
+      ...(sanitizedBankDetails ? { bankDetails: sanitizedBankDetails } : {}),
+      trxId: cleanTrx,
       status: 'pending',
+      isCredited: false,
       createdAt: now,
-    });
+    };
+
+    await col(COLLECTIONS.SMS_PURCHASES).doc(purchaseId).set(purchaseRecord);
+
+    realtimeEvents.broadcastToAdmins('sms_purchase_created', purchaseRecord);
+
+    // Send instant SMS notification to Super Admin's mobile phone about the payment request
+    const methodLabelMap: Record<string, string> = {
+      bkash: 'বিকাশ',
+      nagad: 'নগদ',
+      rocket: 'রকেট',
+      upay: 'উপায়',
+      bank: 'ব্যাংকিং',
+      other_banking: 'ব্যাংকিং',
+      bangla_qr: 'বাংলা QR',
+    };
+    const safeShop = sanitizeSmsPlaceholder(purchaseRecord.shopName || purchaseRecord.userName, 24) || 'দোকান';
+    const bankLabel = sanitizedBankDetails?.bankName
+      ? sanitizeSmsPlaceholder(sanitizedBankDetails.bankName, 24)
+      : '';
+    const methodLabel =
+      bankLabel && isBankLike ? bankLabel : methodLabelMap[normalizedMethod] || normalizedMethod;
+    const safeSender = sanitizeSmsPlaceholder(cleanSender, 22);
+    const safeTrx = sanitizeSmsPlaceholder(cleanTrx, 26);
+
+    const adminAlertSms =
+      `Twing খাতা পেমেন্ট রিকোয়েস্ট: ${safeShop} - ৳${purchaseRecord.amount} (${purchaseRecord.smsCount} SMS), ` +
+      `মাধ্যম: ${methodLabel}, নম্বর: ${safeSender}, TrxID: ${safeTrx}। প্যানেল থেকে যাচাই করুন।`;
+
+    try {
+      const superAdminPhone = await getSuperAdminNotificationPhone();
+      const adminAlertRes = await sendSmsNotification(superAdminPhone, adminAlertSms);
+      await col(COLLECTIONS.SMS_PURCHASES)
+        .doc(purchaseId)
+        .set({ adminSmsNotified: Boolean(adminAlertRes.success) }, { merge: true })
+        .catch(() => {});
+      if (!adminAlertRes.success) {
+        console.warn(`⚠️ Super Admin SMS alert failed for ${purchaseId}:`, adminAlertRes.error || adminAlertRes.message);
+      }
+    } catch (smsErr: any) {
+      console.warn(`⚠️ Super Admin SMS alert exception for ${purchaseId}:`, smsErr?.message || smsErr);
+    }
 
     return res.json({
-      message: '✅ আপনার এসএমএস প্যাকেজ ক্রয়ের অনুরোধ গ্রহণ করা হয়েছে! অ্যাডমিন দ্রুত যাচাই করে ব্যালেন্স যুক্ত করবেন।',
+      message:
+        '✅ আপনার পেমেন্ট রিকোয়েস্ট সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে! সুপার অ্যাডমিন পেমেন্ট যাচাই করে ভেরিফাই করলে আপনার একাউন্টে SMS ব্যালেন্স যোগ হবে।',
       purchaseId,
+      status: 'pending',
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -674,6 +737,7 @@ router.get('/my-purchases', async (req: AuthenticatedRequest, res: Response) => 
     const snap = await col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', userId).get();
     const purchases = snap.docs
       .map((d) => docToObject(d)!)
+      .filter((row) => row.status !== 'initiated')
       .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
       .slice(0, 50)
       .map((row) => ({
@@ -681,12 +745,16 @@ router.get('/my-purchases', async (req: AuthenticatedRequest, res: Response) => 
         userId: row.userId,
         userName: row.userName,
         userPhone: row.userPhone,
+        senderNumber: row.senderNumber || row.userPhone,
         shopName: row.shopName,
+        packageName: row.packageName || `${Number(row.smsCount || 0)}টি SMS প্যাকেজ`,
         smsCount: Number(row.smsCount || 0),
         amount: Number(row.amount || 0),
         paymentMethod: row.paymentMethod,
+        bankDetails: row.bankDetails || null,
         trxId: row.trxId,
         status: row.status,
+        rejectedReason: row.rejectedReason || '',
         createdAt: Number(row.createdAt || 0),
         approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
       }));
