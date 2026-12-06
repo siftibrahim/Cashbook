@@ -14,6 +14,7 @@ import {
   ChevronRight,
   MessageSquare,
   Store,
+  History,
 } from 'lucide-react';
 import {
   getActivePlatformConfig,
@@ -36,6 +37,7 @@ interface NavbarProps {
   onOpenNotifications?: () => void;
   onOpenPermissions?: () => void;
   onOpenSms?: () => void;
+  onOpenFullHistory?: () => void;
   unreadNotificationsCount?: number;
   smsBalance?: number;
   isFieldOfficer?: boolean;
@@ -49,6 +51,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenNotifications,
   onOpenPermissions,
   onOpenSms,
+  onOpenFullHistory,
   unreadNotificationsCount = 0,
   smsBalance,
   isFieldOfficer = false,
@@ -342,6 +345,33 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </div>
                     </div>
                     <ChevronRight className="w-4 h-4 text-teal-400 group-hover:translate-x-0.5 transition" />
+                  </button>
+                )}
+
+                {/* Full Transaction, SMS & Document History */}
+                {onOpenFullHistory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      onOpenFullHistory();
+                    }}
+                    className="w-full p-3 rounded-2xl bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 text-left flex items-center justify-between transition cursor-pointer group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded-xl bg-slate-800 text-amber-400">
+                        <History className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold text-white block">
+                          সকল লেনদেন ও এসএমএস হিস্ট্রি
+                        </span>
+                        <span className="text-[10px] text-slate-400 block">
+                          বিক্রি, আয়-ব্যয়, SMS ডকুমেন্ট ও লগ
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:translate-x-0.5 transition" />
                   </button>
                 )}
 

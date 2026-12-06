@@ -23,6 +23,7 @@ import {
   LogIn,
   Send,
   Wrench,
+  History,
 } from 'lucide-react';
 import { adminApi } from '../../services/apiService';
 import { BUSINESS_CATEGORIES, normalizeBusinessCategory } from '../../utils/businessProfile';
@@ -51,6 +52,7 @@ interface UserManagementTabProps {
     tempPin?: string;
     message: string;
   }>;
+  onOpenUserHistory?: (phone: string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -67,6 +69,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   onDeleteUser,
   onResetPassword,
   onResetUserPasswordSms,
+  onOpenUserHistory,
   onShowToast,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -694,6 +697,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     <Eye className="w-4 h-4" />
                   </button>
 
+                  {onOpenUserHistory && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenUserHistory(user.phone || user.id)}
+                      title="এই ইউজারের সকল লেনদেন, SMS ক্রয় ও মেসেজ হিস্ট্রি দেখুন"
+                      className="px-2.5 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-sm"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>হিস্ট্রি</span>
+                    </button>
+                  )}
+
                   {/* Send Direct Notification */}
                   <button
                     type="button"
@@ -987,6 +1002,20 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                   )}
                   <span>প্রোফাইল ও ব্যালেন্স মেরামত</span>
                 </button>
+                {onOpenUserHistory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const phoneOrId = viewUser.phone || viewUser.id;
+                      setViewUser(null);
+                      onOpenUserHistory(phoneOrId);
+                    }}
+                    className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>সকল লেনদেন ও SMS হিস্ট্রি</span>
+                  </button>
+                )}
               </div>
               <button
                 type="button"

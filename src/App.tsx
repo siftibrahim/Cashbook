@@ -112,6 +112,7 @@ const AdminPanel = lazy(() => import('./components/admin/AdminPanel').then((m) =
 const QrGeneratorModal = lazy(() => import('./components/qr/QrGeneratorModal').then((m) => ({ default: m.QrGeneratorModal })));
 const ProductScannerModal = lazy(() => import('./components/scanner/ProductScannerModal').then((m) => ({ default: m.ProductScannerModal })));
 const SupplierLedgerModal = lazy(() => import('./components/SupplierLedgerModal').then((m) => ({ default: m.SupplierLedgerModal })));
+const UserFullHistoryModal = lazy(() => import('./components/UserFullHistoryModal').then((m) => ({ default: m.UserFullHistoryModal })));
 import {
   subscribeToUserSupportMessages,
   subscribeToAnnouncements,
@@ -201,6 +202,7 @@ export const App: React.FC = () => {
   const [smsCustomerName, setSmsCustomerName] = useState('');
   const [smsDueAmount, setSmsDueAmount] = useState<number | undefined>(undefined);
   const [smsActiveTab, setSmsActiveTab] = useState<'send' | 'packages' | 'history'>('send');
+  const [isFullHistoryModalOpen, setIsFullHistoryModalOpen] = useState(false);
 
   // QR Generator state
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
@@ -2705,6 +2707,7 @@ export const App: React.FC = () => {
                   ? undefined
                   : () => handleOpenSms()
               }
+              onOpenFullHistory={() => setIsFullHistoryModalOpen(true)}
               unreadNotificationsCount={unreadNotificationsCount}
               smsBalance={userSmsBalance}
               isFieldOfficer={isFieldOfficer}
@@ -2837,6 +2840,7 @@ export const App: React.FC = () => {
                                 onOpenAnalytics={() => setIsAnalyticsModalOpen(true)}
                                 onOpenCashbook={() => setIsCashbookModalOpen(true)}
                                 onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                                onOpenFullHistory={() => setIsFullHistoryModalOpen(true)}
                                 onOpenSettings={() => setIsSettingsModalOpen(true)}
                                 onOpenSuppliers={() => setIsSupplierModalOpen(true)}
                                 onSelectCustomer={(id) => setActiveCustomerId(id)}
@@ -2872,6 +2876,7 @@ export const App: React.FC = () => {
                                 onOpenCashbook={() => setIsCashbookModalOpen(true)}
                                 onOpenReport={() => setIsReportModalOpen(true)}
                                 onOpenSalesHistory={() => setIsSalesHistoryModalOpen(true)}
+                                onOpenFullHistory={() => setIsFullHistoryModalOpen(true)}
                                 onOpenSettings={() => setIsSettingsModalOpen(true)}
                                 expenses={expenses}
                                 products={products}
@@ -3109,6 +3114,7 @@ export const App: React.FC = () => {
                     setIsReportModalOpen(false);
                     setIsAnalyticsModalOpen(false);
                     setIsSalesHistoryModalOpen(false);
+                    setIsFullHistoryModalOpen(false);
                     setIsSettingsModalOpen(false);
                     setIsNotificationModalOpen(false);
                     setIsPermissionsModalOpen(false);
@@ -3335,8 +3341,27 @@ export const App: React.FC = () => {
         onOpenInvoice={handleOpenInvoice}
         onOpenEditTransaction={(tx, cust) => handleOpenEditTransaction(tx, cust)}
         onDeleteTransaction={(txId, custId) => triggerDeleteTransactionConfirm(txId, custId)}
+        onOpenFullHistory={() => setIsFullHistoryModalOpen(true)}
         onShowToast={showToast}
       />
+
+      {/* Unified User Full History Modal (Transactions, Cashbook, SMS Documents & Sent SMS Logs) */}
+      <Suspense fallback={null}>
+        {isFullHistoryModalOpen && (
+          <UserFullHistoryModal
+            isOpen={isFullHistoryModalOpen}
+            onClose={() => setIsFullHistoryModalOpen(false)}
+            customers={customers}
+            transactions={transactions}
+            expenses={expenses}
+            store={store}
+            isFieldOfficer={isFieldOfficer}
+            onOpenInvoice={(tx, cust) => handleOpenInvoice(tx, cust)}
+            onOpenSmsModal={(tab) => handleOpenSms({ tab })}
+            onShowToast={showToast}
+          />
+        )}
+      </Suspense>
 
       {/* Direct Transaction / Memo Edit & Correction Modal */}
       <EditTransactionModal

@@ -113,11 +113,14 @@ input, select, textarea {
   #printable-invoice,
   #printable-invoice *,
   #print-report-container,
-  #print-report-container * {
+  #print-report-container *,
+  [data-printable-voucher="true"],
+  [data-printable-voucher="true"] * {
     visibility: visible !important;
   }
 
-  #printable-invoice {
+  #printable-invoice,
+  [data-printable-voucher="true"] {
     display: block !important;
     position: absolute !important;
     left: 0 !important;
@@ -134,7 +137,8 @@ input, select, textarea {
   }
 
   #printable-invoice *,
-  #print-report-container * {
+  #print-report-container *,
+  [data-printable-voucher="true"] * {
     color: #000000 !important;
     text-shadow: none !important;
   }
@@ -144,7 +148,10 @@ input, select, textarea {
   #printable-invoice .text-slate-400,
   #print-report-container .text-slate-500,
   #print-report-container .text-slate-600,
-  #print-report-container .text-slate-400 {
+  #print-report-container .text-slate-400,
+  [data-printable-voucher="true"] .text-slate-500,
+  [data-printable-voucher="true"] .text-slate-600,
+  [data-printable-voucher="true"] .text-slate-400 {
     color: #334155 !important;
   }
 
@@ -153,7 +160,10 @@ input, select, textarea {
   #printable-invoice td,
   #print-report-container table,
   #print-report-container th,
-  #print-report-container td {
+  #print-report-container td,
+  [data-printable-voucher="true"] table,
+  [data-printable-voucher="true"] th,
+  [data-printable-voucher="true"] td {
     color: #000000 !important;
     border-color: #334155 !important;
   }

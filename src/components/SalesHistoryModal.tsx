@@ -37,6 +37,7 @@ interface SalesHistoryModalProps {
   onOpenInvoice: (tx: Transaction, customer: Customer) => void;
   onOpenEditTransaction: (tx: Transaction, customer: Customer) => void;
   onDeleteTransaction: (txId: string, customerId: string) => void;
+  onOpenFullHistory?: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -49,6 +50,7 @@ export const SalesHistoryModal: React.FC<SalesHistoryModalProps> = ({
   onOpenInvoice,
   onOpenEditTransaction,
   onDeleteTransaction,
+  onOpenFullHistory,
   onShowToast,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -199,13 +201,27 @@ export const SalesHistoryModal: React.FC<SalesHistoryModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenFullHistory && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFullHistory();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer transition shadow-sm"
+              >
+                এসএমএস ও পূর্ণ হিস্ট্রি
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Top KPI Metrics Banner */}

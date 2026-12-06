@@ -478,15 +478,18 @@ export interface SmsPackageItem {
 export interface SmsPurchaseRecord {
   id: string;
   userId: string;
+  documentNo?: string;
   userName: string;
   userPhone: string;
   senderNumber?: string;
   accountPhone?: string;
   shopName: string;
+  shopAddress?: string;
   packageName?: string;
   smsCount: number;
   amount: number;
   paymentMethod: string;
+  paymentMode?: string;
   bankDetails?: {
     bankName?: string;
     accountName?: string;
@@ -496,9 +499,11 @@ export interface SmsPurchaseRecord {
   } | null;
   trxId: string;
   status: 'pending' | 'confirmed' | 'approved' | 'rejected' | 'cancelled';
+  isCredited?: boolean;
   rejectedReason?: string;
   createdAt: number;
   approvedAt?: number | null;
+  approvedBy?: string;
 }
 
 export type BannerActionType = 'none' | 'sms' | 'support' | 'url' | 'tel';
@@ -535,6 +540,7 @@ export type AdminTab =
   | 'sms_gateway'
   | 'tagada_templates'
   | 'sms_purchases'
+  | 'user_history'
   | 'super_admin_security'
   | 'staff_management'
   | 'users'
@@ -545,6 +551,119 @@ export type AdminTab =
   | 'live_db_viewer'
   | 'data_management'
   | 'activity_logs';
+
+export interface AdminHistoryTransactionItem {
+  id: string;
+  userId: string;
+  userName?: string;
+  userPhone?: string;
+  shopName?: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  type: 'sale' | 'payment' | string;
+  amount: number;
+  paidAmount?: number;
+  dueAmount?: number;
+  balanceAfter?: number;
+  description: string;
+  receiptNo?: string;
+  paymentMethod?: string;
+  date: string;
+  time?: string;
+  recordedByName?: string;
+  createdAt: number;
+}
+
+export interface AdminHistoryExpenseItem {
+  id: string;
+  userId: string;
+  userName?: string;
+  userPhone?: string;
+  shopName?: string;
+  type: 'expense' | 'income' | string;
+  category: string;
+  amount: number;
+  description: string;
+  date: string;
+  time?: string;
+  recordedByName?: string;
+  createdAt: number;
+}
+
+export interface AdminHistorySmsLogItem {
+  id: string;
+  userId: string;
+  userName?: string;
+  userPhone?: string;
+  shopName?: string;
+  customerName: string;
+  customerPhone: string;
+  message: string;
+  templateId?: string | null;
+  smsType: string;
+  status: 'sent' | 'failed' | string;
+  costSms: number;
+  createdAt: number;
+}
+
+export interface AdminHistoryOverviewResponse {
+  transactions: AdminHistoryTransactionItem[];
+  expenses: AdminHistoryExpenseItem[];
+  smsPurchases: SmsPurchaseRecord[];
+  smsLogs: AdminHistorySmsLogItem[];
+  recentUsers: AppUser[];
+  totals: {
+    totalUsers: number;
+    totalTransactions: number;
+    totalExpenses: number;
+    totalSmsPurchases: number;
+    totalSmsLogs: number;
+  };
+}
+
+export interface AdminUserFullHistoryResponse {
+  matches: AppUser[];
+  selectedUser: AppUser | null;
+  storeProfile: any | null;
+  customers: Array<{
+    id: string;
+    name: string;
+    phone: string;
+    address: string;
+    balance: number;
+    savingsBalance: number;
+    samityCenter: string;
+    updatedAt: number;
+  }>;
+  transactions: AdminHistoryTransactionItem[];
+  expenses: AdminHistoryExpenseItem[];
+  smsPurchases: SmsPurchaseRecord[];
+  smsLogs: AdminHistorySmsLogItem[];
+  fieldOfficers: Array<{
+    id: string;
+    name: string;
+    phone: string;
+    status: string;
+    assignedCenters: string[];
+    createdAt: number;
+  }>;
+  stats: {
+    totalCustomers: number;
+    totalDue: number;
+    totalTransactionsCount: number;
+    totalSalesAmount: number;
+    totalCashCollected: number;
+    totalExpensesAmount: number;
+    totalCashbookIncome: number;
+    totalSmsPurchased: number;
+    totalSmsPurchaseAmount: number;
+    totalSmsPurchaseRequests: number;
+    totalSmsSent: number;
+    totalSmsFailed: number;
+    fieldOfficersCount: number;
+  } | null;
+}
 
 export interface SystemDiagnosticIssue {
   id: string;

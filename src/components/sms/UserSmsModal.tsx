@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { userSmsApi, subscriptionApi } from '../../services/apiService';
-import { SmsPackageItem, UserSmsLog, SystemPaymentSettings } from '../../types/adminTypes';
+import { SmsPackageItem, SmsPurchaseRecord, UserSmsLog, SystemPaymentSettings } from '../../types/adminTypes';
+import { SmsPurchaseDocumentModal } from './SmsPurchaseDocumentModal';
 import { formatMoney } from '../../utils/storage';
 import { getBusinessProfile } from '../../utils/businessProfile';
 import {
@@ -22,6 +23,8 @@ import {
   RotateCcw,
   Lock,
   User,
+  FileText,
+  Search,
 } from 'lucide-react';
 import { TagadaTemplate } from '../../types';
 
@@ -138,6 +141,11 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
   const [senderNumber, setSenderNumber] = useState('');
   const [paymentNote, setPaymentNote] = useState('');
   const [isPurchasing, setIsPurchasing] = useState(false);
+
+  // History Sub-Tab & Document Viewer State
+  const [historySubTab, setHistorySubTab] = useState<'sent' | 'purchases'>('sent');
+  const [historySearch, setHistorySearch] = useState('');
+  const [selectedDocument, setSelectedDocument] = useState<SmsPurchaseRecord | null>(null);
 
   const wasOpenRef = useRef(false);
 
@@ -658,9 +666,9 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
 
                   {purchases.length > 0 && (
                     <div className="pt-2 border-t border-slate-800 space-y-2">
-                      <h4 className="text-xs font-black text-slate-300">সাম্প্রতিক প্যাকেজ ক্রয়ের তালিকা</h4>
-                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                        {purchases.slice(0, 8).map((p: any) => {
+                      <h4 className="text-xs font-black text-slate-300">সাম্প্রতিক প্যাকেজ ক্রয়ের তালিকা ও ডকুমেন্ট</h4>
+                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                        {purchases.slice(0, 12).map((p: any) => {
                           const methodLabel =
                             p.paymentMethod === 'bkash'
                               ? 'বিকাশ'
@@ -673,6 +681,8 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                               : p.paymentMethod === 'bank' || p.paymentMethod === 'other_banking'
                               ? 'ব্যাংকিং'
                               : p.paymentMethod || 'ম্যানুয়াল';
+                          const docNo =
+                            p.documentNo || `SMS-${String(p.createdAt || p.id || '').slice(-8).toUpperCase()}`;
                           return (
                             <div
                               key={p.id}
@@ -683,7 +693,7 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                                   {p.packageName || 'SMS প্যাকেজ'} ({p.smsCount}টি SMS)
                                 </p>
                                 <p className="text-[10px] text-slate-400 font-mono truncate">
-                                  ৳{formatMoney(p.amount)} • {methodLabel} • TrxID: {p.trxId || 'N/A'}
+                                  #{docNo} • ৳{formatMoney(p.amount)} • {methodLabel} • TrxID: {p.trxId || 'N/A'}
                                 </p>
                                 {(p.status === 'rejected' || p.status === 'cancelled') && p.rejectedReason && (
                                   <p className="text-[10px] text-rose-400 truncate mt-0.5">
@@ -691,21 +701,32 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
                                   </p>
                                 )}
                               </div>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
-                                  p.status === 'confirmed' || p.status === 'approved'
-                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                                    p.status === 'confirmed' || p.status === 'approved'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                      : p.status === 'rejected' || p.status === 'cancelled'
+                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                  }`}
+                                >
+                                  {p.status === 'confirmed' || p.status === 'approved'
+                                    ? 'ব্যালেন্সে যোগ'
                                     : p.status === 'rejected' || p.status === 'cancelled'
-                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                }`}
-                              >
-                                {p.status === 'confirmed' || p.status === 'approved'
-                                  ? 'ব্যালেন্সে যোগ হয়েছে'
-                                  : p.status === 'rejected' || p.status === 'cancelled'
-                                  ? 'বাতিল'
-                                  : 'যাচাই অপেক্ষমাণ'}
-                              </span>
+                                    ? 'বাতিল'
+                                    : 'যাচাই অপেক্ষমাণ'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedDocument(p)}
+                                  title="পেমেন্ট ডকুমেন্ট ও রসিদ দেখুন"
+                                  className="px-2 py-1 rounded-lg bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/30 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
+                                >
+                                  <FileText className="w-3 h-3" />
+                                  <span>ডকুমেন্ট</span>
+                                </button>
+                              </div>
                             </div>
                           );
                         })}
@@ -1040,52 +1061,182 @@ export const UserSmsModal: React.FC<UserSmsModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: SMS HISTORY */}
+          {/* TAB 3: SMS HISTORY (SENT LOGS + PURCHASE DOCUMENTS) */}
           {activeTab === 'history' && (
             <div className="space-y-3">
-              {logs.length > 0 ? (
-                logs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 flex items-start justify-between gap-3 text-xs"
+              {/* Sub-tabs */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setHistorySubTab('sent')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition ${
+                      historySubTab === 'sent'
+                        ? 'bg-teal-600 text-white shadow-sm'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
                   >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-white">
-                          {log.customerName || biz.terms.customerSingular}: {log.customerPhone}
-                        </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                          {log.smsType}
+                    পাঠানো এসএমএস ({logs.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHistorySubTab('purchases')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition ${
+                      historySubTab === 'purchases'
+                        ? 'bg-amber-500 text-slate-950 shadow-sm'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    এসএমএস ক্রয় ও ডকুমেন্ট ({purchases.length})
+                  </button>
+                </div>
+
+                <div className="relative sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="নম্বর, নাম বা TrxID খুঁজুন..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:border-teal-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {historySubTab === 'sent' ? (
+                (() => {
+                  const q = historySearch.trim().toLowerCase();
+                  const filteredLogs = !q
+                    ? logs
+                    : logs.filter(
+                        (l) =>
+                          String(l.customerName || '').toLowerCase().includes(q) ||
+                          String(l.customerPhone || '').toLowerCase().includes(q) ||
+                          String(l.message || '').toLowerCase().includes(q)
+                      );
+                  return filteredLogs.length > 0 ? (
+                    filteredLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 flex items-start justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-white">
+                              {log.customerName || biz.terms.customerSingular}: {log.customerPhone}
+                            </span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                              {log.smsType}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">{log.message}</p>
+                          <span className="text-[10px] text-slate-500 mt-1 block">
+                            {new Date(log.createdAt).toLocaleString('bn-BD')} • খরচ: {log.costSms || 0} SMS
+                          </span>
+                        </div>
+
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            log.status === 'sent'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : 'bg-rose-500/20 text-rose-400'
+                          }`}
+                        >
+                          {log.status === 'sent' ? 'সফল' : 'ব্যর্থ'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-                        {log.message}
-                      </p>
-                      <span className="text-[10px] text-slate-500 mt-1 block">
-                        {new Date(log.createdAt).toLocaleString('bn-BD')}
-                      </span>
+                    ))
+                  ) : (
+                    <div className="p-8 text-center bg-slate-950/40 rounded-2xl border border-slate-800 text-slate-500 text-xs">
+                      কোনো এসএমএস পাঠানোর ইতিহাস পাওয়া যায়নি।
                     </div>
-
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                        log.status === 'sent'
-                          ? 'bg-emerald-500/20 text-emerald-400'
-                          : 'bg-rose-500/20 text-rose-400'
-                      }`}
-                    >
-                      {log.status === 'sent' ? 'সফল' : 'ব্যর্থ'}
-                    </span>
-                  </div>
-                ))
+                  );
+                })()
               ) : (
-                <div className="p-8 text-center bg-slate-950/40 rounded-2xl border border-slate-800 text-slate-500 text-xs">
-                  কোনো এসএমএস পাঠানোর ইতিহাস পাওয়া যায়নি।
-                </div>
+                (() => {
+                  const q = historySearch.trim().toLowerCase();
+                  const filteredPurchases = !q
+                    ? purchases
+                    : purchases.filter(
+                        (p) =>
+                          String(p.documentNo || '').toLowerCase().includes(q) ||
+                          String(p.trxId || '').toLowerCase().includes(q) ||
+                          String(p.senderNumber || p.userPhone || '').toLowerCase().includes(q) ||
+                          String(p.packageName || '').toLowerCase().includes(q)
+                      );
+                  return filteredPurchases.length > 0 ? (
+                    filteredPurchases.map((p: any) => {
+                      const docNo =
+                        p.documentNo || `SMS-${String(p.createdAt || p.id || '').slice(-8).toUpperCase()}`;
+                      const isApproved = p.status === 'confirmed' || p.status === 'approved';
+                      const isRejected = p.status === 'rejected' || p.status === 'cancelled';
+                      return (
+                        <div
+                          key={p.id}
+                          className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="px-2 py-0.5 rounded bg-slate-800 text-teal-300 font-mono text-[10px] font-bold">
+                                #{docNo}
+                              </span>
+                              <span className="font-bold text-white">
+                                {p.packageName || `${p.smsCount}টি SMS`}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                                  isApproved
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : isRejected
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {isApproved
+                                  ? 'ব্যালেন্সে যোগ হয়েছে'
+                                  : isRejected
+                                  ? 'বাতিল'
+                                  : 'যাচাই অপেক্ষমাণ'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-300 font-mono">
+                              ৳{formatMoney(p.amount)} ({p.smsCount} SMS) • {p.paymentMethod} • TrxID: {p.trxId}
+                            </p>
+                            <span className="text-[10px] text-slate-500 block">
+                              {new Date(p.createdAt).toLocaleString('bn-BD')}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDocument(p)}
+                            className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>ডকুমেন্ট দেখুন</span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="p-8 text-center bg-slate-950/40 rounded-2xl border border-slate-800 text-slate-500 text-xs">
+                      কোনো এসএমএস প্যাকেজ ক্রয়ের ডকুমেন্ট পাওয়া যায়নি।
+                    </div>
+                  );
+                })()
               )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Printable SMS Purchase Document Modal */}
+      <SmsPurchaseDocumentModal
+        isOpen={Boolean(selectedDocument)}
+        purchase={selectedDocument}
+        onClose={() => setSelectedDocument(null)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 };

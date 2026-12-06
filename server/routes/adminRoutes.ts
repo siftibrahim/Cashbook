@@ -1814,25 +1814,30 @@ router.get('/sms-purchases', async (_req: AuthenticatedRequest, res: Response) =
       .map((d) => docToObject(d)!)
       .filter((row) => row.status !== 'initiated')
       .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, 150)
+      .slice(0, 300)
       .map((row) => ({
         id: row.id,
+        documentNo: row.documentNo || `SMS-${String(row.createdAt || row.id || '').slice(-8).toUpperCase()}`,
         userId: row.userId,
         userName: row.userName,
         userPhone: row.userPhone,
         senderNumber: row.senderNumber || row.userPhone,
         accountPhone: row.accountPhone || '',
         shopName: row.shopName,
+        shopAddress: row.shopAddress || '',
         packageName: row.packageName || '',
         smsCount: Number(row.smsCount || 0),
         amount: Number(row.amount || 0),
         paymentMethod: row.paymentMethod,
+        paymentMode: row.paymentMode || 'manual_mfs',
         bankDetails: row.bankDetails || null,
         trxId: row.trxId,
         status: row.status,
+        isCredited: Boolean(row.isCredited || row.status === 'confirmed' || row.status === 'approved'),
         rejectedReason: row.rejectedReason || '',
         createdAt: Number(row.createdAt || 0),
         approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
+        approvedBy: row.approvedBy || '',
       }));
     return res.json({ purchases });
   } catch (err: any) {
@@ -1861,7 +1866,20 @@ router.post('/sms-purchases/:id/approve', async (req: AuthenticatedRequest, res:
       const addedSms = Number(p.smsCount || 0);
       const newBal = curBal + addedSms;
 
-      tx.set(pRef, { status: 'confirmed', isCredited: true, approvedAt: now }, { merge: true });
+      const docNo = p.documentNo || `SMS-${String(p.createdAt || now).slice(-8)}`;
+      const approver = req.user?.email || req.user?.phone || 'super_admin';
+      tx.set(
+        pRef,
+        {
+          documentNo: docNo,
+          status: 'confirmed',
+          isCredited: true,
+          approvedAt: now,
+          verifiedAt: now,
+          approvedBy: approver,
+        },
+        { merge: true }
+      );
       tx.set(uRef, { id: p.userId, smsBalance: newBal }, { merge: true });
 
       const notifId = 'notif_sms_' + now;
@@ -2975,6 +2993,510 @@ router.post('/sandbox-accounts/:categoryId/enter', requireSuperAdmin, async (req
   } catch (err: any) {
     console.error('Enter Category Sandbox Error:', err);
     return res.status(500).json({ error: err.message || 'ক্যাটাগরি অ্যাকাউন্টে প্রবেশ ব্যর্থ হয়েছে' });
+  }
+});
+
+// ---------------- USER HISTORY & MOBILE LOOKUP (SUPER ADMIN & AUTHORIZED STAFF) ----------------
+
+const BENGALI_DIGITS_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+function toAsciiPhoneDigits(raw: string): string {
+  return String(raw || '')
+    .replace(/[০-৯]/g, (ch) => BENGALI_DIGITS_MAP[ch] ?? ch)
+    .replace(/\D/g, '');
+}
+
+function hasAdminHistoryAccess(user: AuthenticatedRequest['user']): boolean {
+  if (!user) return false;
+  if (isUserSuperAdmin(user) || user.role === 'super_admin') return true;
+  if ((user.role === 'staff' || user.role === 'manager' || user.role === 'admin') && Array.isArray(user.permissions)) {
+    return (
+      user.permissions.includes('*' as any) ||
+      user.permissions.includes('all' as any) ||
+      user.permissions.includes('users_view') ||
+      user.permissions.includes('activity_logs_view') ||
+      user.permissions.includes('reports_view') ||
+      user.permissions.includes('sms_purchases_manage')
+    );
+  }
+  return false;
+}
+
+function isRegularHistoryUser(u: Record<string, any>): boolean {
+  const email = String(u.email || '').toLowerCase().trim();
+  if (u.role === 'super_admin' || u.id === 'usr_super_admin') return false;
+  if (email === 'siftibrahim@gmail.com' || email === 'admin@twing.com') return false;
+  if (u.shopName === 'সুপার অ্যাডমিন ড্যাশবোর্ড') return false;
+  return true;
+}
+
+/**
+ * GET /api/admin/user-history/overview
+ * Global feed across all users' transactions, cashbook expenses, SMS purchases, and sent SMS logs
+ */
+router.get('/user-history/overview', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!hasAdminHistoryAccess(req.user)) {
+      return res.status(403).json({ error: 'ইউজার হিস্ট্রি দেখার অনুমতি আপনার অ্যাকাউন্টে নেই।' });
+    }
+
+    const search = String(req.query.search || '').trim();
+    const limitNum = Math.min(400, Math.max(20, parseInt(String(req.query.limit || '200'), 10) || 200));
+
+    const [usersSnap, custSnap, txSnap, expSnap, smsPurchaseSnap, smsLogSnap] = await Promise.all([
+      col(COLLECTIONS.USERS).get(),
+      col(COLLECTIONS.CUSTOMERS).get(),
+      col(COLLECTIONS.TRANSACTIONS).get(),
+      col(COLLECTIONS.EXPENSES).get(),
+      col(COLLECTIONS.SMS_PURCHASES).get(),
+      col(COLLECTIONS.SMS_LOGS).get(),
+    ]);
+
+    const userMap = new Map<string, Record<string, any>>();
+    usersSnap.docs.forEach((d) => {
+      const obj = docToObject<any>(d);
+      if (obj) userMap.set(obj.id, obj);
+    });
+
+    const customerMap = new Map<string, { name: string; phone: string }>();
+    custSnap.docs.forEach((d) => {
+      const c = d.data() || {};
+      const cid = c.id || d.id;
+      customerMap.set(cid, {
+        name: c.name || 'গ্রাহক',
+        phone: c.phone || '',
+      });
+    });
+
+    const qLower = search.toLowerCase();
+    const qDigits = toAsciiPhoneDigits(search);
+    const qNormalized = qDigits.length >= 6 ? normalizePhone(qDigits) : '';
+
+    const matchesQuery = (...fields: Array<unknown>): boolean => {
+      if (!search) return true;
+      for (const f of fields) {
+        const s = String(f || '');
+        if (!s) continue;
+        if (s.toLowerCase().includes(qLower)) return true;
+        if (qDigits.length >= 3) {
+          const fd = toAsciiPhoneDigits(s);
+          if (fd && (fd.includes(qDigits) || (qNormalized && normalizePhone(fd) === qNormalized))) return true;
+        }
+      }
+      return false;
+    };
+
+    const transactions = txSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => {
+        const owner = userMap.get(row.userId) || {};
+        const cust = customerMap.get(row.customerId) || { name: 'খুচরা/সদস্য', phone: '' };
+        return {
+          id: row.id,
+          userId: row.userId,
+          userName: owner.name || 'ইউজার',
+          userPhone: owner.phone || '',
+          shopName: owner.shopName || 'দোকান',
+          customerId: row.customerId,
+          customerName: cust.name,
+          customerPhone: cust.phone,
+          type: row.type,
+          amount: Number(row.amount || 0),
+          paidAmount: row.paidAmount !== undefined ? Number(row.paidAmount) : undefined,
+          dueAmount: row.dueAmount !== undefined ? Number(row.dueAmount) : undefined,
+          description: row.description || '',
+          receiptNo: row.receiptNo || '',
+          paymentMethod: row.paymentMethod || 'cash',
+          date: row.date || '',
+          time: row.time || '',
+          recordedByName: row.recordedByName || '',
+          createdAt: Number(row.createdAt || 0),
+        };
+      })
+      .filter((t) =>
+        matchesQuery(t.userName, t.userPhone, t.shopName, t.customerName, t.customerPhone, t.receiptNo, t.description)
+      )
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, limitNum);
+
+    const expenses = expSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => {
+        const owner = userMap.get(row.userId) || {};
+        return {
+          id: row.id,
+          userId: row.userId,
+          userName: owner.name || 'ইউজার',
+          userPhone: owner.phone || '',
+          shopName: owner.shopName || 'দোকান',
+          type: row.type || 'expense',
+          category: row.category || 'অন্যান্য',
+          amount: Number(row.amount || 0),
+          description: row.description || row.title || '',
+          date: row.date || '',
+          time: row.time || '',
+          createdAt: Number(row.createdAt || 0),
+        };
+      })
+      .filter((e) => matchesQuery(e.userName, e.userPhone, e.shopName, e.category, e.description))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, limitNum);
+
+    const smsPurchases = smsPurchaseSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .filter((row) => row.status !== 'initiated')
+      .map((row) => {
+        const owner = userMap.get(row.userId) || {};
+        return {
+          id: row.id,
+          documentNo: row.documentNo || `SMS-${String(row.createdAt || row.id || '').slice(-8).toUpperCase()}`,
+          userId: row.userId,
+          userName: row.userName || owner.name || 'ইউজার',
+          userPhone: row.accountPhone || owner.phone || row.userPhone || '',
+          senderNumber: row.senderNumber || row.userPhone || '',
+          accountPhone: row.accountPhone || owner.phone || '',
+          shopName: row.shopName || owner.shopName || 'দোকান',
+          shopAddress: row.shopAddress || owner.address || '',
+          packageName: row.packageName || `${Number(row.smsCount || 0)}টি SMS প্যাকেজ`,
+          smsCount: Number(row.smsCount || 0),
+          amount: Number(row.amount || 0),
+          paymentMethod: row.paymentMethod,
+          paymentMode: row.paymentMode || 'manual_mfs',
+          bankDetails: row.bankDetails || null,
+          trxId: row.trxId,
+          status: row.status,
+          isCredited: Boolean(row.isCredited || row.status === 'confirmed' || row.status === 'approved'),
+          rejectedReason: row.rejectedReason || '',
+          createdAt: Number(row.createdAt || 0),
+          approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
+          approvedBy: row.approvedBy || '',
+        };
+      })
+      .filter((p) =>
+        matchesQuery(p.userName, p.userPhone, p.senderNumber, p.shopName, p.trxId, p.documentNo, p.packageName)
+      )
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, limitNum);
+
+    const smsLogs = smsLogSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => {
+        const owner = userMap.get(row.userId) || {};
+        return {
+          id: row.id,
+          userId: row.userId,
+          userName: row.userName || owner.name || 'ইউজার',
+          userPhone: row.userPhone || owner.phone || '',
+          shopName: row.shopName || owner.shopName || 'দোকান',
+          customerName: row.customerName || 'গ্রাহক',
+          customerPhone: row.customerPhone || '',
+          message: row.message || '',
+          templateId: row.templateId || null,
+          smsType: row.smsType || 'tagada',
+          status: row.status || 'sent',
+          costSms: Number(row.costSms ?? 1),
+          createdAt: Number(row.createdAt || 0),
+        };
+      })
+      .filter((l) =>
+        matchesQuery(l.userName, l.userPhone, l.shopName, l.customerName, l.customerPhone, l.message)
+      )
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, limitNum);
+
+    const activeUsers = Array.from(userMap.values())
+      .filter(isRegularHistoryUser)
+      .map((u) => stripSensitiveUserFields(u)!)
+      .sort((a, b) => Number(b.lastActiveAt || b.registeredAt || 0) - Number(a.lastActiveAt || a.registeredAt || 0))
+      .slice(0, 60);
+
+    return res.json({
+      transactions,
+      expenses,
+      smsPurchases,
+      smsLogs,
+      recentUsers: activeUsers,
+      totals: {
+        totalUsers: Array.from(userMap.values()).filter(isRegularHistoryUser).length,
+        totalTransactions: txSnap.size,
+        totalExpenses: expSnap.size,
+        totalSmsPurchases: smsPurchaseSnap.docs.filter((d) => d.data()?.status !== 'initiated').length,
+        totalSmsLogs: smsLogSnap.size,
+      },
+    });
+  } catch (err: any) {
+    console.error('Admin user-history overview error:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/admin/user-history/by-phone
+ * Search user by mobile phone number (or userId) and return their complete 360-degree ledger & SMS dossier
+ */
+router.get('/user-history/by-phone', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!hasAdminHistoryAccess(req.user)) {
+      return res.status(403).json({ error: 'ইউজারের তথ্য অনুসন্ধানের অনুমতি আপনার অ্যাকাউন্টে নেই।' });
+    }
+
+    const rawPhone = String(req.query.phone || '').trim();
+    const explicitUserId = String(req.query.userId || '').trim();
+
+    if (!rawPhone && !explicitUserId) {
+      return res.status(400).json({ error: 'অনুসন্ধানের জন্য মোবাইল নম্বর বা ইউজার আইডি প্রদান করুন' });
+    }
+
+    const usersSnap = await col(COLLECTIONS.USERS).get();
+    const allUsers = usersSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .filter((u) => isRegularHistoryUser(u) || (explicitUserId && u.id === explicitUserId));
+
+    const queryDigits = toAsciiPhoneDigits(rawPhone);
+    const queryNormalized = queryDigits.length >= 6 ? normalizePhone(queryDigits) : '';
+    const queryLower = rawPhone.toLowerCase();
+
+    let matches: any[] = [];
+    if (explicitUserId) {
+      const found = allUsers.find((u) => u.id === explicitUserId);
+      if (found) matches = [stripSensitiveUserFields(found)!];
+    }
+
+    if (matches.length === 0 && rawPhone) {
+      // Score matches so exact normalized phone appears first
+      const scored = allUsers
+        .map((u) => {
+          const uDigits = toAsciiPhoneDigits(String(u.phone || ''));
+          const uNorm = uDigits ? normalizePhone(uDigits) : '';
+          let score = 0;
+          if (queryNormalized && uNorm && uNorm === queryNormalized) score = 100;
+          else if (queryDigits && uDigits && uDigits === queryDigits) score = 95;
+          else if (queryDigits.length >= 4 && (uDigits.endsWith(queryDigits) || uNorm.endsWith(queryDigits))) score = 80;
+          else if (queryDigits.length >= 3 && (uDigits.includes(queryDigits) || uNorm.includes(queryDigits))) score = 60;
+          else if (
+            String(u.name || '').toLowerCase().includes(queryLower) ||
+            String(u.shopName || '').toLowerCase().includes(queryLower) ||
+            String(u.id || '').toLowerCase() === queryLower
+          ) {
+            score = 40;
+          }
+          return { user: stripSensitiveUserFields(u)!, score };
+        })
+        .filter((item) => item.score > 0)
+        .sort((a, b) => b.score - a.score);
+
+      matches = scored.map((s) => s.user).slice(0, 20);
+    }
+
+    if (matches.length === 0) {
+      return res.json({
+        matches: [],
+        selectedUser: null,
+        storeProfile: null,
+        customers: [],
+        transactions: [],
+        expenses: [],
+        smsPurchases: [],
+        smsLogs: [],
+        fieldOfficers: [],
+        stats: null,
+      });
+    }
+
+    const selectedUser = (explicitUserId && matches.find((m) => m.id === explicitUserId)) || matches[0];
+    const uid = selectedUser.id;
+
+    const [storeSnap, custSnap, txSnap, expSnap, smsPurchaseSnap, smsLogSnap, foSnap] = await Promise.all([
+      col(COLLECTIONS.STORE_PROFILES).doc(uid).get(),
+      col(COLLECTIONS.CUSTOMERS).where('userId', '==', uid).get(),
+      col(COLLECTIONS.TRANSACTIONS).where('userId', '==', uid).get(),
+      col(COLLECTIONS.EXPENSES).where('userId', '==', uid).get(),
+      col(COLLECTIONS.SMS_PURCHASES).where('userId', '==', uid).get(),
+      col(COLLECTIONS.SMS_LOGS).where('userId', '==', uid).get(),
+      col(COLLECTIONS.FIELD_OFFICERS).where('ownerUserId', '==', uid).get(),
+    ]);
+
+    const storeProfile = storeSnap.exists ? docToObject<any>(storeSnap) : null;
+
+    const customers = custSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((c) => ({
+        id: c.id,
+        name: c.name || 'গ্রাহক',
+        phone: c.phone || '',
+        address: c.address || '',
+        balance: Number(c.balance || 0),
+        savingsBalance: Number(c.savingsBalance || 0),
+        samityCenter: c.samityCenter || '',
+        updatedAt: Number(c.updatedAt || c.createdAt || 0),
+      }))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    const custLookup = new Map<string, { name: string; phone: string }>();
+    customers.forEach((c) => custLookup.set(c.id, { name: c.name, phone: c.phone }));
+
+    const transactions = txSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => {
+        const cust = custLookup.get(row.customerId) || { name: 'খুচরা/সদস্য', phone: '' };
+        return {
+          id: row.id,
+          userId: uid,
+          customerId: row.customerId,
+          customerName: cust.name,
+          customerPhone: cust.phone,
+          type: row.type,
+          amount: Number(row.amount || 0),
+          paidAmount: row.paidAmount !== undefined ? Number(row.paidAmount) : undefined,
+          dueAmount: row.dueAmount !== undefined ? Number(row.dueAmount) : undefined,
+          balanceAfter: Number(row.balanceAfter || 0),
+          description: row.description || '',
+          receiptNo: row.receiptNo || '',
+          paymentMethod: row.paymentMethod || 'cash',
+          date: row.date || '',
+          time: row.time || '',
+          recordedByName: row.recordedByName || '',
+          createdAt: Number(row.createdAt || 0),
+        };
+      })
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    const expenses = expSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => ({
+        id: row.id,
+        userId: uid,
+        type: row.type || 'expense',
+        category: row.category || 'অন্যান্য',
+        amount: Number(row.amount || 0),
+        description: row.description || row.title || '',
+        date: row.date || '',
+        time: row.time || '',
+        recordedByName: row.recordedByName || '',
+        createdAt: Number(row.createdAt || 0),
+      }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    const smsPurchases = smsPurchaseSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .filter((row) => row.status !== 'initiated')
+      .map((row) => ({
+        id: row.id,
+        documentNo: row.documentNo || `SMS-${String(row.createdAt || row.id || '').slice(-8).toUpperCase()}`,
+        userId: uid,
+        userName: row.userName || selectedUser.name || 'ইউজার',
+        userPhone: row.accountPhone || selectedUser.phone || row.userPhone || '',
+        senderNumber: row.senderNumber || row.userPhone || '',
+        accountPhone: row.accountPhone || selectedUser.phone || '',
+        shopName: row.shopName || storeProfile?.name || selectedUser.shopName || 'দোকান',
+        shopAddress: row.shopAddress || storeProfile?.address || selectedUser.address || '',
+        packageName: row.packageName || `${Number(row.smsCount || 0)}টি SMS প্যাকেজ`,
+        smsCount: Number(row.smsCount || 0),
+        amount: Number(row.amount || 0),
+        paymentMethod: row.paymentMethod,
+        paymentMode: row.paymentMode || 'manual_mfs',
+        bankDetails: row.bankDetails || null,
+        trxId: row.trxId,
+        status: row.status,
+        isCredited: Boolean(row.isCredited || row.status === 'confirmed' || row.status === 'approved'),
+        rejectedReason: row.rejectedReason || '',
+        createdAt: Number(row.createdAt || 0),
+        approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
+        approvedBy: row.approvedBy || '',
+      }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    const smsLogs = smsLogSnap.docs
+      .map((d) => docToObject<any>(d)!)
+      .map((row) => ({
+        id: row.id,
+        userId: uid,
+        userName: row.userName || selectedUser.name || 'ইউজার',
+        userPhone: row.userPhone || selectedUser.phone || '',
+        shopName: row.shopName || storeProfile?.name || selectedUser.shopName || 'দোকান',
+        customerName: row.customerName || 'গ্রাহক',
+        customerPhone: row.customerPhone || '',
+        message: row.message || '',
+        templateId: row.templateId || null,
+        smsType: row.smsType || 'tagada',
+        status: row.status || 'sent',
+        costSms: Number(row.costSms ?? 1),
+        createdAt: Number(row.createdAt || 0),
+      }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    const fieldOfficers = foSnap.docs
+      .map((d) => maskSensitiveRow(docToObject<any>(d)!))
+      .map((fo) => ({
+        id: fo.id,
+        name: fo.name || 'মাঠকর্মী',
+        phone: fo.phone || '',
+        status: fo.status || 'active',
+        assignedCenters: Array.isArray(fo.assignedCenters) ? fo.assignedCenters : [],
+        createdAt: Number(fo.createdAt || 0),
+      }));
+
+    let totalSalesAmount = 0;
+    let totalCashCollected = 0;
+    transactions.forEach((tx) => {
+      if (tx.type === 'sale') {
+        totalSalesAmount += Number(tx.amount || 0);
+        if (tx.paidAmount !== undefined) totalCashCollected += Number(tx.paidAmount || 0);
+      } else if (tx.type === 'payment') {
+        totalCashCollected += Number(tx.amount || 0);
+      }
+    });
+
+    let totalExpensesAmount = 0;
+    let totalCashbookIncome = 0;
+    expenses.forEach((ex) => {
+      if (ex.type === 'expense') totalExpensesAmount += Number(ex.amount || 0);
+      else if (ex.type === 'income') totalCashbookIncome += Number(ex.amount || 0);
+    });
+
+    const confirmedPurchases = smsPurchases.filter((p) => p.status === 'confirmed' || p.status === 'approved');
+    const stats = {
+      totalCustomers: customers.length,
+      totalDue: customers.reduce((sum, c) => sum + Math.max(0, Number(c.balance || 0)), 0),
+      totalTransactionsCount: transactions.length,
+      totalSalesAmount,
+      totalCashCollected,
+      totalExpensesAmount,
+      totalCashbookIncome,
+      totalSmsPurchased: confirmedPurchases.reduce((sum, p) => sum + Number(p.smsCount || 0), 0),
+      totalSmsPurchaseAmount: confirmedPurchases.reduce((sum, p) => sum + Number(p.amount || 0), 0),
+      totalSmsPurchaseRequests: smsPurchases.length,
+      totalSmsSent: smsLogs.filter((l) => l.status === 'sent').length,
+      totalSmsFailed: smsLogs.filter((l) => l.status !== 'sent').length,
+      fieldOfficersCount: fieldOfficers.length,
+    };
+
+    return res.json({
+      matches,
+      selectedUser,
+      storeProfile,
+      customers,
+      transactions,
+      expenses,
+      smsPurchases,
+      smsLogs,
+      fieldOfficers,
+      stats,
+    });
+  } catch (err: any) {
+    console.error('Admin user-history by-phone error:', err);
+    return res.status(500).json({ error: err.message });
   }
 });
 

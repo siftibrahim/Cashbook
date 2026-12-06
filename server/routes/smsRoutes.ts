@@ -314,13 +314,16 @@ router.get('/logs', async (req: AuthenticatedRequest, res: Response) => {
     const logs = snap.docs
       .map((d) => docToObject(d)!)
       .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, 50)
+      .slice(0, 500)
       .map((row) => ({
         id: row.id,
         userId: row.userId,
+        userName: row.userName || '',
+        shopName: row.shopName || '',
         customerName: row.customerName,
         customerPhone: row.customerPhone,
         message: row.message,
+        templateId: row.templateId || null,
         smsType: row.smsType,
         status: row.status,
         costSms: Number(row.costSms ?? 1),
@@ -446,6 +449,9 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
         .set({
           id: logId,
           userId,
+          userName: userData.name || req.user?.name || 'ইউজার',
+          userPhone: userData.phone || req.user?.phone || '',
+          shopName: resolvedStore,
           customerName: resolvedCustomer,
           customerPhone: cleanRecipientPhone,
           message: finalMessage,
@@ -476,6 +482,9 @@ router.post('/send', async (req: AuthenticatedRequest, res: Response) => {
       tx.set(col(COLLECTIONS.SMS_LOGS).doc(logId), {
         id: logId,
         userId,
+        userName: userData.name || req.user?.name || 'ইউজার',
+        userPhone: userData.phone || req.user?.phone || '',
+        shopName: resolvedStore,
         customerName: resolvedCustomer,
         customerPhone: cleanRecipientPhone,
         message: finalMessage,
@@ -627,13 +636,17 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
       });
     }
 
-    const userDoc = await ensureUserDoc(userId, {
-      name: req.user?.name,
-      phone: req.user?.phone,
-      email: req.user?.email,
-      shopName: req.user?.shopName,
-      smsBalance: 0,
-    });
+    const [userDoc, storeSnap] = await Promise.all([
+      ensureUserDoc(userId, {
+        name: req.user?.name,
+        phone: req.user?.phone,
+        email: req.user?.email,
+        shopName: req.user?.shopName,
+        smsBalance: 0,
+      }),
+      col(COLLECTIONS.STORE_PROFILES).doc(userId).get(),
+    ]);
+    const storeData = storeSnap.exists ? storeSnap.data() || {} : {};
 
     const sanitizedBankDetails =
       bankDetails && typeof bankDetails === 'object'
@@ -650,16 +663,20 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
 
     const purchaseId = 'smspay_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
     const now = Date.now();
+    const documentNo = `SMS-${now.toString().slice(-8)}`;
     const isBankLike = normalizedMethod === 'bank' || normalizedMethod === 'other_banking';
 
     const purchaseRecord = {
       id: purchaseId,
+      documentNo,
       userId,
-      userName: userDoc.name || req.user?.name || 'User',
+      userName: storeData.owner || userDoc.name || req.user?.name || 'User',
       userPhone: cleanSender || userDoc.phone || req.user?.phone || '',
       senderNumber: cleanSender,
-      accountPhone: userDoc.phone || req.user?.phone || '',
-      shopName: userDoc.shopName || req.user?.shopName || 'Shop',
+      accountPhone: userDoc.phone || storeData.phone || req.user?.phone || '',
+      accountEmail: userDoc.email || req.user?.email || '',
+      shopName: storeData.name || userDoc.shopName || req.user?.shopName || 'Shop',
+      shopAddress: storeData.address || userDoc.address || '',
       packageId: pack.id,
       packageName: pack.name,
       smsCount: Number(pack.smsCount),
@@ -718,6 +735,8 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
       message:
         '✅ আপনার পেমেন্ট রিকোয়েস্ট সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে! সুপার অ্যাডমিন পেমেন্ট যাচাই করে ভেরিফাই করলে আপনার একাউন্টে SMS ব্যালেন্স যোগ হবে।',
       purchaseId,
+      documentNo,
+      purchase: purchaseRecord,
       status: 'pending',
     });
   } catch (err: any) {
@@ -727,7 +746,7 @@ router.post('/purchase', async (req: AuthenticatedRequest, res: Response) => {
 
 /**
  * GET /api/sms/my-purchases
- * Returns user's SMS purchase orders with real-time status (pending, confirmed, rejected)
+ * Returns user's SMS purchase orders with real-time status & formal document numbers
  */
 router.get('/my-purchases', async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -739,24 +758,30 @@ router.get('/my-purchases', async (req: AuthenticatedRequest, res: Response) => 
       .map((d) => docToObject(d)!)
       .filter((row) => row.status !== 'initiated')
       .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, 50)
+      .slice(0, 300)
       .map((row) => ({
         id: row.id,
+        documentNo: row.documentNo || `SMS-${String(row.createdAt || row.id || '').slice(-8).toUpperCase()}`,
         userId: row.userId,
         userName: row.userName,
         userPhone: row.userPhone,
         senderNumber: row.senderNumber || row.userPhone,
+        accountPhone: row.accountPhone || '',
         shopName: row.shopName,
+        shopAddress: row.shopAddress || '',
         packageName: row.packageName || `${Number(row.smsCount || 0)}টি SMS প্যাকেজ`,
         smsCount: Number(row.smsCount || 0),
         amount: Number(row.amount || 0),
         paymentMethod: row.paymentMethod,
+        paymentMode: row.paymentMode || 'manual_mfs',
         bankDetails: row.bankDetails || null,
         trxId: row.trxId,
         status: row.status,
+        isCredited: Boolean(row.isCredited || row.status === 'confirmed' || row.status === 'approved'),
         rejectedReason: row.rejectedReason || '',
         createdAt: Number(row.createdAt || 0),
         approvedAt: row.approvedAt ? Number(row.approvedAt) : null,
+        approvedBy: row.approvedBy || '',
       }));
 
     return res.json({ purchases });

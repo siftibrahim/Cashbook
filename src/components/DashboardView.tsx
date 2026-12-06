@@ -91,6 +91,7 @@ interface DashboardViewProps {
   onOpenReport: () => void;
   onOpenInventoryReport?: () => void;
   onOpenSalesHistory?: () => void;
+  onOpenFullHistory?: () => void;
   onOpenSettings?: () => void;
   onOpenNewProduct?: () => void;
   onOpenSms?: () => void;
@@ -115,6 +116,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenReport,
   onOpenInventoryReport,
   onOpenSalesHistory,
+  onOpenFullHistory,
   onOpenSettings,
   onOpenSms,
   onOpenSuppliers,
@@ -612,6 +614,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ? `${(store.suppliers || []).filter((s) => Number(s.balance || 0) > 0).length}`
                 : undefined,
             badgeClass: 'bg-rose-600 text-white',
+          },
+        ]
+      : []),
+    ...(onOpenFullHistory
+      ? [
+          {
+            id: 'full_history',
+            title: 'সকল হিস্ট্রি',
+            icon: ReportAnalyticsIcon,
+            action: onOpenFullHistory,
           },
         ]
       : []),

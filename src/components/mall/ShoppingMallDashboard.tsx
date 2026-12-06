@@ -40,6 +40,7 @@ interface ShoppingMallDashboardProps {
   onOpenAnalytics: () => void;
   onOpenCashbook: () => void;
   onOpenSalesHistory?: () => void;
+  onOpenFullHistory?: () => void;
   onOpenSettings?: () => void;
   onOpenSuppliers?: () => void;
   onSelectCustomer: (customerId: string) => void;
@@ -57,6 +58,7 @@ export const ShoppingMallDashboard: React.FC<ShoppingMallDashboardProps> = ({
   onOpenAnalytics,
   onOpenCashbook,
   onOpenSalesHistory,
+  onOpenFullHistory,
   onOpenSettings,
   onOpenSuppliers,
   onSelectCustomer,
@@ -373,6 +375,17 @@ export const ShoppingMallDashboard: React.FC<ShoppingMallDashboardProps> = ({
             tone: 'bg-slate-100 text-slate-700 border-slate-200',
             onClick: () => onOpenSalesHistory?.(),
           },
+          ...(onOpenFullHistory
+            ? [
+                {
+                  label: 'সকল লেনদেন ও SMS',
+                  sub: 'ডকুমেন্ট, ক্যাশ ও লগ',
+                  icon: Receipt,
+                  tone: 'bg-amber-50 text-amber-800 border-amber-200',
+                  onClick: () => onOpenFullHistory(),
+                },
+              ]
+            : []),
           {
             label: 'বিজনেস এনালিটিক্স',
             sub: 'লাভ-ক্ষতি রিপোর্ট',

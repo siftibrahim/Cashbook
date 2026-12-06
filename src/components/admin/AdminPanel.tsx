@@ -62,6 +62,7 @@ import { DataManagementTab } from './DataManagementTab';
 import { LiveDbViewerTab } from './LiveDbViewerTab';
 import { DashboardBannersTab } from './DashboardBannersTab';
 import { PlatformControlTab } from './PlatformControlTab';
+import { AdminUserHistoryTab } from './AdminUserHistoryTab';
 import {
   LayoutDashboard,
   Users,
@@ -116,6 +117,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     email: currentUserEmail || ADMIN_EMAIL,
   };
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [historyPresearchPhone, setHistoryPresearchPhone] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const isSuperAdmin = effectiveSession.role === 'super_admin';
@@ -296,6 +298,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       isAllowed:
         isSuperAdmin ||
         hasStaffPermission(effectiveSession, 'sms_purchases_manage'),
+    },
+    {
+      id: 'user_history',
+      label: 'ইউজার হিস্ট্রি ও সার্চ',
+      icon: History,
+      badge: 'সার্চ',
+      badgeColor: 'bg-teal-500 text-slate-950 font-black',
+      isAllowed:
+        isSuperAdmin ||
+        hasStaffPermission(effectiveSession, 'users_view') ||
+        hasStaffPermission(effectiveSession, 'activity_logs_view'),
     },
     {
       id: 'support',
@@ -548,6 +561,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               onDeleteUser={deleteAppUser}
               onResetPassword={triggerUserPasswordReset}
               onResetUserPasswordSms={resetUserPasswordWithSms}
+              onOpenUserHistory={(phone) => {
+                setHistoryPresearchPhone(phone);
+                setActiveTab('user_history');
+              }}
               onShowToast={showToast}
             />
           )}
@@ -556,6 +573,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <SmsPurchasesTab
               users={clientUsers}
               onRefreshUsers={checkDbAndRefresh}
+              onShowToast={showToast}
+            />
+          )}
+
+          {activeTab === 'user_history' && (
+            <AdminUserHistoryTab
+              initialSearchPhone={historyPresearchPhone}
+              onClearInitialSearch={() => setHistoryPresearchPhone('')}
+              isSuperAdmin={isSuperAdmin}
+              onImpersonateSuccess={onImpersonateSuccess}
               onShowToast={showToast}
             />
           )}

@@ -1845,6 +1845,21 @@ export const adminApi = {
       body: JSON.stringify(payload || { recalculateBalances: true }),
     });
   },
+
+  async getUserHistoryOverview(params?: { search?: string; limit?: number }): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set('search', params.search);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return await apiRequest(`/admin/user-history/overview${q ? `?${q}` : ''}`);
+  },
+
+  async getUserFullHistoryByPhone(params: { phone?: string; userId?: string }): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params.phone) qs.set('phone', params.phone);
+    if (params.userId) qs.set('userId', params.userId);
+    return await apiRequest(`/admin/user-history/by-phone?${qs.toString()}`);
+  },
 };
 
 // ---------------- USER SMS API ----------------
@@ -1942,7 +1957,7 @@ export const userSmsApi = {
       branchName?: string;
       note?: string;
     };
-  }): Promise<{ message: string; purchaseId: string; status?: string }> {
+  }): Promise<{ message: string; purchaseId: string; documentNo?: string; purchase?: any; status?: string }> {
     return await apiRequest('/sms/purchase', {
       method: 'POST',
       body: JSON.stringify(params),
