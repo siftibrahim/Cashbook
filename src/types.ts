@@ -412,6 +412,7 @@ export interface PlatformControlConfig {
   maintenanceTitle: string;
   maintenanceMessage: string;
   registrationEnabled: boolean;
+  notifySuperAdminOnSignup: boolean;
   globalFeatures: {
     posEnabled: boolean;
     inventoryEnabled: boolean;

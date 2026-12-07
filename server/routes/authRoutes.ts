@@ -12,7 +12,13 @@ import {
   deleteDocsByQuery,
 } from '../db';
 import { generateToken, AuthenticatedRequest, authenticateUser, SUPER_ADMIN_EMAILS } from '../authMiddleware';
-import { sendSmsNotification, normalizePhone, generateOtp, normalizeBanglaDigits } from '../services/smsService';
+import {
+  sendSmsNotification,
+  getSuperAdminNotificationPhone,
+  normalizePhone,
+  generateOtp,
+  normalizeBanglaDigits,
+} from '../services/smsService';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { getPlatformConfig } from '../services/platformConfigService';
 import { isSandboxAccountId, isSandboxAccountRecord } from '../services/superAdminSandboxService';
@@ -805,6 +811,58 @@ router.post('/register', async (req, res) => {
       .catch(() => {});
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', cleanPhone)).catch(() => {});
+
+    // Notify Super Admin via SMS immediately when a new user creates an account (if enabled in Super Admin switch)
+    if (platformCfg.notifySuperAdminOnSignup !== false) {
+      try {
+        const superAdminPhone = saCfg?.phone || (await getSuperAdminNotificationPhone());
+      if (superAdminPhone && superAdminPhone !== cleanPhone) {
+        const categoryLabels: Record<string, string> = {
+          grocery: 'মুদি ও রিটেইল',
+          pharmacy: 'ফার্মেসি',
+          hardware: 'হার্ডওয়্যার',
+          dealer: 'ডিলার ও পাইকারি',
+          ngo_somity: 'এনজিও ও সমিতি',
+          garments_worker: 'গার্মেন্টস কর্মী',
+          shopping_mall: 'শপিং মল',
+        };
+        const categoryLabelBn =
+          platformCfg.categories[resolvedBusinessType]?.labelBn ||
+          categoryLabels[resolvedBusinessType] ||
+          resolvedBusinessType;
+        const cleanSmsField = (v: string, maxLen = 32) =>
+          String(v || '')
+            .replace(/[\r\n\t]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, maxLen);
+
+        const safeName = cleanSmsField(cleanName, 30) || 'ইউজার';
+        const safeShop = cleanSmsField(cleanShop, 32) || 'প্রতিষ্ঠান';
+        const safeRawShop = cleanSmsField(rawShop, 32);
+
+        const adminAlertSms =
+          resolvedBusinessType === 'garments_worker'
+            ? `Twing হিসাবি নতুন অ্যাকাউন্ট: নাম: ${safeName}, মোবাইল: ${cleanPhone}, ক্যাটাগরি: ${categoryLabelBn}${safeRawShop ? `, কারখানা: ${safeRawShop}` : ''}।`
+            : `Twing হিসাবি নতুন অ্যাকাউন্ট: প্রতিষ্ঠান: ${safeShop}, নাম: ${safeName}, মোবাইল: ${cleanPhone}, ক্যাটাগরি: ${categoryLabelBn}।`;
+
+        const adminAlertRes = await sendSmsNotification(superAdminPhone, adminAlertSms);
+        await col(COLLECTIONS.USERS)
+          .doc(userId)
+          .set({ adminRegistrationSmsNotified: Boolean(adminAlertRes.success) }, { merge: true })
+          .catch(() => {});
+
+        if (!adminAlertRes.success) {
+          console.warn(
+            `⚠️ Super Admin new user SMS alert failed for ${userId}:`,
+            adminAlertRes.error || adminAlertRes.message
+          );
+        }
+      }
+      } catch (smsAlertErr: any) {
+        console.warn(`⚠️ Super Admin new user SMS alert error for ${userId}:`, smsAlertErr?.message || smsAlertErr);
+      }
+    }
 
     const token = generateToken({
       userId,

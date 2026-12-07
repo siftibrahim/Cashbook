@@ -27,6 +27,8 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [notifyOnSignup, setNotifyOnSignup] = useState(true);
+  const [togglingSmsAlert, setTogglingSmsAlert] = useState(false);
 
   useEffect(() => {
     loadProfile();
@@ -35,16 +37,42 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
   const loadProfile = async () => {
     setIsLoading(true);
     try {
-      const profile = await adminApi.getSuperAdminProfile();
+      const [profile, platformCfg] = await Promise.all([
+        adminApi.getSuperAdminProfile(),
+        adminApi.getPlatformConfig().catch(() => null),
+      ]);
       if (profile) {
         if (profile.name) setName(profile.name);
         if (profile.email) setEmail(profile.email);
         if (profile.phone) setPhone(profile.phone);
       }
+      if (platformCfg) {
+        setNotifyOnSignup(platformCfg.notifySuperAdminOnSignup !== false);
+      }
     } catch (err: any) {
       console.warn('Failed to load super admin profile:', err);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleToggleSignupSmsAlert = async () => {
+    if (togglingSmsAlert) return;
+    const nextVal = !notifyOnSignup;
+    setNotifyOnSignup(nextVal);
+    setTogglingSmsAlert(true);
+    try {
+      await adminApi.savePlatformConfig({ notifySuperAdminOnSignup: nextVal });
+      onShowToast(
+        nextVal
+          ? '✅ নতুন ইউজার একাউন্ট খুললে সুপার অ্যাডমিন SMS অ্যালার্ট চালু করা হয়েছে!'
+          : '🔕 নতুন ইউজার একাউন্ট SMS অ্যালার্ট বন্ধ করা হয়েছে।'
+      );
+    } catch (err: any) {
+      setNotifyOnSignup(!nextVal);
+      onShowToast(`❌ সুইচ আপডেট ব্যর্থ: ${err?.message || 'সমস্যা হয়েছে'}`);
+    } finally {
+      setTogglingSmsAlert(false);
     }
   };
 
@@ -185,6 +213,41 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
             <p className="text-[10px] text-amber-300/80">
               ⚠️ সতর্কতা: প্রতিবার সুপার অ্যাডমিন লগইনের সময় এই মোবাইল নম্বরে ৬-সংখ্যার SMS OTP পাঠানো হবে।
             </p>
+          </div>
+
+          {/* New User Account Creation SMS Alert Switch */}
+          <div className="md:col-span-2 p-4 rounded-2xl bg-slate-900/90 border border-slate-700/80 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-black text-white">
+                নতুন ইউজার অ্যাকাউন্ট তৈরি করলে SMS নোটিফিকেশন
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                সুইচটি চালু থাকলে কেউ নতুন অ্যাকাউন্ট খুললেই উপরের মোবাইল নম্বরে ({phone || '01306908115'}) তাৎক্ষণিক SMS অ্যালার্ট আসবে।
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notifyOnSignup}
+              disabled={togglingSmsAlert}
+              onClick={handleToggleSignupSmsAlert}
+              className="flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <span className={`text-[11px] font-black ${notifyOnSignup ? 'text-emerald-300' : 'text-slate-400'}`}>
+                {notifyOnSignup ? 'চালু' : 'বন্ধ'}
+              </span>
+              <span
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                  notifyOnSignup ? 'bg-emerald-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    notifyOnSignup ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+            </button>
           </div>
         </div>
 

@@ -2547,7 +2547,7 @@ router.put('/platform-config', requireSuperAdmin, async (req: AuthenticatedReque
       targetName: `Config v${saved.configVersion}`,
       details: `মেইনটেন্যান্স: ${saved.maintenanceMode ? 'চালু' : 'বন্ধ'}, রেজিস্ট্রেশন: ${
         saved.registrationEnabled ? 'চালু' : 'বন্ধ'
-      }`,
+      }, নতুন অ্যাকাউন্ট SMS অ্যালার্ট: ${saved.notifySuperAdminOnSignup !== false ? 'চালু' : 'বন্ধ'}`,
     });
 
     realtimeEvents.broadcast('platform_config_updated', { config: saved });
