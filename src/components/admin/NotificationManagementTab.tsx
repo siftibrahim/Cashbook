@@ -6,6 +6,7 @@ import {
   PriorityLevel,
   AppUser,
 } from '../../types/adminTypes';
+import { adminApi } from '../../services/apiService';
 import {
   Bell,
   Send,
@@ -44,6 +45,11 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [target, setTarget] = useState<NotificationTarget>('all');
+  const [customPhoneMode, setCustomPhoneMode] = useState(false);
+  const [customPhone, setCustomPhone] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [alsoSendSms, setAlsoSendSms] = useState(false);
+  const [giftSmsCount, setGiftSmsCount] = useState(0);
   const [targetUserId, setTargetUserId] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [type, setType] = useState<NotificationType>('general');
@@ -63,10 +69,69 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
     );
   });
 
+  const applyGreetingPreset = (withBonus: boolean) => {
+    const recipient = customPhoneMode
+      ? customName.trim() || 'বন্ধু'
+      : selectedUser?.name || 'বন্ধু';
+    const shop = !customPhoneMode && selectedUser?.shopName ? `"${selectedUser.shopName}"` : '';
+    const bonus = !customPhoneMode && withBonus ? 10 : 0;
+    setGiftSmsCount(bonus);
+    setAlsoSendSms(true);
+    setTitle(
+      bonus > 0
+        ? '🎉 অভিনন্দন! সুপার অ্যাডমিনের পক্ষ থেকে শুভেচ্ছা ও ১০টি ফ্রি SMS'
+        : '🎉 সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক অভিনন্দন ও শুভেচ্ছা'
+    );
+    setMessage(
+      shop
+        ? `অভিনন্দন ${recipient}! Twing হিসাবি পরিবারে ${shop} যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা। আপনার ব্যবসার হিসাব হোক আরও সহজ ও সমৃদ্ধ!${
+            bonus > 0 ? ' উপহার হিসেবে আপনার অ্যাকাউন্টে ১০টি ফ্রি SMS যোগ করা হয়েছে।' : ''
+          }`
+        : `অভিনন্দন ${recipient}! Twing হিসাবি পরিবারে যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা ও ভালোবাসা। আপনার সাফল্য কামনা করছি!${
+            bonus > 0 ? ' উপহার হিসেবে আপনার অ্যাকাউন্টে ১০টি ফ্রি SMS যোগ করা হয়েছে।' : ''
+          }`
+    );
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !message.trim()) {
-      onShowToast('অনুগ্রহ করে নোটিফিকেশনের শিরোনাম ও বার্তা লিখুন');
+    if (!message.trim()) {
+      onShowToast('অনুগ্রহ করে বিস্তারিত বার্তা লিখুন');
+      return;
+    }
+
+    if (customPhoneMode) {
+      if (!customPhone.trim()) {
+        onShowToast('অনুগ্রহ করে ১১-সংখ্যার মোবাইল নম্বর দিন');
+        return;
+      }
+      setSending(true);
+      try {
+        const res = await adminApi.sendGreetingMessage({
+          phone: customPhone.trim(),
+          recipientName: customName.trim(),
+          title: title.trim() || '🎉 সুপার অ্যাডমিনের পক্ষ থেকে অভিনন্দন ও শুভেচ্ছা',
+          message: message.trim(),
+          sendSms: true,
+          sendInApp: true,
+          bonusSms: giftSmsCount,
+        });
+        setTitle('');
+        setMessage('');
+        setCustomPhone('');
+        setCustomName('');
+        setGiftSmsCount(0);
+        onShowToast(res.message || '✅ শুভেচ্ছা SMS পাঠানো হয়েছে!');
+      } catch (err: any) {
+        onShowToast(`❌ পাঠাতে সমস্যা হয়েছে: ${err.message || 'ত্রুটি'}`);
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    if (!title.trim()) {
+      onShowToast('অনুগ্রহ করে নোটিফিকেশনের শিরোনাম লিখুন');
       return;
     }
 
@@ -76,6 +141,30 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
     }
 
     setSending(true);
+
+    if (target === 'specific' && (alsoSendSms || giftSmsCount > 0)) {
+      try {
+        const res = await adminApi.sendGreetingMessage({
+          userId: targetUserId,
+          phone: selectedUser?.phone,
+          recipientName: selectedUser?.name,
+          title: title.trim(),
+          message: message.trim(),
+          sendSms: alsoSendSms,
+          sendInApp: true,
+          bonusSms: giftSmsCount,
+        });
+        setTitle('');
+        setMessage('');
+        setGiftSmsCount(0);
+        onShowToast(res.message || `✅ "${selectedUser?.name}"-কে শুভেচ্ছা ও নোটিফিকেশন পাঠানো হয়েছে!`);
+      } catch (err: any) {
+        onShowToast(`❌ পাঠাতে সমস্যা হয়েছে: ${err.message || 'ত্রুটি'}`);
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
 
     const newNotif: AdminNotification = {
       id: 'notif_' + Date.now(),
@@ -133,30 +222,75 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
             <label className="block font-bold text-slate-300 mb-2">
               প্রাপক / অডিয়েন্স নির্বাচন <span className="text-rose-400">*</span>
             </label>
-            <div className="grid grid-cols-3 gap-2 mb-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
               {[
                 { id: 'all', label: `সকল ইউজার (${users.length})`, desc: 'গ্লোবাল নোটিফিকেশন' },
                 { id: 'active', label: 'সক্রিয় ইউজার', desc: 'সক্রিয় একাউন্ট' },
-                { id: 'specific', label: 'নির্দিষ্ট এক ইউজার', desc: 'প্রাইভেট নোটিফিকেশন' },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setTarget(opt.id as NotificationTarget)}
-                  className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
-                    target === opt.id
-                      ? 'bg-teal-500/20 border-teal-500 text-teal-300 ring-1 ring-teal-400/40 shadow-sm'
-                      : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="font-black text-xs leading-tight">{opt.label}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{opt.desc}</div>
-                </button>
-              ))}
+                { id: 'specific', label: 'নির্দিষ্ট এক ইউজার', desc: 'প্রাইভেট + SMS' },
+                { id: 'custom_sms', label: 'যেকোনো নম্বর', desc: 'সরাসরি শুভেচ্ছা SMS' },
+              ].map((opt) => {
+                const isSelected =
+                  opt.id === 'custom_sms' ? customPhoneMode : !customPhoneMode && target === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      if (opt.id === 'custom_sms') {
+                        setCustomPhoneMode(true);
+                        setAlsoSendSms(true);
+                      } else {
+                        setCustomPhoneMode(false);
+                        setTarget(opt.id as NotificationTarget);
+                      }
+                    }}
+                    className={`p-2.5 rounded-2xl border text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-teal-500/20 border-teal-500 text-teal-300 ring-1 ring-teal-400/40 shadow-sm'
+                        : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="font-black text-xs leading-tight">{opt.label}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{opt.desc}</div>
+                  </button>
+                );
+              })}
             </div>
 
+            {customPhoneMode && (
+              <div className="p-3.5 bg-slate-900/90 rounded-2xl border border-emerald-500/30 space-y-2.5 mb-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                      প্রাপকের মোবাইল নম্বর *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={customPhone}
+                      onChange={(e) => setCustomPhone(e.target.value)}
+                      placeholder="017XXXXXXXX"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                      প্রাপকের নাম (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      value={customName}
+                      onChange={(e) => setCustomName(e.target.value)}
+                      placeholder="যেমন: রহিম স্টোর"
+                      className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Targeted User Picker (Enhanced User Selector) */}
-            {target === 'specific' && (
+            {!customPhoneMode && target === 'specific' && (
               <div className="p-3.5 bg-slate-900/90 rounded-2xl border border-teal-500/30 space-y-3 animate-in fade-in">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
@@ -252,17 +386,66 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
             )}
           </div>
 
+          {/* Quick Congratulatory Preset + SMS / Bonus SMS Controls */}
+          {(customPhoneMode || target === 'specific') && (
+            <div className="p-3 rounded-2xl bg-emerald-950/25 border border-emerald-500/25 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-emerald-300">শুভেচ্ছা টেমপ্লেট:</span>
+                <button
+                  type="button"
+                  onClick={() => applyGreetingPreset(false)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/30 text-[11px] font-bold cursor-pointer"
+                >
+                  🎉 অভিনন্দন ও শুভেচ্ছা
+                </button>
+                {!customPhoneMode && (
+                  <button
+                    type="button"
+                    onClick={() => applyGreetingPreset(true)}
+                    className="px-2.5 py-1 rounded-lg bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/30 text-[11px] font-bold cursor-pointer"
+                  >
+                    🎁 অভিনন্দন + ১০টি ফ্রি SMS
+                  </button>
+                )}
+              </div>
+
+              {!customPhoneMode && target === 'specific' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-500/20">
+                  <label className="flex items-center gap-2 cursor-pointer text-[11px] font-bold text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={alsoSendSms}
+                      onChange={(e) => setAlsoSendSms(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-500 rounded"
+                    />
+                    <span>মোবাইলেও সরাসরি SMS পাঠান</span>
+                  </label>
+                  <select
+                    value={giftSmsCount}
+                    onChange={(e) => setGiftSmsCount(Number(e.target.value) || 0)}
+                    className="px-2.5 py-1 bg-slate-950 border border-slate-700 rounded-xl text-[11px] font-bold text-emerald-300 focus:outline-none"
+                  >
+                    <option value={0}>ফ্রি SMS উপহার: ০টি</option>
+                    <option value={10}>+১০টি ফ্রি SMS যোগ</option>
+                    <option value={20}>+২০টি ফ্রি SMS যোগ</option>
+                    <option value={50}>+৫০টি ফ্রি SMS যোগ</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Title Input */}
           <div>
             <label className="block font-bold text-slate-300 mb-1">
-              নোটিফিকেশন টাইটেল <span className="text-rose-400">*</span>
+              নোটিফিকেশন টাইটেল {!customPhoneMode && <span className="text-rose-400">*</span>}
             </label>
             <input
               type="text"
-              required
+              required={!customPhoneMode}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="যেমন: 📢 বিশেষ ছাড়ের অফার / নতুন আপডেট"
+              placeholder="যেমন: 🎉 সুপার অ্যাডমিনের পক্ষ থেকে অভিনন্দন ও শুভেচ্ছা"
               className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none"
             />
           </div>
@@ -277,7 +460,7 @@ export const NotificationManagementTab: React.FC<NotificationManagementTabProps>
               required
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="ইউজারের স্ক্রিনে যে বার্তাটি প্রদর্শিত হবে..."
+              placeholder="ইউজারের স্ক্রিনে বা মোবাইলে যে বার্তাটি পাঠানো হবে..."
               className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700/80 rounded-xl text-xs sm:text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none leading-relaxed"
             />
           </div>

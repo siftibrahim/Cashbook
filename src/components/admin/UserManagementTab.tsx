@@ -24,6 +24,8 @@ import {
   Send,
   Wrench,
   History,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { adminApi } from '../../services/apiService';
 import { BUSINESS_CATEGORIES, normalizeBusinessCategory } from '../../utils/businessProfile';
@@ -92,6 +94,89 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   const [smsModalUser, setSmsModalUser] = useState<AppUser | null>(null);
   const [addSmsCount, setAddSmsCount] = useState(50);
   const [isAddingSms, setIsAddingSms] = useState(false);
+
+  // Super Admin Congratulatory Greeting Message Modal (User or Any Custom Phone)
+  const [greetingModalOpen, setGreetingModalOpen] = useState(false);
+  const [greetingTargetMode, setGreetingTargetMode] = useState<'user' | 'custom'>('user');
+  const [greetingUser, setGreetingUser] = useState<AppUser | null>(null);
+  const [greetingCustomPhone, setGreetingCustomPhone] = useState('');
+  const [greetingCustomName, setGreetingCustomName] = useState('');
+  const [greetingTitle, setGreetingTitle] = useState('🎉 সুপার অ্যাডমিনের পক্ষ থেকে অভিনন্দন ও শুভেচ্ছা');
+  const [greetingMessage, setGreetingMessage] = useState('');
+  const [greetingSendSms, setGreetingSendSms] = useState(true);
+  const [greetingSendInApp, setGreetingSendInApp] = useState(true);
+  const [greetingBonusSms, setGreetingBonusSms] = useState<number>(10);
+  const [sendingGreeting, setSendingGreeting] = useState(false);
+
+  const buildGreetingTemplate = (name: string, shop: string, bonus: number) => {
+    const safeName = (name || 'বন্ধু').trim();
+    const safeShop = (shop || '').trim();
+    const bonusLine = bonus > 0 ? ` উপহার হিসেবে আপনার অ্যাকাউন্টে ${bonus}টি ফ্রি SMS যোগ করা হয়েছে!` : '';
+    if (safeShop && safeShop !== safeName) {
+      return `অভিনন্দন ${safeName}! Twing হিসাবি পরিবারে "${safeShop}" যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা। আপনার ব্যবসার হিসাব হোক আরও সহজ ও সমৃদ্ধ!${bonusLine}`;
+    }
+    return `অভিনন্দন ${safeName}! Twing হিসাবি পরিবারে যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা ও ভালোবাসা। আপনার সাফল্য ও অগ্রগতি কামনা করছি!${bonusLine}`;
+  };
+
+  const openGreetingModal = (targetUser?: AppUser) => {
+    const initialBonus = targetUser ? 10 : 0;
+    setGreetingBonusSms(initialBonus);
+    setGreetingSendSms(true);
+    setGreetingSendInApp(Boolean(targetUser));
+    setGreetingTitle(
+      initialBonus > 0
+        ? '🎉 অভিনন্দন! সুপার অ্যাডমিনের পক্ষ থেকে শুভেচ্ছা ও ১০টি ফ্রি SMS'
+        : '🎉 সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক অভিনন্দন ও শুভেচ্ছা'
+    );
+    if (targetUser) {
+      setGreetingTargetMode('user');
+      setGreetingUser(targetUser);
+      setGreetingCustomPhone(targetUser.phone || '');
+      setGreetingCustomName(targetUser.name || '');
+      setGreetingMessage(buildGreetingTemplate(targetUser.name, targetUser.shopName || '', initialBonus));
+    } else {
+      setGreetingTargetMode('custom');
+      setGreetingUser(null);
+      setGreetingCustomPhone('');
+      setGreetingCustomName('');
+      setGreetingMessage(buildGreetingTemplate('বন্ধু', '', 0));
+    }
+    setGreetingModalOpen(true);
+  };
+
+  const handleSendGreetingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!greetingMessage.trim()) {
+      onShowToast('শুভেচ্ছা মেসেজ লিখুন');
+      return;
+    }
+    if (greetingTargetMode === 'user' && !greetingUser) {
+      onShowToast('অনুগ্রহ করে একজন ইউজার নির্বাচন করুন');
+      return;
+    }
+    setSendingGreeting(true);
+    try {
+      const res = await adminApi.sendGreetingMessage({
+        userId: greetingTargetMode === 'user' ? greetingUser?.id : undefined,
+        phone: greetingTargetMode === 'user' ? greetingUser?.phone : greetingCustomPhone.trim(),
+        recipientName: greetingTargetMode === 'user' ? greetingUser?.name : greetingCustomName.trim(),
+        title: greetingTitle.trim(),
+        message: greetingMessage.trim(),
+        sendSms: greetingSendSms,
+        sendInApp: greetingTargetMode === 'user' ? greetingSendInApp : false,
+        bonusSms: greetingTargetMode === 'user' ? greetingBonusSms : 0,
+      });
+      onShowToast(res.message || '✅ শুভেচ্ছা মেসেজ পাঠানো হয়েছে!');
+      if (onRefreshDb && res.creditedSms > 0) {
+        onRefreshDb();
+      }
+      setGreetingModalOpen(false);
+    } catch (err: any) {
+      onShowToast(`❌ পাঠানো ব্যর্থ: ${err?.message || 'সমস্যা হয়েছে'}`);
+    } finally {
+      setSendingGreeting(false);
+    }
+  };
 
   // Impersonating Loading State
   const [impersonatingUserId, setImpersonatingUserId] = useState<string | null>(null);
@@ -489,6 +574,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
 
             <button
               type="button"
+              onClick={() => openGreetingModal()}
+              className="px-3.5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs font-black rounded-2xl transition flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 cursor-pointer shrink-0"
+              title="যেকোনো ইউজার বা মোবাইল নম্বরে শুভেচ্ছা মেসেজ পাঠান"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>শুভেচ্ছা মেসেজ</span>
+            </button>
+
+            <button
+              type="button"
               onClick={openAddUser}
               className="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 active:scale-95 text-white text-xs font-black rounded-2xl transition flex items-center gap-1.5 shadow-lg shadow-indigo-500/25 cursor-pointer shrink-0"
             >
@@ -708,6 +803,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                       <span>হিস্ট্রি</span>
                     </button>
                   )}
+
+                  {/* Send Congratulatory Greeting SMS & Gift */}
+                  <button
+                    type="button"
+                    onClick={() => openGreetingModal(user)}
+                    title="এই ইউজারকে শুভেচ্ছা ও অভিনন্দন SMS পাঠান"
+                    className="px-2.5 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-sm"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>শুভেচ্ছা</span>
+                  </button>
 
                   {/* Send Direct Notification */}
                   <button
@@ -1460,6 +1566,271 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 12. SUPER ADMIN CONGRATULATORY GREETING MESSAGE MODAL */}
+      {greetingModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-[#0F172A] w-full max-w-lg rounded-3xl p-5 sm:p-6 shadow-2xl border border-emerald-500/40 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-white">
+                    অভিনন্দন ও শুভেচ্ছা মেসেজ পাঠান
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    সুপার অ্যাডমিনের পক্ষ থেকে যেকোনো ইউজার বা মোবাইল নম্বরে শুভেচ্ছা পাঠান
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGreetingModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSendGreetingSubmit} className="space-y-3.5 text-xs">
+              {/* Target Mode Switch */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGreetingTargetMode('user');
+                    if (!greetingUser && users.length > 0) {
+                      const firstClient = users.find((u) => u.role !== 'super_admin') || users[0];
+                      setGreetingUser(firstClient);
+                      setGreetingSendInApp(true);
+                      setGreetingMessage(
+                        buildGreetingTemplate(firstClient.name, firstClient.shopName || '', greetingBonusSms)
+                      );
+                    }
+                  }}
+                  className={`py-2 px-3 rounded-xl font-bold border transition cursor-pointer ${
+                    greetingTargetMode === 'user'
+                      ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  নিবন্ধিত ইউজার ({users.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGreetingTargetMode('custom');
+                    setGreetingSendInApp(false);
+                    setGreetingBonusSms(0);
+                    setGreetingMessage(buildGreetingTemplate(greetingCustomName || 'বন্ধু', '', 0));
+                  }}
+                  className={`py-2 px-3 rounded-xl font-bold border transition cursor-pointer ${
+                    greetingTargetMode === 'custom'
+                      ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  যেকোনো মোবাইল নম্বর
+                </button>
+              </div>
+
+              {greetingTargetMode === 'user' ? (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">ইউজার নির্বাচন করুন *</label>
+                  <select
+                    value={greetingUser?.id || ''}
+                    onChange={(e) => {
+                      const found = users.find((u) => u.id === e.target.value) || null;
+                      setGreetingUser(found);
+                      if (found) {
+                        setGreetingMessage(buildGreetingTemplate(found.name, found.shopName || '', greetingBonusSms));
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="">-- ইউজার বাছুন --</option>
+                    {users
+                      .filter((u) => u.role !== 'super_admin')
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} {u.shopName ? `(${u.shopName})` : ''} — {u.phone}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">প্রাপকের মোবাইল নম্বর *</label>
+                    <input
+                      type="text"
+                      required
+                      value={greetingCustomPhone}
+                      onChange={(e) => setGreetingCustomPhone(e.target.value)}
+                      placeholder="017XXXXXXXX"
+                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">প্রাপকের নাম (ঐচ্ছিক)</label>
+                    <input
+                      type="text"
+                      value={greetingCustomName}
+                      onChange={(e) => {
+                        setGreetingCustomName(e.target.value);
+                      }}
+                      placeholder="যেমন: করিম সাহেব"
+                      className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Template Buttons */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-400">দ্রুত টেমপ্লেট:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetName =
+                      greetingTargetMode === 'user' ? greetingUser?.name || '' : greetingCustomName;
+                    const targetShop = greetingTargetMode === 'user' ? greetingUser?.shopName || '' : '';
+                    const b = greetingTargetMode === 'user' ? 10 : 0;
+                    setGreetingBonusSms(b);
+                    setGreetingTitle(
+                      b > 0
+                        ? '🎉 অভিনন্দন! সুপার অ্যাডমিনের পক্ষ থেকে শুভেচ্ছা ও ১০টি ফ্রি SMS'
+                        : '🎉 সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক অভিনন্দন ও শুভেচ্ছা'
+                    );
+                    setGreetingMessage(buildGreetingTemplate(targetName, targetShop, b));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold hover:bg-emerald-500/25 cursor-pointer"
+                >
+                  {greetingTargetMode === 'user' ? '🎊 অভিনন্দন + ১০ ফ্রি SMS' : '🎊 অভিনন্দন ও শুভেচ্ছা'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetName =
+                      greetingTargetMode === 'user' ? greetingUser?.name || 'বন্ধু' : greetingCustomName || 'বন্ধু';
+                    setGreetingBonusSms(0);
+                    setGreetingTitle('🌟 Twing হিসাবির পক্ষ থেকে শুভেচ্ছা ও ধন্যবাদ');
+                    setGreetingMessage(
+                      `প্রিয় ${targetName}, Twing হিসাবি ব্যবহার করার জন্য সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক ধন্যবাদ ও অভিনন্দন! আপনার ব্যবসায়িক সাফল্য ও সমৃদ্ধি কামনা করছি।`
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px] font-bold hover:bg-sky-500/25 cursor-pointer"
+                >
+                  🌟 উৎসাহমূলক ধন্যবাদ বার্তা
+                </button>
+              </div>
+
+              {greetingTargetMode === 'user' && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">ইন-অ্যাপ নোটিফিকেশন শিরোনাম</label>
+                  <input
+                    type="text"
+                    value={greetingTitle}
+                    onChange={(e) => setGreetingTitle(e.target.value)}
+                    className="w-full px-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">শুভেচ্ছা মেসেজ *</label>
+                <textarea
+                  rows={4}
+                  required
+                  value={greetingMessage}
+                  onChange={(e) => setGreetingMessage(e.target.value)}
+                  placeholder="অভিনন্দন ও উৎসাহমূলক বার্তা লিখুন..."
+                  className="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none leading-relaxed"
+                />
+              </div>
+
+              {/* Delivery Channels & Optional Free SMS Gift */}
+              <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={greetingSendSms}
+                      onChange={(e) => setGreetingSendSms(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-500 rounded"
+                    />
+                    <span>মোবাইলে SMS পাঠান</span>
+                  </label>
+                  {greetingTargetMode === 'user' && (
+                    <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={greetingSendInApp}
+                        onChange={(e) => setGreetingSendInApp(e.target.checked)}
+                        className="w-4 h-4 accent-teal-500 rounded"
+                      />
+                      <span>অ্যাপ নোটিফিকেশন পাঠান</span>
+                    </label>
+                  )}
+                </div>
+
+                {greetingTargetMode === 'user' && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                    <span className="font-bold text-slate-300">ফ্রি উপহার SMS যোগ করবেন?</span>
+                    <select
+                      value={greetingBonusSms}
+                      onChange={(e) => {
+                        const val = Number(e.target.value) || 0;
+                        setGreetingBonusSms(val);
+                        if (greetingUser) {
+                          setGreetingMessage(
+                            buildGreetingTemplate(greetingUser.name, greetingUser.shopName || '', val)
+                          );
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-xl text-emerald-300 font-bold focus:outline-none"
+                    >
+                      <option value={0}>০টি (শুধু মেসেজ)</option>
+                      <option value={10}>১০টি ফ্রি SMS উপহার</option>
+                      <option value={20}>২০টি ফ্রি SMS উপহার</option>
+                      <option value={50}>৫০টি ফ্রি SMS উপহার</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setGreetingModalOpen(false)}
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-bold hover:bg-slate-700 transition cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingGreeting || (!greetingSendSms && !greetingSendInApp)}
+                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl font-black shadow-lg shadow-emerald-600/25 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {sendingGreeting ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>পাঠানো হচ্ছে...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-3.5 h-3.5" />
+                      <span>শুভেচ্ছা পাঠান</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

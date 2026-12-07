@@ -1764,6 +1764,154 @@ router.post('/users/:id/add-sms', async (req: AuthenticatedRequest, res: Respons
   }
 });
 
+/**
+ * Send custom Super Admin greeting / congratulation SMS & in-app notification (with optional free bonus SMS)
+ * Works for any registered user OR any arbitrary 11-digit Bangladeshi mobile number.
+ */
+router.post('/send-greeting-message', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const {
+      userId,
+      phone,
+      recipientName,
+      title,
+      message,
+      sendSms = true,
+      sendInApp = true,
+      bonusSms = 0,
+    } = req.body || {};
+
+    const cleanMessage = String(message || '').trim();
+    if (!cleanMessage) {
+      return res.status(400).json({ error: 'শুভেচ্ছা মেসেজ লিখুন' });
+    }
+
+    let targetUserDoc: Record<string, any> | null = null;
+    const requestedUserId = String(userId || '').trim();
+    if (requestedUserId) {
+      const uSnap = await col(COLLECTIONS.USERS).doc(requestedUserId).get();
+      if (!uSnap.exists) {
+        return res.status(404).json({ error: 'নির্বাচিত ইউজার পাওয়া যায়নি' });
+      }
+      targetUserDoc = docToObject<any>(uSnap)!;
+    }
+
+    let cleanPhone = normalizePhone(String(phone || targetUserDoc?.phone || ''));
+    if (!targetUserDoc && cleanPhone && cleanPhone.length === 11) {
+      const byPhoneSnap = await col(COLLECTIONS.USERS).where('phone', '==', cleanPhone).limit(1).get();
+      if (!byPhoneSnap.empty) {
+        const matched = docToObject<any>(byPhoneSnap.docs[0]);
+        if (matched && matched.id !== 'usr_super_admin' && matched.role !== 'super_admin') {
+          targetUserDoc = matched;
+        }
+      }
+    }
+
+    if (sendSms) {
+      if (!cleanPhone || cleanPhone.length !== 11 || !cleanPhone.startsWith('01')) {
+        return res.status(400).json({
+          error: 'SMS পাঠানোর জন্য সঠিক ১১-সংখ্যার মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)',
+        });
+      }
+    }
+
+    const now = Date.now();
+    const safeBonus = Math.max(0, Math.min(1000, parseInt(String(bonusSms || 0), 10) || 0));
+    const displayRecipient =
+      String(recipientName || targetUserDoc?.name || targetUserDoc?.shopName || cleanPhone || 'ব্যবহারকারী').trim();
+
+    let smsSent = false;
+    let smsError = '';
+    if (sendSms && cleanPhone) {
+      const smsRes = await sendSmsNotification(cleanPhone, cleanMessage);
+      smsSent = Boolean(smsRes.success && !smsRes.isSimulated);
+      if (!smsSent) {
+        smsError = smsRes.error || smsRes.message || 'SMS গেটওয়ে থেকে পাঠানো যায়নি';
+      }
+    }
+
+    let creditedSms = 0;
+    let newSmsBalance: number | undefined;
+    if (safeBonus > 0 && targetUserDoc?.id) {
+      const uRef = col(COLLECTIONS.USERS).doc(targetUserDoc.id);
+      newSmsBalance = await firestore.runTransaction(async (tx) => {
+        const latest = await tx.get(uRef);
+        const cur = latest.exists ? Number(latest.data()?.smsBalance ?? latest.data()?.sms_balance ?? 0) : 0;
+        const updated = cur + safeBonus;
+        tx.set(uRef, { smsBalance: updated }, { merge: true });
+        return updated;
+      });
+      creditedSms = safeBonus;
+      realtimeEvents.broadcastToUser(targetUserDoc.id, 'sms_balance_updated', {
+        smsBalance: newSmsBalance,
+        addedSms: safeBonus,
+      });
+    }
+
+    let inAppSent = false;
+    if (sendInApp && targetUserDoc?.id) {
+      const notifId = `notif_greet_${now}_${Math.random().toString(36).substring(2, 6)}`;
+      const cleanTitle =
+        String(title || '').trim() ||
+        (creditedSms > 0
+          ? `🎉 সুপার অ্যাডমিনের পক্ষ থেকে অভিনন্দন ও ${creditedSms}টি ফ্রি SMS উপহার!`
+          : '🎉 সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক অভিনন্দন ও শুভেচ্ছা');
+      await col(COLLECTIONS.NOTIFICATIONS).doc(notifId).set({
+        id: notifId,
+        title: cleanTitle,
+        message: cleanMessage,
+        type: 'success',
+        target: 'specific',
+        targetUserId: targetUserDoc.id,
+        targetUserName: targetUserDoc.name || displayRecipient,
+        priority: 'high',
+        isRead: false,
+        createdAt: now,
+      });
+      inAppSent = true;
+    }
+
+    if (sendSms && !smsSent && !inAppSent && creditedSms === 0) {
+      return res.status(503).json({
+        error: `⚠️ SMS পাঠানো সম্ভব হয়নি: ${smsError}`,
+      });
+    }
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'SEND_ADMIN_GREETING_MESSAGE',
+      targetEntity: targetUserDoc ? 'User' : 'MobilePhone',
+      targetId: targetUserDoc?.id || cleanPhone || 'manual',
+      targetName: `${displayRecipient}${cleanPhone ? ` (${cleanPhone})` : ''}`,
+      details: `শুভেচ্ছা মেসেজ: SMS=${smsSent ? 'পাঠানো হয়েছে' : sendSms ? 'ব্যর্থ' : 'বন্ধ'}, ইন-অ্যাপ=${
+        inAppSent ? 'হ্যাঁ' : 'না'
+      }${creditedSms > 0 ? `, উপহার=${creditedSms}টি ফ্রি SMS` : ''}`,
+    });
+
+    const parts: string[] = [];
+    if (smsSent) parts.push(`মোবাইলে (${cleanPhone}) শুভেচ্ছা SMS`);
+    if (inAppSent) parts.push('অ্যাপ নোটিফিকেশন');
+    if (creditedSms > 0) parts.push(`${creditedSms}টি ফ্রি SMS উপহার`);
+
+    return res.json({
+      success: true,
+      smsSent,
+      smsError: smsSent ? undefined : smsError || undefined,
+      inAppSent,
+      creditedSms,
+      newSmsBalance,
+      message:
+        parts.length > 0
+          ? `✅ ${displayRecipient}-কে সফলভাবে ${parts.join(' ও ')} পাঠানো হয়েছে!${
+              sendSms && !smsSent ? ` (তবে SMS গেটওয়ে ত্রুটি: ${smsError})` : ''
+            }`
+          : '✅ কার্যক্রম সম্পন্ন হয়েছে!',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'শুভেচ্ছা মেসেজ পাঠাতে সমস্যা হয়েছে' });
+  }
+});
+
 router.get('/sms-logs', async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const [logsSnap, usersSnap] = await Promise.all([
@@ -2547,7 +2695,9 @@ router.put('/platform-config', requireSuperAdmin, async (req: AuthenticatedReque
       targetName: `Config v${saved.configVersion}`,
       details: `মেইনটেন্যান্স: ${saved.maintenanceMode ? 'চালু' : 'বন্ধ'}, রেজিস্ট্রেশন: ${
         saved.registrationEnabled ? 'চালু' : 'বন্ধ'
-      }, নতুন অ্যাকাউন্ট SMS অ্যালার্ট: ${saved.notifySuperAdminOnSignup !== false ? 'চালু' : 'বন্ধ'}`,
+      }, অ্যাডমিন অ্যালার্ট SMS: ${saved.notifySuperAdminOnSignup !== false ? 'চালু' : 'বন্ধ'}, অটো শুভেচ্ছা ও ১০ ফ্রি SMS: ${
+        saved.sendWelcomeMessageOnSignup !== false ? 'চালু' : 'বন্ধ'
+      }`,
     });
 
     realtimeEvents.broadcast('platform_config_updated', { config: saved });

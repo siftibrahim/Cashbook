@@ -1832,6 +1832,30 @@ export const adminApi = {
     });
   },
 
+  async sendGreetingMessage(payload: {
+    userId?: string;
+    phone?: string;
+    recipientName?: string;
+    title?: string;
+    message: string;
+    sendSms?: boolean;
+    sendInApp?: boolean;
+    bonusSms?: number;
+  }): Promise<{
+    success: boolean;
+    smsSent: boolean;
+    smsError?: string;
+    inAppSent: boolean;
+    creditedSms: number;
+    newSmsBalance?: number;
+    message: string;
+  }> {
+    return await apiRequest('/admin/send-greeting-message', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async runDiagnostics(autoFixAll = false): Promise<{ report: SystemDiagnosticsReport }> {
     return await apiRequest('/admin/diagnostics/run', {
       method: 'POST',

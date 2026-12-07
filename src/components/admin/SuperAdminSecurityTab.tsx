@@ -28,6 +28,7 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [notifyOnSignup, setNotifyOnSignup] = useState(true);
+  const [sendWelcomeOnSignup, setSendWelcomeOnSignup] = useState(true);
   const [togglingSmsAlert, setTogglingSmsAlert] = useState(false);
 
   useEffect(() => {
@@ -48,6 +49,7 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
       }
       if (platformCfg) {
         setNotifyOnSignup(platformCfg.notifySuperAdminOnSignup !== false);
+        setSendWelcomeOnSignup(platformCfg.sendWelcomeMessageOnSignup !== false);
       }
     } catch (err: any) {
       console.warn('Failed to load super admin profile:', err);
@@ -70,6 +72,26 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
       );
     } catch (err: any) {
       setNotifyOnSignup(!nextVal);
+      onShowToast(`❌ সুইচ আপডেট ব্যর্থ: ${err?.message || 'সমস্যা হয়েছে'}`);
+    } finally {
+      setTogglingSmsAlert(false);
+    }
+  };
+
+  const handleToggleWelcomeGreeting = async () => {
+    if (togglingSmsAlert) return;
+    const nextVal = !sendWelcomeOnSignup;
+    setSendWelcomeOnSignup(nextVal);
+    setTogglingSmsAlert(true);
+    try {
+      await adminApi.savePlatformConfig({ sendWelcomeMessageOnSignup: nextVal });
+      onShowToast(
+        nextVal
+          ? '✅ নতুন ইউজারকে অটো অভিনন্দন মেসেজ ও ১০টি ফ্রি SMS চালু করা হয়েছে!'
+          : '🔕 নতুন ইউজারের অটো শুভেচ্ছা মেসেজ ও ১০টি ফ্রি SMS বন্ধ করা হয়েছে।'
+      );
+    } catch (err: any) {
+      setSendWelcomeOnSignup(!nextVal);
       onShowToast(`❌ সুইচ আপডেট ব্যর্থ: ${err?.message || 'সমস্যা হয়েছে'}`);
     } finally {
       setTogglingSmsAlert(false);
@@ -244,6 +266,41 @@ export const SuperAdminSecurityTab: React.FC<SuperAdminSecurityTabProps> = ({
                 <span
                   className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
                     notifyOnSignup ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+
+          {/* New User Auto Congratulatory Welcome Message + 10 Free SMS Switch */}
+          <div className="md:col-span-2 p-4 rounded-2xl bg-slate-900/90 border border-slate-700/80 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-black text-white">
+                নতুন ইউজারকে অটো অভিনন্দন মেসেজ ও ১০টি ফ্রি SMS
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                সুইচটি চালু থাকলে নতুন ইউজার অ্যাকাউন্ট খুললেই ১০টি ফ্রি SMS এবং সুপার অ্যাডমিনের পক্ষ থেকে শুভেচ্ছা মেসেজ অটো যাবে।
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sendWelcomeOnSignup}
+              disabled={togglingSmsAlert}
+              onClick={handleToggleWelcomeGreeting}
+              className="flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <span className={`text-[11px] font-black ${sendWelcomeOnSignup ? 'text-emerald-300' : 'text-slate-400'}`}>
+                {sendWelcomeOnSignup ? 'চালু' : 'বন্ধ'}
+              </span>
+              <span
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                  sendWelcomeOnSignup ? 'bg-emerald-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    sendWelcomeOnSignup ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </span>

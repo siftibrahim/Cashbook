@@ -753,6 +753,9 @@ router.post('/register', async (req, res) => {
 
     const resolvedBusinessType = normalizeAllowedBusinessType(businessType);
 
+    const welcomeGiftEnabled = platformCfg.sendWelcomeMessageOnSignup !== false;
+    const initialWelcomeSms = welcomeGiftEnabled ? 10 : 0;
+
     await col(COLLECTIONS.USERS).doc(userId).set({
       id: userId,
       name: cleanName,
@@ -772,7 +775,8 @@ router.post('/register', async (req, res) => {
       lastActiveAt: now,
       totalCustomers: 0,
       totalTransactions: 0,
-      smsBalance: 0,
+      smsBalance: initialWelcomeSms,
+      welcomeBonusSms: initialWelcomeSms,
       isOnlineStoreAllowed: false,
       onlineStoreStatus: 'disabled',
     });
@@ -794,17 +798,24 @@ router.post('/register', async (req, res) => {
       .catch(() => {});
 
     const notifId = 'notif_reg_' + now;
+    const isGarmentsWelcome = resolvedBusinessType === 'garments_worker';
     await col(COLLECTIONS.NOTIFICATIONS)
       .doc(notifId)
       .set({
         id: notifId,
-        title: '🎉 স্বাগতম TWING হিসাবিতে',
-        message: `স্বাগতম ${cleanName}! TWING হিসাবি অ্যাপে আপনার একাউন্ট সফলভাবে তৈরি হয়েছে। প্রয়োজনে ম্যানুয়াল পেমেন্টের মাধ্যমে SMS প্যাকেজ কিনতে পারবেন।`,
+        title: welcomeGiftEnabled
+          ? '🎉 অভিনন্দন! সুপার অ্যাডমিনের পক্ষ থেকে শুভেচ্ছা ও ১০টি ফ্রি SMS'
+          : '🎉 স্বাগতম TWING হিসাবিতে',
+        message: welcomeGiftEnabled
+          ? isGarmentsWelcome
+            ? `অভিনন্দন ${cleanName}! TWING হিসাবি পরিবারে যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা ও ভালোবাসা। আপনার প্রতিদিনের হাজিরা ও ওভারটাইম হিসাব এখন থাকবে নিরাপদ ও নির্ভুল! স্বাগতম উপহার হিসেবে আপনার অ্যাকাউন্টে ১০টি ফ্রি SMS যোগ করা হয়েছে।`
+            : `অভিনন্দন ${cleanName}! TWING হিসাবি পরিবারে "${cleanShop}" যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা। আপনার ব্যবসার হিসাব হোক আরও সহজ, দ্রুত ও সমৃদ্ধ! স্বাগতম উপহার হিসেবে আপনার অ্যাকাউন্টে ১০টি ফ্রি SMS যোগ করা হয়েছে।`
+          : `স্বাগতম ${cleanName}! TWING হিসাবি অ্যাপে আপনার অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে। প্রয়োজনে ম্যানুয়াল পেমেন্টের মাধ্যমে SMS প্যাকেজ কিনতে পারবেন।`,
         type: 'success',
         target: 'specific',
         targetUserId: userId,
         targetUserName: cleanName,
-        priority: 'normal',
+        priority: welcomeGiftEnabled ? 'high' : 'normal',
         isRead: false,
         createdAt: now,
       })
@@ -812,11 +823,43 @@ router.post('/register', async (req, res) => {
 
     await deleteDocsByQuery(col(COLLECTIONS.PASSWORD_RESET_OTPS).where('phone', '==', cleanPhone)).catch(() => {});
 
-    // Notify Super Admin via SMS immediately when a new user creates an account (if enabled in Super Admin switch)
-    if (platformCfg.notifySuperAdminOnSignup !== false) {
+    const cleanSmsField = (v: string, maxLen = 32) =>
+      String(v || '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, maxLen);
+
+    const safeName = cleanSmsField(cleanName, 30) || 'ইউজার';
+    const safeShop = cleanSmsField(cleanShop, 32) || 'প্রতিষ্ঠান';
+    const safeRawShop = cleanSmsField(rawShop, 32);
+
+    // Send automatic congratulatory SMS from Super Admin (when switch enabled) + Super Admin signup alert SMS concurrently
+    const userWelcomeSms =
+      resolvedBusinessType === 'garments_worker'
+        ? `অভিনন্দন ${safeName}! Twing হিসাবিতে যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে আন্তরিক শুভেচ্ছা। আপনার শ্রম ও ওভারটাইম হিসাবের সাথী হয়ে উপহার হিসেবে পেলেন ১০টি ফ্রি SMS!`
+        : `অভিনন্দন ${safeName}! Twing হিসাবি পরিবারে "${safeShop}" যুক্ত হওয়ায় সুপার অ্যাডমিনের পক্ষ থেকে শুভেচ্ছা। আপনার ব্যবসার সাফল্য কামনায় উপহার হিসেবে পেলেন ১০টি ফ্রি SMS!`;
+
+    const sendUserWelcomePromise = welcomeGiftEnabled
+      ? sendSmsNotification(cleanPhone, userWelcomeSms)
+          .then((res) => {
+            if (!res.success) {
+              console.warn(`⚠️ User welcome SMS failed for ${userId}:`, res.error || res.message);
+            }
+            return Boolean(res.success);
+          })
+          .catch((err: any) => {
+            console.warn(`⚠️ User welcome SMS error for ${userId}:`, err?.message || err);
+            return false;
+          })
+      : Promise.resolve(false);
+
+    const sendAdminAlertPromise = (async () => {
+      if (platformCfg.notifySuperAdminOnSignup === false) return null;
       try {
         const superAdminPhone = saCfg?.phone || (await getSuperAdminNotificationPhone());
-      if (superAdminPhone && superAdminPhone !== cleanPhone) {
+        if (!superAdminPhone || superAdminPhone === cleanPhone) return null;
+
         const categoryLabels: Record<string, string> = {
           grocery: 'মুদি ও রিটেইল',
           pharmacy: 'ফার্মেসি',
@@ -830,16 +873,6 @@ router.post('/register', async (req, res) => {
           platformCfg.categories[resolvedBusinessType]?.labelBn ||
           categoryLabels[resolvedBusinessType] ||
           resolvedBusinessType;
-        const cleanSmsField = (v: string, maxLen = 32) =>
-          String(v || '')
-            .replace(/[\r\n\t]+/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, maxLen);
-
-        const safeName = cleanSmsField(cleanName, 30) || 'ইউজার';
-        const safeShop = cleanSmsField(cleanShop, 32) || 'প্রতিষ্ঠান';
-        const safeRawShop = cleanSmsField(rawShop, 32);
 
         const adminAlertSms =
           resolvedBusinessType === 'garments_worker'
@@ -847,22 +880,29 @@ router.post('/register', async (req, res) => {
             : `Twing হিসাবি নতুন অ্যাকাউন্ট: প্রতিষ্ঠান: ${safeShop}, নাম: ${safeName}, মোবাইল: ${cleanPhone}, ক্যাটাগরি: ${categoryLabelBn}।`;
 
         const adminAlertRes = await sendSmsNotification(superAdminPhone, adminAlertSms);
-        await col(COLLECTIONS.USERS)
-          .doc(userId)
-          .set({ adminRegistrationSmsNotified: Boolean(adminAlertRes.success) }, { merge: true })
-          .catch(() => {});
-
         if (!adminAlertRes.success) {
           console.warn(
             `⚠️ Super Admin new user SMS alert failed for ${userId}:`,
             adminAlertRes.error || adminAlertRes.message
           );
         }
-      }
+        return Boolean(adminAlertRes.success);
       } catch (smsAlertErr: any) {
         console.warn(`⚠️ Super Admin new user SMS alert error for ${userId}:`, smsAlertErr?.message || smsAlertErr);
+        return false;
       }
+    })();
+
+    const [welcomeSmsNotified, adminRegSmsNotified] = await Promise.all([
+      sendUserWelcomePromise,
+      sendAdminAlertPromise,
+    ]);
+
+    const smsAuditUpdate: Record<string, any> = { welcomeSmsNotified };
+    if (adminRegSmsNotified !== null) {
+      smsAuditUpdate.adminRegistrationSmsNotified = adminRegSmsNotified;
     }
+    await col(COLLECTIONS.USERS).doc(userId).set(smsAuditUpdate, { merge: true }).catch(() => {});
 
     const token = generateToken({
       userId,
@@ -874,10 +914,13 @@ router.post('/register', async (req, res) => {
     });
 
     return res.status(201).json({
-      message:
-        resolvedBusinessType === 'garments_worker'
-          ? '🎉 আপনার ওভারটাইম ও হাজিরা খাতা সফলভাবে তৈরি হয়েছে!'
-          : '🎉 আপনার অ্যাকাউন্ট সফলভাবে খোলা হয়েছে! কোনো সাবস্ক্রিপশন ছাড়াই সম্পূর্ণ ফ্রি ব্যবহার করুন।',
+      message: welcomeGiftEnabled
+        ? resolvedBusinessType === 'garments_worker'
+          ? '🎉 অভিনন্দন! আপনার ওভারটাইম খাতা তৈরি হয়েছে এবং সুপার অ্যাডমিনের পক্ষ থেকে ১০টি ফ্রি SMS উপহার দেওয়া হয়েছে!'
+          : '🎉 অভিনন্দন! আপনার অ্যাকাউন্ট তৈরি হয়েছে এবং সুপার অ্যাডমিনের পক্ষ থেকে ১০টি ফ্রি SMS উপহার দেওয়া হয়েছে!'
+        : resolvedBusinessType === 'garments_worker'
+        ? '🎉 আপনার ওভারটাইম ও হাজিরা খাতা সফলভাবে তৈরি হয়েছে!'
+        : '🎉 আপনার অ্যাকাউন্ট সফলভাবে খোলা হয়েছে! কোনো সাবস্ক্রিপশন ছাড়াই সম্পূর্ণ ফ্রি ব্যবহার করুন।',
       token,
       user: {
         id: userId,
@@ -891,7 +934,7 @@ router.post('/register', async (req, res) => {
         subscriptionPlan: initialPlanName,
         subscriptionStatus: initialStatus,
         subscriptionExpiresAt,
-        smsBalance: 0,
+        smsBalance: initialWelcomeSms,
       },
       store: {
         id: userId,

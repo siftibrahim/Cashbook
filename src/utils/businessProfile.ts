@@ -702,6 +702,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformControlConfig = {
     'উন্নত সেবার লক্ষ্যে সফটওয়্যারটির রক্ষণাবেক্ষণ কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর পুনরায় চেষ্টা করুন।',
   registrationEnabled: true,
   notifySuperAdminOnSignup: true,
+  sendWelcomeMessageOnSignup: true,
   globalFeatures: {
     posEnabled: true,
     inventoryEnabled: true,
@@ -873,6 +874,7 @@ export function mergePlatformConfigClient(raw?: Partial<PlatformControlConfig> |
         : base.maintenanceMessage,
     registrationEnabled: raw.registrationEnabled !== false,
     notifySuperAdminOnSignup: raw.notifySuperAdminOnSignup !== false,
+    sendWelcomeMessageOnSignup: raw.sendWelcomeMessageOnSignup !== false,
     globalFeatures: {
       ...base.globalFeatures,
       ...(raw.globalFeatures && typeof raw.globalFeatures === 'object' ? raw.globalFeatures : {}),

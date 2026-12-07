@@ -204,6 +204,34 @@ export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({
     }
   };
 
+  const handleToggleWelcomeGreeting = async () => {
+    if (savingConfig) return;
+    const nextEnabled = config.sendWelcomeMessageOnSignup === false;
+    const nextConfig: PlatformControlConfig = {
+      ...config,
+      sendWelcomeMessageOnSignup: nextEnabled,
+    };
+    setConfig(nextConfig);
+    setSavingConfig(true);
+    try {
+      const res = await adminApi.savePlatformConfig(nextConfig);
+      const saved = mergePlatformConfigClient(res.config || nextConfig);
+      setConfig(saved);
+      setActivePlatformConfig(saved);
+      window.dispatchEvent(new CustomEvent('platform_config_updated', { detail: saved }));
+      onShowToast(
+        nextEnabled
+          ? '✅ নতুন ইউজারকে অটো অভিনন্দন মেসেজ ও ১০টি ফ্রি SMS চালু করা হয়েছে!'
+          : '🔕 নতুন ইউজারের অটো শুভেচ্ছা মেসেজ ও ১০টি ফ্রি SMS বন্ধ করা হয়েছে।'
+      );
+    } catch (err: any) {
+      setConfig(config);
+      onShowToast(`❌ সুইচ পরিবর্তন ব্যর্থ: ${err?.message || 'সমস্যা হয়েছে'}`);
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   const handleResetCategoryDefault = () => {
     const defCat = DEFAULT_PLATFORM_CONFIG.categories[selectedCategory];
     updateCurrentCat(() => ({
@@ -449,6 +477,51 @@ export const PlatformControlTab: React.FC<PlatformControlTabProps> = ({
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
                       config.notifySuperAdminOnSignup !== false ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+
+            {/* Instant Auto User Congratulatory Welcome Message + 10 Free SMS Switch */}
+            <div
+              className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
+                config.sendWelcomeMessageOnSignup !== false
+                  ? 'bg-emerald-950/30 border-emerald-500/35'
+                  : 'bg-slate-900/70 border-slate-800'
+              }`}
+            >
+              <div className="min-w-0">
+                <h4 className="text-xs font-black text-white">
+                  নতুন ইউজারকে অটো শুভেচ্ছা মেসেজ ও ১০টি ফ্রি SMS
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  চালু রাখলে নতুন অ্যাকাউন্ট তৈরি করলেই ১০টি ফ্রি SMS এবং সুপার অ্যাডমিনের পক্ষ থেকে অভিনন্দন SMS ও নোটিফিকেশন যাবে।
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.sendWelcomeMessageOnSignup !== false}
+                disabled={savingConfig}
+                onClick={handleToggleWelcomeGreeting}
+                className="flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <span
+                  className={`text-[11px] font-black ${
+                    config.sendWelcomeMessageOnSignup !== false ? 'text-emerald-300' : 'text-slate-400'
+                  }`}
+                >
+                  {config.sendWelcomeMessageOnSignup !== false ? 'চালু' : 'বন্ধ'}
+                </span>
+                <span
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                    config.sendWelcomeMessageOnSignup !== false ? 'bg-emerald-500' : 'bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      config.sendWelcomeMessageOnSignup !== false ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />
                 </span>
