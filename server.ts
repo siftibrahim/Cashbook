@@ -56,6 +56,47 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
+  // Serve ads.txt & app-ads.txt cleanly before CORS/auth middlewares (no Vary: Origin so CDN/Google-adstxt caches cleanly)
+  let cachedAdsTxtBody = 'google.com, pub-1640120163217778, DIRECT, f08c47fec0942fa0\n';
+  let cachedAdsTxtAt = 0;
+  app.get(['/ads.txt', '/app-ads.txt'], async (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Robots-Tag', 'all');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+
+    const now = Date.now();
+    if (now - cachedAdsTxtAt < 5 * 60 * 1000 && cachedAdsTxtAt > 0) {
+      return res.status(200).send(cachedAdsTxtBody);
+    }
+
+    try {
+      const adSettings = await Promise.race([
+        getSystemConfig<any>('system_ad_settings'),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+      if (adSettings) {
+        const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1640120163217778').trim();
+        const adsenseNum =
+          pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1640120163217778';
+
+        const admobSource = String(adSettings?.admobAppId || adSettings?.admobBannerUnitId || '').trim();
+        const admobMatch = admobSource.match(/^ca-app-pub-(\d{10,20})/i);
+        const admobNum = admobMatch ? admobMatch[1] : '';
+
+        const lines = [`google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0`];
+        if (admobNum && admobNum !== adsenseNum) {
+          lines.push(`google.com, pub-${admobNum}, DIRECT, f08c47fec0942fa0`);
+        }
+        cachedAdsTxtBody = lines.join('\n') + '\n';
+        cachedAdsTxtAt = now;
+      }
+    } catch {
+      // Serve last known / default valid ads.txt line
+    }
+    return res.status(200).send(cachedAdsTxtBody);
+  });
+
   // Middleware
   app.use(wildcardCors);
   app.use(dynamicSubdomainMiddleware);
@@ -117,36 +158,6 @@ async function startServer() {
       clearInterval(heartbeat);
       realtimeEvents.removeClient(clientId);
     });
-  });
-
-  // Dynamic ads.txt & app-ads.txt for Google AdSense + Google AdMob Play Store verification
-  app.get(['/ads.txt', '/app-ads.txt'], async (_req, res) => {
-    try {
-      const adSettings = await getSystemConfig<any>('system_ad_settings');
-      const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1640120163217778').trim();
-      const adsenseNum = pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1640120163217778';
-
-      const admobSource = String(adSettings?.admobAppId || adSettings?.admobBannerUnitId || '').trim();
-      const admobMatch = admobSource.match(/^ca-app-pub-(\d{10,20})/i);
-      const admobNum = admobMatch ? admobMatch[1] : '';
-
-      const lines = [`google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0`];
-      if (admobNum && admobNum !== adsenseNum) {
-        lines.push(`google.com, pub-${admobNum}, DIRECT, f08c47fec0942fa0`);
-      }
-
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('X-Robots-Tag', 'all');
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.send(lines.join('\n') + '\n');
-    } catch {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('X-Robots-Tag', 'all');
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.send('google.com, pub-1640120163217778, DIRECT, f08c47fec0942fa0\n');
-    }
   });
 
   // API Routes
