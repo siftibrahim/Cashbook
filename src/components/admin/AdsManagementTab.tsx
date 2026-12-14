@@ -38,8 +38,8 @@ const DEFAULT_AD_SETTINGS: SystemAdSettings = {
   adProvider: 'hybrid',
   adsensePublisherId: 'ca-pub-1307182840858217',
   bannerAdSlotId: '',
-  cardAdSlotId: '',
-  footerAdSlotId: '',
+  cardAdSlotId: '4378626379',
+  footerAdSlotId: '6701537382',
   adFormat: 'horizontal',
   enableAutoAds: true,
   adTestMode: false,
@@ -383,7 +383,7 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
                 onChange={(e) =>
                   setSettings((prev) => ({ ...prev, cardAdSlotId: e.target.value }))
                 }
-                placeholder="1234567890"
+                placeholder="4378626379"
                 className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -398,7 +398,7 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
                 onChange={(e) =>
                   setSettings((prev) => ({ ...prev, footerAdSlotId: e.target.value }))
                 }
-                placeholder="0987654321"
+                placeholder="6701537382"
                 className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
               />
             </div>

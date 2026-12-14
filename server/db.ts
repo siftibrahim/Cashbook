@@ -331,8 +331,8 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           adProvider: 'hybrid',
           adsensePublisherId: 'ca-pub-1307182840858217',
           bannerAdSlotId: '',
-          cardAdSlotId: '',
-          footerAdSlotId: '',
+          cardAdSlotId: '4378626379',
+          footerAdSlotId: '6701537382',
           adFormat: 'horizontal',
           enableAutoAds: true,
           adTestMode: false,
@@ -346,6 +346,7 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           dashboardCardAdEnabled: true,
           footerBannerAdEnabled: true,
           migratedAdsense20261214: true,
+          migratedAdsenseSlots20261214: true,
           updatedAt: now,
         },
       },
@@ -415,15 +416,7 @@ export async function initializeFirebaseDatabase(): Promise<void> {
           String(existingData.admobBannerUnitId || '').includes('1640120163217778') ||
           String(existingData.admobFooterBannerUnitId || '').includes('1640120163217778');
 
-        if (!existingData.migratedAdsense20261214 || hasDeprecatedPubId) {
-          const cleanCardSlot =
-            String(existingData.cardAdSlotId || '').trim() === '9936542565'
-              ? ''
-              : String(existingData.cardAdSlotId || '').trim();
-          const cleanFooterSlot =
-            String(existingData.footerAdSlotId || '').trim() === '1774981514'
-              ? ''
-              : String(existingData.footerAdSlotId || '').trim();
+        if (!existingData.migratedAdsenseSlots20261214 || hasDeprecatedPubId) {
           const cleanAdmobApp = String(existingData.admobAppId || '').includes('1640120163217778')
             ? ''
             : String(existingData.admobAppId || '').trim();
@@ -442,8 +435,9 @@ export async function initializeFirebaseDatabase(): Promise<void> {
                 isAdsEnabled: existingData.isAdsEnabled !== false,
                 adProvider: existingData.adProvider || 'hybrid',
                 adsensePublisherId: 'ca-pub-1307182840858217',
-                cardAdSlotId: cleanCardSlot,
-                footerAdSlotId: cleanFooterSlot,
+                cardAdSlotId: '4378626379',
+                footerAdSlotId: '6701537382',
+                adFormat: 'horizontal',
                 enableAutoAds: true,
                 admobEnabled: existingData.admobEnabled !== false,
                 admobAppId: cleanAdmobApp,
@@ -453,6 +447,7 @@ export async function initializeFirebaseDatabase(): Promise<void> {
                 dashboardCardAdEnabled: existingData.dashboardCardAdEnabled !== false,
                 footerBannerAdEnabled: existingData.footerBannerAdEnabled !== false,
                 migratedAdsense20261214: true,
+                migratedAdsenseSlots20261214: true,
                 updatedAt: now,
               },
               updatedAt: now,
