@@ -57,17 +57,19 @@ async function startServer() {
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
   // Serve ads.txt & app-ads.txt cleanly before CORS/auth middlewares (no Vary: Origin so CDN/Google-adstxt caches cleanly)
-  let cachedAdsTxtBody = 'google.com, pub-1640120163217778, DIRECT, f08c47fec0942fa0\n';
+  let cachedAdsTxtBody = 'google.com, pub-1307182840858217, DIRECT, f08c47fec0942fa0\n';
+  let cachedAppAdsTxtBody = 'google.com, pub-1307182840858217, DIRECT, f08c47fec0942fa0\n';
   let cachedAdsTxtAt = 0;
-  app.get(['/ads.txt', '/app-ads.txt'], async (_req, res) => {
+  app.get(['/ads.txt', '/app-ads.txt'], async (req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Robots-Tag', 'all');
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
 
+    const isAppAds = req.path === '/app-ads.txt';
     const now = Date.now();
     if (now - cachedAdsTxtAt < 5 * 60 * 1000 && cachedAdsTxtAt > 0) {
-      return res.status(200).send(cachedAdsTxtBody);
+      return res.status(200).send(isAppAds ? cachedAppAdsTxtBody : cachedAdsTxtBody);
     }
 
     try {
@@ -76,25 +78,26 @@ async function startServer() {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
       ]);
       if (adSettings) {
-        const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1640120163217778').trim();
+        const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1307182840858217').trim();
         const adsenseNum =
-          pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1640120163217778';
+          pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1307182840858217';
 
         const admobSource = String(adSettings?.admobAppId || adSettings?.admobBannerUnitId || '').trim();
         const admobMatch = admobSource.match(/^ca-app-pub-(\d{10,20})/i);
         const admobNum = admobMatch ? admobMatch[1] : '';
 
-        const lines = [`google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0`];
+        cachedAdsTxtBody = `google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0\n`;
+        const appLines = [`google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0`];
         if (admobNum && admobNum !== adsenseNum) {
-          lines.push(`google.com, pub-${admobNum}, DIRECT, f08c47fec0942fa0`);
+          appLines.push(`google.com, pub-${admobNum}, DIRECT, f08c47fec0942fa0`);
         }
-        cachedAdsTxtBody = lines.join('\n') + '\n';
+        cachedAppAdsTxtBody = appLines.join('\n') + '\n';
         cachedAdsTxtAt = now;
       }
     } catch {
       // Serve last known / default valid ads.txt line
     }
-    return res.status(200).send(cachedAdsTxtBody);
+    return res.status(200).send(isAppAds ? cachedAppAdsTxtBody : cachedAdsTxtBody);
   });
 
   // Middleware

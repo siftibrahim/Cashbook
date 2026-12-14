@@ -36,17 +36,17 @@ interface AdsManagementTabProps {
 const DEFAULT_AD_SETTINGS: SystemAdSettings = {
   isAdsEnabled: true,
   adProvider: 'hybrid',
-  adsensePublisherId: 'ca-pub-1640120163217778',
+  adsensePublisherId: 'ca-pub-1307182840858217',
   bannerAdSlotId: '',
-  cardAdSlotId: '9936542565',
-  footerAdSlotId: '1774981514',
+  cardAdSlotId: '',
+  footerAdSlotId: '',
   adFormat: 'horizontal',
   enableAutoAds: true,
   adTestMode: false,
   admobEnabled: true,
-  admobAppId: 'ca-app-pub-1640120163217778~1711913089',
-  admobBannerUnitId: 'ca-app-pub-1640120163217778/5894700671',
-  admobFooterBannerUnitId: 'ca-app-pub-1640120163217778/3485380943',
+  admobAppId: '',
+  admobBannerUnitId: '',
+  admobFooterBannerUnitId: '',
   admobInterstitialUnitId: '',
   admobTestMode: false,
   bannerAdEnabled: false,
@@ -383,7 +383,7 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
                 onChange={(e) =>
                   setSettings((prev) => ({ ...prev, cardAdSlotId: e.target.value }))
                 }
-                placeholder="9936542565"
+                placeholder="1234567890"
                 className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -398,7 +398,7 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
                 onChange={(e) =>
                   setSettings((prev) => ({ ...prev, footerAdSlotId: e.target.value }))
                 }
-                placeholder="1774981514"
+                placeholder="0987654321"
                 className="w-full px-3 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:border-emerald-500 focus:outline-none"
               />
             </div>

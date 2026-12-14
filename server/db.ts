@@ -329,22 +329,23 @@ export async function initializeFirebaseDatabase(): Promise<void> {
         data: {
           isAdsEnabled: true,
           adProvider: 'hybrid',
-          adsensePublisherId: 'ca-pub-1640120163217778',
+          adsensePublisherId: 'ca-pub-1307182840858217',
           bannerAdSlotId: '',
-          cardAdSlotId: '9936542565',
-          footerAdSlotId: '1774981514',
+          cardAdSlotId: '',
+          footerAdSlotId: '',
           adFormat: 'horizontal',
           enableAutoAds: true,
           adTestMode: false,
           admobEnabled: true,
-          admobAppId: 'ca-app-pub-1640120163217778~1711913089',
-          admobBannerUnitId: 'ca-app-pub-1640120163217778/5894700671',
-          admobFooterBannerUnitId: 'ca-app-pub-1640120163217778/3485380943',
+          admobAppId: '',
+          admobBannerUnitId: '',
+          admobFooterBannerUnitId: '',
           admobInterstitialUnitId: '',
           admobTestMode: false,
           bannerAdEnabled: false,
           dashboardCardAdEnabled: true,
           footerBannerAdEnabled: true,
+          migratedAdsense20261214: true,
           updatedAt: now,
         },
       },
@@ -408,43 +409,54 @@ export async function initializeFirebaseDatabase(): Promise<void> {
       } else if (cfg.id === 'system_ad_settings') {
         const existingDoc = cfgSnap.data();
         const existingData = existingDoc?.data || {};
-        const needsAdSenseBackfill =
-          existingDoc?.updatedBy === 'system' &&
-          !existingData.cardAdSlotId &&
-          !existingData.footerAdSlotId;
-        const needsAdMobBackfill =
-          !existingData.admobAppId &&
-          !existingData.admobBannerUnitId &&
-          !existingData.admobFooterBannerUnitId;
+        const hasDeprecatedPubId =
+          String(existingData.adsensePublisherId || '').includes('1640120163217778') ||
+          String(existingData.admobAppId || '').includes('1640120163217778') ||
+          String(existingData.admobBannerUnitId || '').includes('1640120163217778') ||
+          String(existingData.admobFooterBannerUnitId || '').includes('1640120163217778');
 
-        if (needsAdSenseBackfill || needsAdMobBackfill) {
+        if (!existingData.migratedAdsense20261214 || hasDeprecatedPubId) {
+          const cleanCardSlot =
+            String(existingData.cardAdSlotId || '').trim() === '9936542565'
+              ? ''
+              : String(existingData.cardAdSlotId || '').trim();
+          const cleanFooterSlot =
+            String(existingData.footerAdSlotId || '').trim() === '1774981514'
+              ? ''
+              : String(existingData.footerAdSlotId || '').trim();
+          const cleanAdmobApp = String(existingData.admobAppId || '').includes('1640120163217778')
+            ? ''
+            : String(existingData.admobAppId || '').trim();
+          const cleanAdmobBanner = String(existingData.admobBannerUnitId || '').includes('1640120163217778')
+            ? ''
+            : String(existingData.admobBannerUnitId || '').trim();
+          const cleanAdmobFooter = String(existingData.admobFooterBannerUnitId || '').includes('1640120163217778')
+            ? ''
+            : String(existingData.admobFooterBannerUnitId || '').trim();
+
           await cfgRef.set(
             {
               id: cfg.id,
               data: {
                 ...existingData,
                 isAdsEnabled: existingData.isAdsEnabled !== false,
-                adProvider:
-                  existingData.adProvider === 'admob'
-                    ? 'admob'
-                    : needsAdMobBackfill
-                    ? 'hybrid'
-                    : existingData.adProvider || 'hybrid',
-                adsensePublisherId: existingData.adsensePublisherId || 'ca-pub-1640120163217778',
-                cardAdSlotId: existingData.cardAdSlotId || '9936542565',
-                footerAdSlotId: existingData.footerAdSlotId || '1774981514',
+                adProvider: existingData.adProvider || 'hybrid',
+                adsensePublisherId: 'ca-pub-1307182840858217',
+                cardAdSlotId: cleanCardSlot,
+                footerAdSlotId: cleanFooterSlot,
+                enableAutoAds: true,
                 admobEnabled: existingData.admobEnabled !== false,
-                admobAppId: existingData.admobAppId || 'ca-app-pub-1640120163217778~1711913089',
-                admobBannerUnitId: existingData.admobBannerUnitId || 'ca-app-pub-1640120163217778/5894700671',
-                admobFooterBannerUnitId:
-                  existingData.admobFooterBannerUnitId || 'ca-app-pub-1640120163217778/3485380943',
+                admobAppId: cleanAdmobApp,
+                admobBannerUnitId: cleanAdmobBanner,
+                admobFooterBannerUnitId: cleanAdmobFooter,
                 admobTestMode: Boolean(existingData.admobTestMode),
                 dashboardCardAdEnabled: existingData.dashboardCardAdEnabled !== false,
                 footerBannerAdEnabled: existingData.footerBannerAdEnabled !== false,
+                migratedAdsense20261214: true,
                 updatedAt: now,
               },
               updatedAt: now,
-              updatedBy: existingDoc?.updatedBy || 'system',
+              updatedBy: 'system',
             },
             { merge: true }
           );
