@@ -47,6 +47,7 @@ import {
 } from '../services/securityService';
 import { PWAInstallButton } from './pwa/PWAInstallButton';
 import { PublicLegalPagesModal, PublicPageTab } from './PublicLegalPagesModal';
+import { PublicKnowledgeGuides } from './PublicKnowledgeGuides';
 
 interface AuthScreenProps {
   store: StoreProfile;
@@ -2026,6 +2027,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Rich Public Bengali Guides, Quick Start & FAQ (High-value publisher content without login) */}
+      <PublicKnowledgeGuides
+        onStartRegister={() => {
+          setActiveTab('register');
+          setErrorMsg('');
+          setSuccessMsg('');
+          try {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } catch {}
+        }}
+      />
 
       <footer className="bg-slate-900/70 border border-slate-800/90 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 font-bold">
