@@ -17,26 +17,25 @@ import {
 } from '../utils/businessProfile';
 import { AdBanner } from './ads/AdBanner';
 import {
-  AlarmClock,
-  BadgeCheck,
   Banknote,
   Calculator,
   Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Coffee,
   Copy,
   ExternalLink,
-  Factory,
+  Minus,
   Moon,
+  Plus,
   Printer,
+  RotateCcw,
   Save,
   Settings,
-  Sparkles,
   Trash2,
-  TrendingUp,
   Wallet,
 } from 'lucide-react';
 
@@ -93,33 +92,33 @@ const STATUS_META: Record<
   { label: string; shortLabel: string; badgeClass: string; activeClass: string }
 > = {
   present: {
-    label: 'উপস্থিত (Present)',
-    shortLabel: 'উপ',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    label: 'কাজে গেছি',
+    shortLabel: 'কাজ',
+    badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-200',
     activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm',
   },
   offday_duty: {
-    label: 'ছুটির দিনে ডিউটি',
-    shortLabel: 'অফ-ডে',
-    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    label: 'বন্ধের দিনে কাজ',
+    shortLabel: 'বন্ধ কাজ',
+    badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-200',
     activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm',
   },
   absent: {
-    label: 'অনুপস্থিত (Absent)',
-    shortLabel: 'অনু',
-    badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+    label: 'কাজে যাইনি',
+    shortLabel: 'না',
+    badgeClass: 'bg-rose-100 text-rose-900 border-rose-200',
     activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm',
   },
   leave: {
-    label: 'সবেতন ছুটি (Leave)',
+    label: 'ছুটি নিয়েছি',
     shortLabel: 'ছুটি',
-    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
     activeClass: 'bg-amber-500 text-white border-amber-500 shadow-sm',
   },
   holiday: {
-    label: 'সাপ্তাহিক/সরকারি ছুটি',
+    label: 'সাপ্তাহিক বন্ধ',
     shortLabel: 'বন্ধ',
-    badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
+    badgeClass: 'bg-sky-100 text-sky-900 border-sky-200',
     activeClass: 'bg-sky-600 text-white border-sky-600 shadow-sm',
   },
 };
@@ -130,6 +129,14 @@ function getDaysInMonth(year: number, monthIndex0: number): number {
 
 function formatMonthKey(year: number, monthIndex0: number): string {
   return `${year}-${String(monthIndex0 + 1).padStart(2, '0')}`;
+}
+
+function formatReadableDateBn(dateStr: string): string {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+  const [y, m, d] = parts;
+  const monthName = BN_MONTHS[(m || 1) - 1] || '';
+  return `${d} ${monthName} ${y}`;
 }
 
 function parseTimeToMinutes(hhmm?: string): number | null {
@@ -151,13 +158,13 @@ function calculateOtFromTimes(
   const outMin = parseTimeToMinutes(outTime);
   if (inMin === null || outMin === null) return null;
   let diffMin = outMin - inMin;
-  if (diffMin < 0) diffMin += 24 * 60; // Night shift wrap-around
+  if (diffMin < 0) diffMin += 24 * 60;
   const netWorkedHours = Math.max(0, diffMin / 60 - lunchHours);
   const rawOt =
     isOffdayDuty && offdayCountsAllAsOt
       ? netWorkedHours
       : Math.max(0, netWorkedHours - regularHours);
-  return Math.round(rawOt * 4) / 4; // quarter-hour precision
+  return Math.round(rawOt * 4) / 4;
 }
 
 export function computeGarmentsSalaryBreakdown(
@@ -177,7 +184,6 @@ export function computeGarmentsSalaryBreakdown(
   const savedFood = Math.max(0, Number(config.foodAllowance) || 0);
   const hasSavedAllowances = savedMed + savedTrans + savedFood > 0;
 
-  // Bangladesh Labour Gazette statutory allowances (750 + 450 + 1250 = 2450)
   const useStatutory = isBdLawMode || !hasSavedAllowances;
   const med = useStatutory ? (gross > STATUTORY_TOTAL_ALLOWANCE ? STATUTORY_MED : 0) : savedMed;
   const trans = useStatutory ? (gross > STATUTORY_TOTAL_ALLOWANCE ? STATUTORY_TRANS : 0) : savedTrans;
@@ -198,7 +204,6 @@ export function computeGarmentsSalaryBreakdown(
     basicSalary = Math.max(0, Number(config.customBasicSalary) || 0);
     houseRent = Math.max(0, gross - basicSalary - totalAllowances);
   } else {
-    // Bangladesh Labour Act Formula: Gross = Basic + 50% House Rent + 2450 Allowances
     const taxableBase = gross - totalAllowances;
     basicSalary = Math.max(0, Math.round((taxableBase > 0 ? taxableBase : gross) / 1.5));
     houseRent = Math.max(0, gross - basicSalary - totalAllowances);
@@ -251,12 +256,10 @@ export function computeGarmentsSalaryBreakdown(
   const totalOffdayBonus = Math.round(offdayDutyDays * (Number(config.offdayDutyBonus) || 0));
   const totalBills = totalTiffinBill + totalNightBill + totalOffdayBonus + totalExtraAllowance;
 
-  // Attendance bonus is intentionally NOT pre-added (1 absence forfeits it)
   const configuredBonus = 0;
   const earnedAttendanceBonus = 0;
   const loggedDaysCount = presentDays + offdayDutyDays + absentDays + leaveDays + holidayDays;
 
-  // Bangladesh Labour Act absent deduction: Basic / 30 per absent day
   const absentDeduction =
     absentDays > 0 && (basicSalary > 0 || gross > 0)
       ? Math.round(((basicSalary > 0 ? basicSalary : gross) / 30) * absentDays)
@@ -268,11 +271,9 @@ export function computeGarmentsSalaryBreakdown(
       ? Math.min(gross, Math.round((gross / Math.max(1, daysInMonth)) * coveredDays))
       : 0;
 
-  // "এখন পর্যন্ত অর্জিত আয়": strictly cumulative daily OT pay + tiffin/night bills (no premature monthly bonus)
   const earnedTillNowGross = totalOtAmount + totalBills;
   const earnedTillNowNet = Math.max(0, earnedTillNowGross);
 
-  // Full-month payable salary (Fixed Gross + Cumulative OT + Bills - Absent Deduction - Advance)
   const totalEarnings = gross + totalOtAmount + totalBills;
   const totalDeductions = absentDeduction + totalAdvanceTaken;
   const netPayableSalary = Math.max(0, totalEarnings - totalDeductions);
@@ -374,7 +375,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>(todayStr.slice(0, 7));
 
-  // Daily Entry Editor State
+  // Simple Daily Entry State
   const [entryStatus, setEntryStatus] = useState<GarmentsDayStatus>('present');
   const [inTime, setInTime] = useState('08:00');
   const [outTime, setOutTime] = useState('17:00');
@@ -384,17 +385,25 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
   const [extraAllowanceInput, setExtraAllowanceInput] = useState('');
   const [advanceTakenInput, setAdvanceTakenInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [savingEntry, setSavingEntry] = useState(false);
 
-  // Salary Setup Form State
+  // Simple Salary Setup State
   const [cfgDraft, setCfgDraft] = useState<GarmentsSalaryConfig>(config);
+  const [showAdvancedSalary, setShowAdvancedSalary] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
 
   useEffect(() => {
     setCfgDraft(config);
+    if (
+      config.otRateMode === 'custom' ||
+      (config.tiffinBillPerDay || 0) > 0 ||
+      (config.nightBillPerDay || 0) > 0
+    ) {
+      setShowAdvancedSalary(true);
+    }
   }, [config]);
 
-  // Sync editor fields when selectedDate changes (and ONLY when selectedDate or saved entry for selectedDate changes)
   const existingDayEntry = entries[selectedDate];
   useEffect(() => {
     if (existingDayEntry) {
@@ -447,10 +456,27 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
   };
 
   const handleOtNumberChange = (valStr: string) => {
+    // Allow clearing input cleanly while typing
+    if (valStr === '') {
+      setOtHoursInput('');
+      setHasTiffin(false);
+      setHasNightBill(false);
+      return;
+    }
+    const numericVal = Math.max(0, Math.min(744, parseFloat(valStr) || 0));
     setOtHoursInput(valStr);
-    const hrs = Math.max(0, parseFloat(valStr) || 0);
-    setHasTiffin(hrs >= (config.tiffinMinOtHours || 2) && (config.tiffinBillPerDay || 0) > 0);
-    setHasNightBill(hrs >= (config.nightMinOtHours || 4) && (config.nightBillPerDay || 0) > 0);
+    setHasTiffin(numericVal >= (config.tiffinMinOtHours || 2) && (config.tiffinBillPerDay || 0) > 0);
+    setHasNightBill(numericVal >= (config.nightMinOtHours || 4) && (config.nightBillPerDay || 0) > 0);
+  };
+
+  // Stack / add hours easily (supports adding 1, 2, 5, 10, 20, or any large total hours together)
+  const addOtHours = (delta: number) => {
+    const current = Math.max(0, parseFloat(otHoursInput) || 0);
+    const nextVal = Math.max(0, Math.min(744, Number((current + delta).toFixed(2))));
+    handleOtNumberChange(String(nextVal));
+    if (entryStatus !== 'present' && entryStatus !== 'offday_duty') {
+      setEntryStatus('present');
+    }
   };
 
   const handleTimeAutoCalc = (nextIn: string, nextOut: string, nextStatus = entryStatus) => {
@@ -480,7 +506,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
       const parsedOt =
         entryStatus === 'absent' || entryStatus === 'leave' || entryStatus === 'holiday'
           ? 0
-          : Math.max(0, parseFloat(otHoursInput) || 0);
+          : Math.max(0, Math.min(744, parseFloat(otHoursInput) || 0));
 
       const nextEntry: GarmentsDailyEntry = {
         date: selectedDate,
@@ -501,9 +527,13 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         [selectedDate]: nextEntry,
       };
       await onUpdateGarmentsData(config, nextEntries);
-      onShowToast(`✅ ${selectedDate} তারিখের হাজিরা ও ওভারটাইম সেভ হয়েছে!`);
+      onShowToast(
+        parsedOt > 0
+          ? `✅ ${formatReadableDateBn(selectedDate)}-এর ${parsedOt} ঘণ্টা ওভারটাইম সেভ হয়েছে!`
+          : `✅ ${formatReadableDateBn(selectedDate)}-এর হিসাব সেভ হয়েছে!`
+      );
     } catch {
-      onShowToast('⚠️ ডাটা সংরক্ষণে সমস্যা হয়েছে।');
+      onShowToast('⚠️ সেভ করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।');
     } finally {
       setSavingEntry(false);
     }
@@ -514,7 +544,7 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
     const nextEntries = { ...entries };
     delete nextEntries[dateKey];
     await onUpdateGarmentsData(config, nextEntries);
-    onShowToast(`🗑️ ${dateKey} তারিখের রেকর্ড মুছে ফেলা হয়েছে।`);
+    onShowToast(`🗑️ ${formatReadableDateBn(dateKey)}-এর হিসাব মুছে ফেলা হয়েছে।`);
   };
 
   const handleSaveSalaryConfig = async (e: React.FormEvent) => {
@@ -546,9 +576,12 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         updatedAt: Date.now(),
       };
       await onUpdateGarmentsData(sanitized, entries);
-      onShowToast('✅ বেতন কাঠামো ও ওভারটাইম রেট আপডেট হয়েছে!');
+      onShowToast('✅ আপনার মাসিক বেতন ও ওভারটাইম রেট সেভ হয়েছে!');
+      if (onNavigateSubView && mode === 'salary' && sanitized.grossSalary > 0) {
+        onNavigateSubView('dashboard');
+      }
     } catch {
-      onShowToast('⚠️ সেটিংস সংরক্ষণে সমস্যা হয়েছে।');
+      onShowToast('⚠️ সেভ করতে সমস্যা হয়েছে।');
     } finally {
       setSavingCfg(false);
     }
@@ -556,27 +589,26 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
 
   const handleCopyPayslip = async () => {
     const lines = [
-      `📄 মাসিক বেতন ও ওভারটাইম স্লিপ (${selMonthName})`,
-      `প্রতিষ্ঠান: ${store.name || 'গার্মেন্টস কারখানা'}`,
-      `নাম: ${store.owner || 'শ্রমিক'}`,
+      `মাসিক বেতন ও ওভারটাইম হিসাব (${selMonthName})`,
+      `নাম: ${store.owner || 'কর্মী'}`,
       `--------------------------------`,
-      `মোট নির্ধারিত বেতন (Gross): ${currency}${formatMoney(summary.gross)}`,
-      `মূল বেতন (Basic): ${currency}${formatMoney(summary.basicSalary)}`,
-      `ওভারটাইম রেট (শ্রম আইন): ${currency}${summary.otRate}/ঘণ্টা`,
-      `মোট উপস্থিত: ${summary.presentDays} দিন | অফ-ডে ডিউটি: ${summary.offdayDutyDays} দিন | অনুপস্থিত: ${summary.absentDays} দিন`,
+      `মাসের বেতন: ${currency}${formatMoney(summary.gross)}`,
+      `মূল বেতন (বেসিক): ${currency}${formatMoney(summary.basicSalary)}`,
+      `১ ঘণ্টা ওভারটাইম: ${currency}${summary.otRate}`,
+      `কাজে গেছি: ${summary.presentDays + summary.offdayDutyDays} দিন | কাজে যাইনি: ${summary.absentDays} দিন`,
       `মোট ওভারটাইম: ${summary.totalOtHours} ঘণ্টা = ${currency}${formatMoney(summary.totalOtAmount)}`,
-      summary.totalTiffinBill > 0 ? `টিফিন বিল (${summary.tiffinDays} দিন): ${currency}${formatMoney(summary.totalTiffinBill)}` : '',
-      summary.totalNightBill > 0 ? `নাইট বিল (${summary.nightDays} দিন): ${currency}${formatMoney(summary.totalNightBill)}` : '',
-      summary.absentDeduction > 0 ? `অনুপস্থিতি কর্তন: -${currency}${formatMoney(summary.absentDeduction)}` : '',
+      summary.totalTiffinBill > 0 ? `টিফিন বিল: ${currency}${formatMoney(summary.totalTiffinBill)}` : '',
+      summary.totalNightBill > 0 ? `নাইট বিল: ${currency}${formatMoney(summary.totalNightBill)}` : '',
+      summary.absentDeduction > 0 ? `কাজে না যাওয়ার কাটা: -${currency}${formatMoney(summary.absentDeduction)}` : '',
       summary.totalAdvanceTaken > 0 ? `অগ্রিম নেওয়া: -${currency}${formatMoney(summary.totalAdvanceTaken)}` : '',
       `--------------------------------`,
-      `এখন পর্যন্ত অর্জিত ওভারটাইম ও বিল: ${currency}${formatMoney(summary.earnedTillNowNet)} (${summary.totalOtHours} ঘণ্টা OT)`,
-      `মাস শেষে মোট প্রাপ্য (গ্রস + OT - কর্তন): ${currency}${formatMoney(summary.netPayableSalary)}`,
+      `মোট ওভারটাইম আয়: ${currency}${formatMoney(summary.earnedTillNowNet)}`,
+      `মাস শেষে মোট পাবো: ${currency}${formatMoney(summary.netPayableSalary)}`,
     ].filter(Boolean);
 
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
-      onShowToast('📋 বেতন স্লিপ কপি করা হয়েছে! WhatsApp/মেসেজে পেস্ট করতে পারেন।');
+      onShowToast('✅ হিসাব কপি হয়েছে! এখন মেসেজ বা WhatsApp-এ পাঠাতে পারবেন।');
     } catch {
       onShowToast('⚠️ কপি করা যায়নি।');
     }
@@ -591,7 +623,6 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
     }
   };
 
-  // Calendar Grid Builder
   const calendarDays = useMemo(() => {
     const firstWeekday = new Date(selYear, (selMonthNum || 1) - 1, 1).getDay();
     const totalDays = getDaysInMonth(selYear, (selMonthNum || 1) - 1);
@@ -606,30 +637,49 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
     return cells;
   }, [selYear, selMonthNum, selectedMonthKey]);
 
-  // Day Entry Editor Form JSX (reusable in Dashboard & Calendar views)
-  const renderDailyEntryForm = (compact = false) => (
+  const parsedCurrentOt = Math.max(0, parseFloat(otHoursInput) || 0);
+  const currentOtTaka = Math.round(parsedCurrentOt * summary.otRate);
+
+  const workerDisplayTitle =
+    store.owner && store.owner !== 'দোকান মালিক'
+      ? `${store.owner}-এর ওভারটাইম খাতা`
+      : store.name && store.name !== 'আমার দোকান'
+      ? store.name
+      : 'আমার ওভারটাইম খাতা';
+
+  // Ultra-Simple Daily Overtime & Attendance Form
+  const renderSimpleEntryForm = () => (
     <form
       onSubmit={handleSaveDailyEntry}
-      className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 sm:p-4 space-y-3.5"
+      className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200 text-[#004D40] flex items-center justify-center shrink-0">
-            <AlarmClock className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-xs sm:text-sm font-black text-slate-800">
-              {selectedDate === todayStr ? 'আজকের হাজিরা ও ওভারটাইম লিখুন' : `তারিখ: ${selectedDate}`}
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              OT রেট: <strong className="text-emerald-700">{currency}{summary.otRate}/ঘণ্টা</strong> • বেসিক {currency}{formatMoney(summary.basicSalary)}
-            </p>
-          </div>
+      {/* Form Title & Date Picker */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <div>
+          <h3 className="text-base sm:text-lg font-black text-slate-900">
+            {selectedDate === todayStr
+              ? 'আজকের ওভারটাইম লিখুন'
+              : `${formatReadableDateBn(selectedDate)}-এর হিসাব`}
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {summary.otRate > 0 ? (
+              <>
+                ১ ঘণ্টা ওভারটাইম ={' '}
+                <strong className="text-emerald-700 tabular-nums">
+                  {currency}
+                  {summary.otRate}
+                </strong>
+              </>
+            ) : (
+              'আগে মাসিক বেতন লিখলে টাকার হিসাব নিজে থেকে আসবে'
+            )}
+          </p>
         </div>
 
         <div className="flex items-center gap-1.5">
           <input
             type="date"
+            aria-label="তারিখ বাছাই"
             value={selectedDate}
             onChange={(e) => {
               const v = e.target.value;
@@ -638,14 +688,14 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                 setSelectedMonthKey(v.slice(0, 7));
               }
             }}
-            className="text-xs font-bold px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+            className="min-h-[42px] text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
           />
           {existingDayEntry && (
             <button
               type="button"
               onClick={() => handleDeleteDailyEntry(selectedDate)}
-              title="এই তারিখের এন্ট্রি মুছুন"
-              className="p-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
+              title="এই তারিখের হিসাব মুছুন"
+              className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -653,10 +703,10 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         </div>
       </div>
 
-      {/* Attendance Status Chips */}
-      <div>
-        <label className="block text-[11px] font-bold text-slate-600 mb-1.5">হাজিরার ধরন বেছে নিন</label>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+      {/* Step 1: Attendance Status (Big Plain Bangla Buttons) */}
+      <div className="space-y-2">
+        <label className="block text-sm font-black text-slate-800">১. আজকে কাজে গিয়েছেন?</label>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {(Object.keys(STATUS_META) as GarmentsDayStatus[]).map((stKey) => {
             const meta = STATUS_META[stKey];
             const isSelected = entryStatus === stKey;
@@ -668,120 +718,141 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                   setEntryStatus(stKey);
                   if (stKey === 'absent' || stKey === 'leave' || stKey === 'holiday') {
                     handleOtNumberChange('0');
-                  } else if (stKey === 'offday_duty') {
-                    handleTimeAutoCalc(inTime, outTime, 'offday_duty');
                   }
                 }}
-                className={`px-2 py-2 rounded-xl border text-[11px] font-bold transition cursor-pointer text-center ${
+                className={`min-h-[46px] px-3 py-2.5 rounded-2xl border text-xs sm:text-sm font-black transition cursor-pointer text-center whitespace-nowrap ${
                   isSelected
                     ? meta.activeClass
                     : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                {meta.shortLabel === 'উপ'
-                  ? '✅ উপস্থিত'
-                  : meta.shortLabel === 'অফ-ডে'
-                  ? '⚡ ছুটির ডিউটি'
-                  : meta.shortLabel === 'অনু'
-                  ? '❌ অনুপস্থিত'
-                  : meta.shortLabel === 'ছুটি'
-                  ? '🟡 সবেতন ছুটি'
-                  : '🔵 সরকারি বন্ধ'}
+                {meta.label}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Time & OT Hours Section */}
+      {/* Step 2: Big Easy Overtime Hours Input (Supports adding 1h OR 50h/100h+ together!) */}
       {(entryStatus === 'present' || entryStatus === 'offday_duty') && (
-        <div className="p-3 rounded-2xl bg-emerald-50/50 border border-emerald-200/70 space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">প্রবেশ সময় (In)</label>
+        <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="garments-ot-hours-input" className="text-sm font-black text-slate-900">
+              ২. কত ঘণ্টা ওভারটাইম করেছেন?
+            </label>
+            {parsedCurrentOt > 0 && (
+              <button
+                type="button"
+                onClick={() => handleOtNumberChange('0')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>০ করুন</span>
+              </button>
+            )}
+          </div>
+
+          {/* Huge Touch-Friendly Stepper & Free Input (No 24h cap!) */}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => addOtHours(-1)}
+              aria-label="১ ঘণ্টা কমান"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white border-2 border-emerald-300 text-emerald-900 hover:bg-emerald-100 active:scale-95 transition flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Minus className="w-5 h-5" />
+            </button>
+
+            <div className="relative flex-1">
               <input
-                type="time"
-                value={inTime}
-                onChange={(e) => handleTimeAutoCalc(e.target.value, outTime)}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">বাহির সময় (Out)</label>
-              <input
-                type="time"
-                value={outTime}
-                onChange={(e) => handleTimeAutoCalc(inTime, e.target.value)}
-                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-              />
-            </div>
-            <div className="col-span-2 sm:col-span-1">
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                ওভারটাইম (ঘণ্টা)
-              </label>
-              <input
+                id="garments-ot-hours-input"
                 type="number"
-                step="0.25"
+                inputMode="decimal"
+                step="any"
                 min="0"
-                max="24"
+                max="744"
                 value={otHoursInput}
                 onChange={(e) => handleOtNumberChange(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border-2 border-emerald-400 bg-white text-sm font-black text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                placeholder="0"
+                className="w-full h-12 sm:h-14 px-4 pr-14 rounded-2xl border-2 border-emerald-500 bg-white text-center text-2xl font-black text-emerald-950 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
               />
+              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-500 pointer-events-none">
+                ঘণ্টা
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => addOtHours(1)}
+              aria-label="১ ঘণ্টা বাড়ান"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#004D40] text-white hover:bg-[#00382E] active:scale-95 transition flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Additive Quick Buttons: Tap repeatedly to stack any number of hours! */}
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold text-slate-600">
+              এক চাপে ঘণ্টা যোগ করুন (অনেক ঘণ্টা একসাথে যোগ করতে চাইলে বারবার চাপুন বা সরাসরি সংখ্যা লিখুন):
+            </p>
+            <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+              {[1, 2, 5, 10, 20].map((addVal) => (
+                <button
+                  key={addVal}
+                  type="button"
+                  onClick={() => addOtHours(addVal)}
+                  className="min-h-[44px] px-2 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 active:scale-95 text-xs sm:text-sm font-black transition cursor-pointer tabular-nums"
+                >
+                  +{addVal} ঘ.
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Quick OT Preset Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-600 mr-1">দ্রুত OT:</span>
-            {[0, 1, 2, 3, 4, 5, 6, 8].map((h) => {
-              const active = parseFloat(otHoursInput) === h;
-              return (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => handleOtNumberChange(String(h))}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition cursor-pointer ${
-                    active
-                      ? 'bg-[#004D40] text-white border-[#004D40]'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-100/60'
-                  }`}
-                >
-                  {h} ঘ.
-                </button>
-              );
-            })}
-            <span className="ml-auto text-xs font-black text-emerald-700">
-              = {currency}{formatMoney(Math.round((parseFloat(otHoursInput) || 0) * summary.otRate))}
+          {/* Live Taka Preview Box */}
+          <div className="p-3 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-2">
+            <span className="text-xs sm:text-sm font-bold text-slate-700">
+              এই ওভারটাইমের টাকা:
+            </span>
+            <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums">
+              {currency}
+              {formatMoney(currentOtTaka)}
             </span>
           </div>
 
-          {/* Tiffin & Night Bill Toggles (only shown if configured > 0) */}
+          {/* Tiffin & Night Bill checkboxes (shown only when configured) */}
           {((config.tiffinBillPerDay || 0) > 0 || (config.nightBillPerDay || 0) > 0) && (
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               {(config.tiffinBillPerDay || 0) > 0 && (
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+                <label className="inline-flex items-center gap-2 min-h-[42px] text-xs sm:text-sm font-bold text-slate-800 cursor-pointer bg-white px-3 py-2 rounded-xl border border-slate-200">
                   <input
                     type="checkbox"
                     checked={hasTiffin}
                     onChange={(e) => setHasTiffin(e.target.checked)}
-                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
                   />
-                  <Coffee className="w-3.5 h-3.5 text-amber-600" />
-                  <span>টিফিন বিল ({currency}{config.tiffinBillPerDay})</span>
+                  <Coffee className="w-4 h-4 text-amber-600" />
+                  <span>
+                    টিফিন বিল ({currency}
+                    {config.tiffinBillPerDay})
+                  </span>
                 </label>
               )}
 
               {(config.nightBillPerDay || 0) > 0 && (
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+                <label className="inline-flex items-center gap-2 min-h-[42px] text-xs sm:text-sm font-bold text-slate-800 cursor-pointer bg-white px-3 py-2 rounded-xl border border-slate-200">
                   <input
                     type="checkbox"
                     checked={hasNightBill}
                     onChange={(e) => setHasNightBill(e.target.checked)}
-                    className="rounded text-indigo-600 focus:ring-indigo-500"
+                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
                   />
-                  <Moon className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>নাইট বিল ({currency}{config.nightBillPerDay})</span>
+                  <Moon className="w-4 h-4 text-indigo-600" />
+                  <span>
+                    নাইট বিল ({currency}
+                    {config.nightBillPerDay})
+                  </span>
                 </label>
               )}
             </div>
@@ -789,262 +860,241 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         </div>
       )}
 
-      {/* Optional Extra Allowance, Advance & Note */}
-      {!compact ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              অতিরিক্ত বোনাস/ভাতা ({currency})
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={extraAllowanceInput}
-              onChange={(e) => setExtraAllowanceInput(e.target.value)}
-              placeholder="যেমন: 100"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              অগ্রিম / ঋণ নিয়েছেন ({currency})
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={advanceTakenInput}
-              onChange={(e) => setAdvanceTakenInput(e.target.value)}
-              placeholder="যেমন: 500"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500/40"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">নোট (ঐচ্ছিক)</label>
-            <input
-              type="text"
-              value={noteInput}
-              onChange={(e) => setNoteInput(e.target.value)}
-              placeholder="যেমন: নাইট শিপমেন্ট ছিল"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              অগ্রিম টাকা নিয়ে থাকলে ({currency})
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={advanceTakenInput}
-              onChange={(e) => setAdvanceTakenInput(e.target.value)}
-              placeholder="0"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500/40"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">নোট (ঐচ্ছিক)</label>
-            <input
-              type="text"
-              value={noteInput}
-              onChange={(e) => setNoteInput(e.target.value)}
-              placeholder="যেমন: শিপমেন্ট ওভারটাইম"
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-            />
-          </div>
-        </div>
-      )}
+      {/* Expandable Optional Details (Hidden by default so ordinary workers see a super clean screen) */}
+      <div className="border border-slate-200 rounded-2xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowMoreOptions((prev) => !prev)}
+          className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-xs sm:text-sm font-bold text-slate-700 flex items-center justify-between gap-2 cursor-pointer transition"
+        >
+          <span>আরো অপশন (সময় / অগ্রিম টাকা / নোট — দরকার হলে চাপুন)</span>
+          <ChevronDown
+            className={`w-4 h-4 text-slate-500 transition-transform ${showMoreOptions ? 'rotate-180' : ''}`}
+          />
+        </button>
 
+        {showMoreOptions && (
+          <div className="p-3.5 bg-white space-y-3 border-t border-slate-200">
+            {(entryStatus === 'present' || entryStatus === 'offday_duty') && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">কাজে ঢোকার সময়</label>
+                  <input
+                    type="time"
+                    value={inTime}
+                    onChange={(e) => handleTimeAutoCalc(e.target.value, outTime)}
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">বের হওয়ার সময়</label>
+                  <input
+                    type="time"
+                    value={outTime}
+                    onChange={(e) => handleTimeAutoCalc(inTime, e.target.value)}
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-800"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  অগ্রিম টাকা নিয়েছেন ({currency})
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={advanceTakenInput}
+                  onChange={(e) => setAdvanceTakenInput(e.target.value)}
+                  placeholder="না নিলে খালি রাখুন"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-rose-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  অতিরিক্ত বোনাস ({currency})
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={extraAllowanceInput}
+                  onChange={(e) => setExtraAllowanceInput(e.target.value)}
+                  placeholder="না থাকলে খালি রাখুন"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-emerald-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">মনে রাখার নোট</label>
+                <input
+                  type="text"
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  placeholder="যেমন: নাইট ডিউটি ছিল"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-medium text-slate-800"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Big Primary Save CTA */}
       <button
         type="submit"
         disabled={savingEntry}
-        className="w-full py-2.5 sm:py-3 rounded-xl bg-gradient-to-r from-[#004D40] to-[#00695C] hover:from-[#00382E] hover:to-[#004D40] text-white font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-60"
+        className="w-full min-h-[52px] py-3.5 rounded-2xl bg-[#004D40] hover:bg-[#00382E] text-white font-black text-base shadow-md transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-60"
       >
-        <Save className="w-4 h-4" />
-        <span>{savingEntry ? 'সংরক্ষণ হচ্ছে...' : 'হাজিরা ও ওভারটাইম সেভ করুন'}</span>
+        <Save className="w-5 h-5" />
+        <span>{savingEntry ? 'সেভ হচ্ছে...' : 'হিসাব সেভ করুন'}</span>
       </button>
     </form>
   );
 
   return (
-    <div id="garments-workspace-root" className="w-full space-y-3 pb-4">
-      {/* Top Hero Summary Card */}
-      <div className="bg-gradient-to-br from-[#00382E] via-[#004D40] to-[#002820] text-white rounded-3xl p-4 sm:p-5 shadow-lg border border-emerald-400/20 relative overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+    <div id="garments-workspace-root" className="w-full space-y-3.5 pb-6">
+      {/* Top Simple Summary Card */}
+      <div className="bg-gradient-to-br from-[#00382E] via-[#004D40] to-[#002820] text-white rounded-3xl p-4 sm:p-5 shadow-lg border border-emerald-400/20">
+        {/* Title & Month Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3.5 border-b border-white/10">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-emerald-400/20 border border-emerald-300/30 flex items-center justify-center shrink-0">
               <Clock className="w-5 h-5 text-emerald-300" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-sm sm:text-base font-black truncate">
-                  {store.owner && store.owner !== 'দোকান মালিক'
-                    ? `${store.owner}-এর ওভারটাইম খাতা`
-                    : store.name && store.name !== 'আমার দোকান'
-                    ? store.name
-                    : 'আমার ওভারটাইম খাতা'}
-                </h2>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-300/40 text-rose-100 font-bold shrink-0">
-                  ব্যক্তিগত খাতা
-                </span>
-              </div>
-              <p className="text-[11px] text-emerald-100/80 truncate">
-                গার্মেন্টস কর্মী হাজিরা, ওভারটাইম ও বেতন হিসাব
-              </p>
+              <h2 className="text-base sm:text-lg font-black truncate">{workerDisplayTitle}</h2>
+              <p className="text-xs text-emerald-100/80 truncate">সহজ ওভারটাইম ও মাসিক বেতন হিসাব</p>
             </div>
           </div>
 
-          {/* Month Switcher */}
-          <div className="flex items-center gap-1 bg-black/25 px-2 py-1 rounded-xl border border-white/15">
+          <div className="flex items-center gap-1 bg-black/25 px-1.5 py-1 rounded-xl border border-white/15">
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
-              className="p-1 rounded-lg hover:bg-white/15 transition cursor-pointer"
-              title="পূর্ববর্তী মাস"
+              className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-white/15 transition cursor-pointer"
+              title="আগের মাস"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-5 h-5" />
             </button>
-            <span className="text-xs font-black px-2 min-w-[100px] text-center">{selMonthName}</span>
+            <span className="text-xs sm:text-sm font-black px-2 min-w-[104px] text-center">
+              {selMonthName}
+            </span>
             <button
               type="button"
               onClick={() => shiftMonth(1)}
-              className="p-1 rounded-lg hover:bg-white/15 transition cursor-pointer"
-              title="পরবর্তী মাস"
+              className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-white/15 transition cursor-pointer"
+              title="পরের মাস"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Live Real Cumulative OT & Salary Highlight (3 Clean Cards, No ID/Bonus Clutter) */}
+        {/* 3 Big Easy-to-Read Summary Numbers */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3.5">
-          <div className="bg-white/12 backdrop-blur-xs rounded-2xl p-3.5 border border-white/20">
-            <p className="text-[11px] text-emerald-200 font-bold flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>এখন পর্যন্ত অর্জিত আয় (OT)</span>
+          <div className="bg-white/12 rounded-2xl p-3.5 border border-white/15">
+            <p className="text-xs text-emerald-200 font-bold">মোট ওভারটাইম টাকা</p>
+            <p className="text-2xl sm:text-3xl font-black text-white mt-0.5 tabular-nums">
+              {currency}
+              {formatMoney(summary.earnedTillNowNet)}
             </p>
-            <p className="text-2xl sm:text-3xl font-black text-white mt-0.5 tracking-tight">
-              {currency}{formatMoney(summary.earnedTillNowNet)}
-            </p>
-            <p className="text-[10.5px] text-emerald-100/90 mt-1 leading-snug">
-              {summary.totalOtHours > 0
-                ? `${summary.totalOtHours} ঘণ্টা ওভারটাইম ${summary.totalBills > 0 ? `+ বিল ${currency}${formatMoney(summary.totalBills)}` : 'জমা হয়েছে'}`
-                : 'প্রতিদিনের ওভারটাইম যোগ করলে এখানে মোট টাকা জমবে'}
+            <p className="text-xs text-emerald-100/90 mt-1 tabular-nums">
+              মোট {summary.totalOtHours} ঘণ্টা {summary.otRate > 0 ? `• ১ ঘ. = ${currency}${summary.otRate}` : ''}
             </p>
           </div>
 
           <div className="grid grid-cols-2 sm:col-span-2 gap-2.5">
-            <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-              <p className="text-[10.5px] text-amber-200 font-bold flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                <span>মোট ওভারটাইম (OT)</span>
+            <div className="bg-white/10 rounded-2xl p-3.5 border border-white/10">
+              <p className="text-xs text-emerald-100 font-bold">মাসের বেতন</p>
+              <p className="text-xl sm:text-2xl font-black text-white mt-0.5 tabular-nums">
+                {currency}
+                {formatMoney(summary.gross)}
               </p>
-              <p className="text-xl font-black text-white mt-0.5">
-                {summary.totalOtHours} ঘণ্টা
-              </p>
-              <p className="text-[10.5px] text-amber-200 font-bold mt-1">
-                {summary.otRate > 0
-                  ? `রেট: ${currency}${summary.otRate}/ঘণ্টা`
-                  : 'বেতন সেটআপ থেকে মাসিক বেতন দিন'}
+              <p className="text-xs text-emerald-100/80 mt-1 tabular-nums">
+                কাজে গেছি: {summary.presentDays + summary.offdayDutyDays} দিন
               </p>
             </div>
 
-            <div className="bg-white/10 rounded-2xl p-3 border border-white/10 flex flex-col justify-between">
-              <div>
-                <p className="text-[10.5px] text-emerald-200 font-bold flex items-center gap-1">
-                  <BadgeCheck className="w-3.5 h-3.5" />
-                  <span>মাসিক বেতন ও হাজিরা</span>
-                </p>
-                <div className="mt-1 space-y-0.5 pb-1.5 border-b border-white/10">
-                  <p className="text-xs sm:text-[13px] font-black text-white">
-                    মাসিক মূল বেতন: {currency}{formatMoney(summary.gross)}
-                  </p>
-                  <p className="text-[10px] text-emerald-100/90 font-semibold">
-                    বেসিক (শ্রম আইন): {currency}{formatMoney(summary.basicSalary)}
-                  </p>
-                </div>
-              </div>
-              <div className="pt-1.5">
-                <p className="text-base font-black text-amber-200">
-                  মোট প্রাপ্য: {currency}{formatMoney(summary.gross > 0 ? summary.netPayableSalary : 0)}
-                </p>
-                <p className="text-[10px] text-emerald-100/85 mt-0.5">
-                  উপ: {summary.presentDays + summary.offdayDutyDays} দিন • অনু: {summary.absentDays} দিন
-                  {summary.totalDeductions > 0 ? ` • কর্তন: -${currency}${formatMoney(summary.totalDeductions)}` : ''}
-                </p>
-              </div>
+            <div className="bg-amber-400/15 rounded-2xl p-3.5 border border-amber-300/30">
+              <p className="text-xs text-amber-200 font-bold">মাস শেষে মোট পাবো</p>
+              <p className="text-xl sm:text-2xl font-black text-amber-200 mt-0.5 tabular-nums">
+                {currency}
+                {formatMoney(summary.gross > 0 ? summary.netPayableSalary : summary.earnedTillNowNet)}
+              </p>
+              <p className="text-xs text-amber-100/85 mt-1">
+                বেতন + ওভারটাইম{summary.totalDeductions > 0 ? ' - কাটা' : ''}
+              </p>
             </div>
           </div>
         </div>
 
-        {/* Sub-view Switcher Pills */}
+        {/* Simple 3-Button Tab Bar */}
         {onNavigateSubView && (
-          <div className="flex flex-wrap gap-1.5 pt-3 mt-3 border-t border-white/10">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-2 pt-3.5 mt-3.5 border-t border-white/10">
             <button
               type="button"
               onClick={() => onNavigateSubView('dashboard')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 mode === 'dashboard'
                   ? 'bg-white text-[#004D40] shadow-sm'
                   : 'bg-white/10 text-white hover:bg-white/20'
               }`}
             >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>ড্যাশবোর্ড ও আজকের এন্ট্রি</span>
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>আজকের কাজ</span>
             </button>
             {canCalendar && (
               <button
                 type="button"
                 onClick={() => onNavigateSubView('calendar')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   mode === 'calendar'
                     ? 'bg-white text-[#004D40] shadow-sm'
                     : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
-                <CalendarIcon className="w-3.5 h-3.5" />
-                <span>মাসিক ক্যালেন্ডার ও রেকর্ড</span>
+                <CalendarIcon className="w-4 h-4 shrink-0" />
+                <span>মাসের খাতা</span>
               </button>
             )}
             {canSalarySetup && (
               <button
                 type="button"
                 onClick={() => onNavigateSubView('salary')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-black transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   mode === 'salary'
                     ? 'bg-white text-[#004D40] shadow-sm'
                     : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
-                <Calculator className="w-3.5 h-3.5" />
-                <span>বেতন সেটআপ ও স্লিপ</span>
+                <Calculator className="w-4 h-4 shrink-0" />
+                <span>বেতন ঠিক</span>
               </button>
             )}
             {canCashbook && (
               <button
                 type="button"
                 onClick={onOpenCashbook}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 text-white hover:bg-white/20 transition cursor-pointer flex items-center gap-1.5 ml-auto"
+                className="col-span-3 sm:col-span-1 sm:ml-auto min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white/10 text-white hover:bg-white/20 transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <Wallet className="w-3.5 h-3.5" />
-                <span>ব্যক্তিগত খরচ খাতা</span>
+                <Wallet className="w-4 h-4 shrink-0" />
+                <span>নিজের খরচের খাতা</span>
               </button>
             )}
           </div>
         )}
       </div>
 
-      {/* Super Admin Controlled Banner Ad Below Hero */}
+      {/* Google AdSense / AdMob Banner Slot 1 (Below Top Card — Always Active) */}
       <div className="relative w-full">
         <AdBanner placement="below_banner" />
       </div>
 
-      {/* Dynamic Super Admin Notice & Custom Options for Garments Category */}
+      {/* Super Admin Notice & Custom Options */}
       {dynCfg.customNotice && dynCfg.customNotice.trim() && (
-        <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-900">
-          📢 {dynCfg.customNotice}
+        <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs sm:text-sm font-bold text-indigo-900">
+          {dynCfg.customNotice}
         </div>
       )}
 
@@ -1057,41 +1107,31 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                 href={opt.actionUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-left p-3 rounded-2xl bg-white hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 shadow-xs transition flex items-start justify-between gap-2.5"
+                className="text-left p-3.5 rounded-2xl bg-white hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 shadow-xs transition flex items-start justify-between gap-2.5"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-black text-slate-800 truncate">{opt.title}</span>
-                    {opt.badge && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                        {opt.badge}
-                      </span>
-                    )}
-                  </div>
+                  <span className="text-xs sm:text-sm font-black text-slate-800 block truncate">
+                    {opt.title}
+                  </span>
                   {opt.description && (
-                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{opt.description}</p>
+                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{opt.description}</p>
                   )}
                 </div>
-                <ExternalLink className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                <ExternalLink className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               </a>
             ) : (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => onCustomOptionAction?.(opt)}
-                className="text-left p-3 rounded-2xl bg-white hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 shadow-xs transition flex items-start justify-between gap-2.5 cursor-pointer"
+                className="text-left p-3.5 rounded-2xl bg-white hover:bg-emerald-50/60 border border-slate-200 hover:border-emerald-300 shadow-xs transition flex items-start justify-between gap-2.5 cursor-pointer"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-black text-slate-800 truncate">{opt.title}</span>
-                    {opt.badge && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black shrink-0">
-                        {opt.badge}
-                      </span>
-                    )}
-                  </div>
+                  <span className="text-xs sm:text-sm font-black text-slate-800 block truncate">
+                    {opt.title}
+                  </span>
                   {opt.description && (
-                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{opt.description}</p>
+                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{opt.description}</p>
                   )}
                 </div>
               </button>
@@ -1100,181 +1140,181 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         </div>
       )}
 
-      {/* Setup Reminder Banner when gross salary is not yet configured */}
+      {/* Friendly Reminder when Monthly Salary is not set yet */}
       {summary.gross <= 0 && mode !== 'salary' && (
-        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-bold text-amber-900">
-            ⚠️ আপনার আসল মাসিক বেতন (Gross Salary) এখনো সেট করা হয়নি। সঠিক বেতন ও OT হিসাব পেতে বেতন সেটআপ করুন।
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm font-bold text-amber-950 leading-relaxed">
+            আগে আপনার মাসের বেতন লিখে নিন—তাহলে প্রতি ঘণ্টার ওভারটাইম টাকা নিজে থেকেই হিসাব হয়ে যাবে।
           </p>
           {onNavigateSubView && canSalarySetup && (
             <button
               type="button"
               onClick={() => onNavigateSubView('salary')}
-              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer shrink-0"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-black cursor-pointer shrink-0 whitespace-nowrap"
             >
-              বেতন সেটআপ করুন
+              এখনই বেতন লিখুন
             </button>
           )}
         </div>
       )}
 
-      {/* MODE 1: DASHBOARD */}
+      {/* MODE 1: TODAY / DASHBOARD */}
       {mode === 'dashboard' && (
-        <div className="space-y-3">
-          {renderDailyEntryForm(true)}
+        <div className="space-y-3.5">
+          {renderSimpleEntryForm()}
 
-          {/* Monthly Detailed Breakdown Card */}
-          <div id="garments-payslip-card" className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 sm:p-4">
+          {/* Simple Monthly Total Slip */}
+          <div
+            id="garments-payslip-card"
+            className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-              <h3 className="text-xs sm:text-sm font-black text-slate-800 flex items-center gap-1.5">
-                <Banknote className="w-4 h-4 text-[#00695C]" />
-                <span>{selMonthName} মাসের প্রকৃত বেতন ও ওভারটাইম হিসাব</span>
+              <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                <Banknote className="w-5 h-5 text-[#00695C]" />
+                <span>{selMonthName} মাসের মোট হিসাব</span>
               </h3>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleCopyPayslip}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span>কপি স্লিপ</span>
+                  <span>কপি</span>
                 </button>
                 <button
                   type="button"
                   onClick={handlePrintPayslip}
-                  className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#004D40] border border-teal-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#004D40] border border-teal-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>প্রিন্ট / PDF</span>
+                  <span>প্রিন্ট</span>
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3 text-xs">
-              <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <div className="flex justify-between">
-                  <span className="text-slate-600">মাসিক গ্রস বেতন:</span>
-                  <span className="font-bold text-slate-900">{currency}{formatMoney(summary.gross)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">মূল বেতন (বেসিক):</span>
-                  <span className="font-bold text-slate-700">{currency}{formatMoney(summary.basicSalary)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">OT রেট (শ্রম আইন):</span>
-                  <span className="font-bold text-emerald-700">{currency}{summary.otRate}/ঘণ্টা</span>
-                </div>
+            <div className="divide-y divide-slate-100 text-sm">
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-slate-600 font-semibold">মাসের বেতন</span>
+                <span className="font-black text-slate-900 tabular-nums">
+                  {currency}
+                  {formatMoney(summary.gross)}
+                </span>
               </div>
-
-              <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <div className="flex justify-between">
-                  <span className="text-slate-600">মোট ওভারটাইম ({summary.totalOtHours} ঘণ্টা):</span>
-                  <span className="font-black text-emerald-700">+ {currency}{formatMoney(summary.totalOtAmount)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">টিফিন ও নাইট বিল:</span>
-                  <span className="font-bold text-emerald-700">
-                    + {currency}{formatMoney(summary.totalBills)}
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-slate-600 font-semibold">
+                  মোট ওভারটাইম ({summary.totalOtHours} ঘণ্টা)
+                </span>
+                <span className="font-black text-emerald-700 tabular-nums">
+                  + {currency}
+                  {formatMoney(summary.totalOtAmount)}
+                </span>
+              </div>
+              {summary.totalBills > 0 && (
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-slate-600 font-semibold">টিফিন, নাইট ও বোনাস</span>
+                  <span className="font-black text-emerald-700 tabular-nums">
+                    + {currency}
+                    {formatMoney(summary.totalBills)}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-600">অনুপস্থিতি ও অগ্রিম কর্তন:</span>
-                  <span className="font-bold text-rose-600">- {currency}{formatMoney(summary.totalDeductions)}</span>
+              )}
+              {summary.totalDeductions > 0 && (
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-slate-600 font-semibold">কাজে না যাওয়া ও অগ্রিম কাটা</span>
+                  <span className="font-black text-rose-600 tabular-nums">
+                    - {currency}
+                    {formatMoney(summary.totalDeductions)}
+                  </span>
                 </div>
-              </div>
+              )}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-black text-emerald-950 block">এখন পর্যন্ত অর্জিত আয় (OT)</span>
-                  <span className="text-[10.5px] text-emerald-800">{summary.totalOtHours} ঘণ্টা ওভারটাইম {summary.totalBills > 0 ? `+ বিল` : ''}</span>
-                </div>
-                <span className="text-base sm:text-lg font-black text-emerald-700">
-                  {currency}{formatMoney(summary.earnedTillNowNet)}
-                </span>
-              </div>
-              <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-black text-teal-950 block">মাস শেষে মোট প্রাপ্য</span>
-                  <span className="text-[10.5px] text-teal-800">গ্রস বেতন + ওভারটাইম - কর্তন</span>
-                </div>
-                <span className="text-base sm:text-lg font-black text-teal-800">
-                  {currency}{formatMoney(summary.netPayableSalary)}
-                </span>
-              </div>
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <span className="text-sm sm:text-base font-black text-emerald-950">
+                মাস শেষে মোট পাবো
+              </span>
+              <span className="text-xl sm:text-2xl font-black text-emerald-800 tabular-nums">
+                {currency}
+                {formatMoney(summary.netPayableSalary)}
+              </span>
             </div>
           </div>
 
-          {/* Middle Banner Ad */}
+          {/* Google AdSense / AdMob Banner Slot 2 */}
           <div className="relative w-full">
             <AdBanner placement="above_services" />
           </div>
 
-          {/* Quick Action Shortcut Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigateSubView && onNavigateSubView('calendar')}
-              className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-teal-400 text-left transition cursor-pointer flex items-center gap-2.5"
-            >
-              <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-                <CalendarIcon className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <p className="text-xs font-black text-slate-800">মাসিক ক্যালেন্ডার</p>
-                <p className="text-[10.5px] text-slate-500">{summary.monthEntries.length} দিনের রেকর্ড</p>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateSubView && onNavigateSubView('salary')}
-              className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-teal-400 text-left transition cursor-pointer flex items-center gap-2.5"
-            >
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                <Calculator className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <p className="text-xs font-black text-slate-800">বেতন সেটিংস</p>
-                <p className="text-[10.5px] text-slate-500">বেসিক ও OT সূত্র</p>
-              </div>
-            </button>
+          {/* Simple Quick Links */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {canCalendar && (
+              <button
+                type="button"
+                onClick={() => onNavigateSubView?.('calendar')}
+                className="min-h-[64px] p-3.5 rounded-2xl bg-white border border-slate-200 hover:border-teal-400 text-left transition cursor-pointer flex items-center gap-3"
+              >
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+                  <CalendarIcon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-slate-900">মাসের খাতা</p>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    {summary.monthEntries.length} দিন লেখা আছে
+                  </p>
+                </div>
+              </button>
+            )}
+            {canSalarySetup && (
+              <button
+                type="button"
+                onClick={() => onNavigateSubView?.('salary')}
+                className="min-h-[64px] p-3.5 rounded-2xl bg-white border border-slate-200 hover:border-teal-400 text-left transition cursor-pointer flex items-center gap-3"
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Calculator className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-slate-900">বেতন ঠিক করুন</p>
+                  <p className="text-xs text-slate-500">বেতন ও রেট বদলান</p>
+                </div>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSettings}
-              className="col-span-2 sm:col-span-1 p-3 rounded-2xl bg-white border border-slate-200 hover:border-teal-400 text-left transition cursor-pointer flex items-center gap-2.5"
+              className="col-span-2 sm:col-span-1 min-h-[64px] p-3.5 rounded-2xl bg-white border border-slate-200 hover:border-teal-400 text-left transition cursor-pointer flex items-center gap-3"
             >
-              <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                <Settings className="w-4.5 h-4.5" />
+              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <Settings className="w-5 h-5" />
               </div>
-              <div>
-                <p className="text-xs font-black text-slate-800">প্রোফাইল ও ব্যাকআপ</p>
-                <p className="text-[10.5px] text-slate-500">কারখানা ও নিরাপত্তা</p>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black text-slate-900">আমার প্রোফাইল</p>
+                <p className="text-xs text-slate-500">নাম ও পিন পরিবর্তন</p>
               </div>
             </button>
           </div>
         </div>
       )}
 
-      {/* MODE 2: INTERACTIVE MONTHLY CALENDAR & LOG */}
+      {/* MODE 2: SIMPLE MONTHLY CALENDAR & LIST */}
       {mode === 'calendar' && (
-        <div className="space-y-3">
-          {/* Interactive Calendar */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 sm:p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs sm:text-sm font-black text-slate-800 flex items-center gap-1.5">
-                <CalendarIcon className="w-4 h-4 text-[#00695C]" />
-                <span>{selMonthName} — হাজিরা ও ওভারটাইম ক্যালেন্ডার</span>
+        <div className="space-y-3.5">
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                <CalendarIcon className="w-5 h-5 text-[#00695C]" />
+                <span>{selMonthName} — তারিখ বেছে নিন</span>
               </h3>
-              <span className="text-[11px] font-bold text-slate-500">যেকোনো তারিখে ট্যাপ করুন</span>
+              <span className="text-xs font-bold text-slate-500">যেকোনো তারিখে চাপুন</span>
             </div>
 
             <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
               {WEEKDAYS_BN.map((wd, idx) => (
                 <div
                   key={wd}
-                  className={`text-[10.5px] font-black py-1 rounded-lg ${
-                    idx === 5 ? 'text-rose-600 bg-rose-50/70' : 'text-slate-500 bg-slate-50'
+                  className={`text-xs font-black py-1.5 rounded-lg ${
+                    idx === 5 ? 'text-rose-600 bg-rose-50/70' : 'text-slate-600 bg-slate-50'
                   }`}
                 >
                   {wd}
@@ -1305,37 +1345,30 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                         : 'border-slate-100 bg-slate-50/60 hover:bg-slate-100/80'
                     }`}
                   >
-                    <div className="w-full flex items-center justify-between px-0.5">
-                      <span
-                        className={`text-[11px] font-black ${
-                          isToday
-                            ? 'px-1.5 rounded-md bg-[#004D40] text-white'
-                            : isSelected
-                            ? 'text-[#004D40]'
-                            : 'text-slate-700'
-                        }`}
-                      >
-                        {cell.dayNum}
-                      </span>
-                      {entry && entry.advanceTaken ? (
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" title="অগ্রিম নেওয়া হয়েছে" />
-                      ) : null}
-                    </div>
+                    <span
+                      className={`text-xs font-black tabular-nums ${
+                        isToday
+                          ? 'px-1.5 rounded-md bg-[#004D40] text-white'
+                          : isSelected
+                          ? 'text-[#004D40]'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      {cell.dayNum}
+                    </span>
 
                     {entry && stMeta ? (
-                      <div className="w-full text-center">
-                        <span
-                          className={`inline-block w-full truncate text-[9.5px] font-black px-1 py-0.5 rounded-md border ${stMeta.badgeClass}`}
-                        >
-                          {entry.status === 'absent'
-                            ? 'অনু'
-                            : entry.otHours > 0
-                            ? `${entry.otHours}ঘ.`
-                            : stMeta.shortLabel}
-                        </span>
-                      </div>
+                      <span
+                        className={`inline-block w-full truncate text-center text-[10px] font-black px-1 py-0.5 rounded-md border tabular-nums ${stMeta.badgeClass}`}
+                      >
+                        {entry.status === 'absent'
+                          ? 'না'
+                          : entry.otHours > 0
+                          ? `${entry.otHours}ঘ.`
+                          : stMeta.shortLabel}
+                      </span>
                     ) : (
-                      <span className="text-[9px] text-slate-300 font-semibold">—</span>
+                      <span className="text-[10px] text-slate-300">—</span>
                     )}
                   </button>
                 );
@@ -1343,23 +1376,27 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
             </div>
           </div>
 
-          {/* Full Day Entry Editor */}
-          {renderDailyEntryForm(false)}
+          {renderSimpleEntryForm()}
 
-          {/* Monthly Entry Log List */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 sm:p-4">
-            <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-xs sm:text-sm font-black text-slate-800">
-                {selMonthName} মাসের দৈনিক তালিকা ({summary.monthEntries.length} দিন)
+          {/* Google AdSense / AdMob Banner Slot 2 in Calendar Mode */}
+          <div className="relative w-full">
+            <AdBanner placement="above_services" />
+          </div>
+
+          {/* Saved Days List */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm sm:text-base font-black text-slate-900">
+                {selMonthName} মাসের লেখা হিসাব ({summary.monthEntries.length} দিন)
               </h3>
-              <span className="text-xs font-black text-emerald-700">
-                মোট OT: {summary.totalOtHours} ঘণ্টা
+              <span className="text-xs sm:text-sm font-black text-emerald-700 tabular-nums">
+                মোট {summary.totalOtHours} ঘ.
               </span>
             </div>
 
             {summary.monthEntries.length === 0 ? (
-              <p className="text-xs text-slate-500 py-6 text-center">
-                এই মাসে এখনো কোনো হাজিরা বা ওভারটাইম লেখা হয়নি। ক্যালেন্ডার থেকে তারিখ বেছে এন্ট্রি দিন।
+              <p className="text-xs sm:text-sm text-slate-500 py-6 text-center">
+                এই মাসে এখনো কোনো হিসাব লেখা হয়নি। ওপর থেকে তারিখ বেছে ওভারটাইম লিখুন।
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -1370,43 +1407,39 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
                     const meta = STATUS_META[item.status];
                     const otPay = Math.round((item.otHours || 0) * summary.otRate);
                     return (
-                      <div
+                      <button
                         key={item.date}
+                        type="button"
                         onClick={() => setSelectedDate(item.date)}
-                        className="py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50 px-2 rounded-xl transition"
+                        className="w-full py-3 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-slate-50 px-2 rounded-xl transition"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-black text-slate-800 font-mono">
-                              {item.date}
+                            <span className="text-xs sm:text-sm font-black text-slate-900">
+                              {formatReadableDateBn(item.date)}
                             </span>
                             <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
                             >
-                              {meta.shortLabel}
+                              {meta.label}
                             </span>
-                            {item.inTime && item.outTime && item.status !== 'absent' && (
-                              <span className="text-[10px] text-slate-400 font-mono hidden xs:inline">
-                                {item.inTime}–{item.outTime}
-                              </span>
-                            )}
                           </div>
                           {(item.note || item.advanceTaken || item.hasTiffin || item.hasNightBill) && (
-                            <p className="text-[10.5px] text-slate-500 mt-0.5 truncate">
-                              {item.hasTiffin ? '☕ টিফিন ' : ''}
-                              {item.hasNightBill ? '🌙 নাইট ' : ''}
-                              {item.advanceTaken ? `• অগ্রিম: ${currency}${item.advanceTaken} ` : ''}
-                              {item.note ? `• ${item.note}` : ''}
+                            <p className="text-xs text-slate-500 mt-0.5 truncate">
+                              {item.hasTiffin ? 'টিফিন ' : ''}
+                              {item.hasNightBill ? 'নাইট ' : ''}
+                              {item.advanceTaken ? `অগ্রিম: ${currency}${item.advanceTaken} ` : ''}
+                              {item.note ? `${item.note}` : ''}
                             </p>
                           )}
                         </div>
 
                         <div className="text-right shrink-0">
-                          <p className="text-xs font-black text-emerald-700">
+                          <p className="text-xs sm:text-sm font-black text-emerald-700 tabular-nums">
                             {item.otHours > 0 ? `+${item.otHours} ঘ. (${currency}${otPay})` : '০ ঘ.'}
                           </p>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
               </div>
@@ -1415,186 +1448,184 @@ export const GarmentsOvertimeView: React.FC<GarmentsOvertimeViewProps> = ({
         </div>
       )}
 
-      {/* MODE 3: SIMPLE LABOUR-LAW SALARY & OT SETUP */}
+      {/* MODE 3: ULTRA-SIMPLE SALARY SETUP */}
       {mode === 'salary' && (
-        <form
-          onSubmit={handleSaveSalaryConfig}
-          className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 text-[#004D40] flex items-center justify-center">
-                <Calculator className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-black text-slate-800">সহজ বেতন ও ওভারটাইম সেটআপ</h3>
-                <p className="text-[11px] text-slate-500">
-                  মাসিক বেতন লিখলেই বাংলাদেশ শ্রম আইন অনুযায়ী বেসিক ও OT রেট অটো হিসাব হবে
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleCopyPayslip}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>স্লিপ কপি</span>
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintPayslip}
-                className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-[#004D40] border border-teal-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>প্রিন্ট</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Step 1: Monthly Gross Salary */}
-          <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
-            <div>
-              <label className="block text-xs sm:text-sm font-black text-slate-900 mb-1.5">
-                ১. আপনার মাসিক মোট বেতন কত? ({currency})
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={cfgDraft.grossSalary || ''}
-                onChange={(e) =>
-                  setCfgDraft({
-                    ...cfgDraft,
-                    grossSalary: Math.max(0, Number(e.target.value) || 0),
-                    basicFormulaMode: 'bd_law',
-                    medicalAllowance: STATUTORY_MED,
-                    transportAllowance: STATUTORY_TRANS,
-                    foodAllowance: STATUTORY_FOOD,
-                  })
-                }
-                placeholder="যেমন: 21500"
-                className="w-full px-3.5 py-3 rounded-xl border-2 border-emerald-500 bg-white text-base font-black text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-              />
-            </div>
-
-            {/* Auto BD Labour Law Breakdown */}
-            <div className="p-3 rounded-xl bg-white border border-emerald-200 space-y-1.5 text-xs">
-              <p className="text-[11px] font-black text-emerald-800">
-                🇧🇩 বাংলাদেশ শ্রম আইন ও গেজেট অনুযায়ী স্বয়ংক্রিয় হিসাব:
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-500 block">মূল বেতন (বেসিক)</span>
-                  <strong className="text-slate-900">{currency}{formatMoney(draftSummary.basicSalary)}</strong>
-                </div>
-                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-500 block">বাড়ি ভাড়া (৫০%)</span>
-                  <strong className="text-slate-900">{currency}{formatMoney(draftSummary.houseRent)}</strong>
-                </div>
-                <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-500 block">চিকিৎসা+যাতায়াত+খাদ্য</span>
-                  <strong className="text-slate-900">{currency}{formatMoney(draftSummary.totalAllowances)}</strong>
-                </div>
-                <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
-                  <span className="text-[10px] text-emerald-700 font-bold block">প্রতি ঘণ্টা OT রেট</span>
-                  <strong className="text-emerald-800">{currency}{draftSummary.otRate}/ঘণ্টা</strong>
-                </div>
-              </div>
-              <p className="text-[10.5px] text-slate-500 pt-1">
-                • সূত্র: মূল বেতন = (মোট বেতন - ২,৪৫০) ÷ ১.৫ • ওভারটাইম রেট = মূল বেতন ÷ ১০৪ (দ্বিগুণ হার) • অনুপস্থিতি কর্তন = মূল বেতন ÷ ৩০ দিন।
+        <div className="space-y-3.5">
+          <form
+            onSubmit={handleSaveSalaryConfig}
+            className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4"
+          >
+            <div className="pb-3 border-b border-slate-100">
+              <h3 className="text-base sm:text-lg font-black text-slate-900">
+                আপনার মাসের বেতন ঠিক করুন
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                শুধু আপনার মাসের মোট বেতন লিখুন—বাকি সব হিসাব নিজে থেকেই হয়ে যাবে।
               </p>
             </div>
-          </div>
 
-          {/* Step 2: Optional Custom OT Rate & Bills */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                OT রেট পদ্ধতি
-              </label>
-              <select
-                value={cfgDraft.otRateMode}
-                onChange={(e) =>
-                  setCfgDraft({
-                    ...cfgDraft,
-                    otRateMode: e.target.value as GarmentsSalaryConfig['otRateMode'],
-                  })
-                }
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white"
-              >
-                <option value="auto_bd_law">অটো শ্রম আইন (বেসিক ÷ ১০৪)</option>
-                <option value="custom">নিজে OT রেট লিখে দিন</option>
-              </select>
-            </div>
-
-            {cfgDraft.otRateMode === 'custom' && (
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  প্রতি ঘণ্টা OT রেট ({currency})
+                <label
+                  htmlFor="garments-gross-salary-input"
+                  className="block text-sm sm:text-base font-black text-slate-900 mb-2"
+                >
+                  আপনার মাসের বেতন কত টাকা? ({currency})
                 </label>
                 <input
+                  id="garments-gross-salary-input"
                   type="number"
+                  inputMode="numeric"
                   min="0"
-                  step="0.01"
-                  value={cfgDraft.customOtRate || ''}
+                  value={cfgDraft.grossSalary || ''}
                   onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, customOtRate: Math.max(0, Number(e.target.value) || 0) })
+                    setCfgDraft({
+                      ...cfgDraft,
+                      grossSalary: Math.max(0, Number(e.target.value) || 0),
+                      basicFormulaMode: 'bd_law',
+                      medicalAllowance: STATUTORY_MED,
+                      transportAllowance: STATUTORY_TRANS,
+                      foodAllowance: STATUTORY_FOOD,
+                    })
                   }
-                  placeholder="যেমন: 120"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
+                  placeholder="যেমন: 12500"
+                  className="w-full h-14 px-4 rounded-2xl border-2 border-emerald-500 bg-white text-xl font-black text-emerald-950 tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                 />
               </div>
-            )}
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                টিফিন বিল ({currency}/দিন - ঐচ্ছিক)
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={cfgDraft.tiffinBillPerDay || ''}
-                onChange={(e) =>
-                  setCfgDraft({ ...cfgDraft, tiffinBillPerDay: Math.max(0, Number(e.target.value) || 0) })
-                }
-                placeholder="না থাকলে 0"
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
-              />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-xl bg-white border border-emerald-200">
+                  <span className="text-xs text-slate-500 font-semibold block">মূল বেতন (বেসিক)</span>
+                  <strong className="text-base sm:text-lg font-black text-slate-900 tabular-nums">
+                    {currency}
+                    {formatMoney(draftSummary.basicSalary)}
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-emerald-200">
+                  <span className="text-xs text-emerald-700 font-bold block">১ ঘণ্টা ওভারটাইম</span>
+                  <strong className="text-base sm:text-lg font-black text-emerald-800 tabular-nums">
+                    {currency}
+                    {draftSummary.otRate}
+                  </strong>
+                </div>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                নাইট বিল ({currency}/দিন - ঐচ্ছিক)
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={cfgDraft.nightBillPerDay || ''}
-                onChange={(e) =>
-                  setCfgDraft({ ...cfgDraft, nightBillPerDay: Math.max(0, Number(e.target.value) || 0) })
-                }
-                placeholder="না থাকলে 0"
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold"
-              />
+            {/* Optional Extra Settings (Collapsed by default for simplicity) */}
+            <div className="border border-slate-200 rounded-2xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedSalary((prev) => !prev)}
+                className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-xs sm:text-sm font-bold text-slate-700 flex items-center justify-between gap-2 cursor-pointer transition"
+              >
+                <span>টিফিন বিল, নাইট বিল বা আলাদা ওভারটাইম রেট থাকলে চাপুন</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-500 transition-transform ${
+                    showAdvancedSalary ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showAdvancedSalary && (
+                <div className="p-3.5 bg-white grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-200">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ওভারটাইম রেটের ধরন
+                    </label>
+                    <select
+                      value={cfgDraft.otRateMode}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          otRateMode: e.target.value as GarmentsSalaryConfig['otRateMode'],
+                        })
+                      }
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 bg-white"
+                    >
+                      <option value="auto_bd_law">অটো হিসাব (সরকারি নিয়ম)</option>
+                      <option value="custom">নিজে রেট লিখে দেব</option>
+                    </select>
+                  </div>
+
+                  {cfgDraft.otRateMode === 'custom' && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        ১ ঘণ্টা ওভারটাইম কত টাকা? ({currency})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={cfgDraft.customOtRate || ''}
+                        onChange={(e) =>
+                          setCfgDraft({
+                            ...cfgDraft,
+                            customOtRate: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        placeholder="যেমন: 85"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      টিফিন বিল ({currency}/দিন)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={cfgDraft.tiffinBillPerDay || ''}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          tiffinBillPerDay: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      placeholder="না থাকলে ০"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      নাইট বিল ({currency}/দিন)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={cfgDraft.nightBillPerDay || ''}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          nightBillPerDay: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      placeholder="না থাকলে ০"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
+
+            <button
+              type="submit"
+              disabled={savingCfg}
+              className="w-full min-h-[52px] py-3.5 rounded-2xl bg-[#004D40] hover:bg-[#00382E] text-white font-black text-base shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              <CheckCircle2 className="w-5 h-5" />
+              <span>{savingCfg ? 'সেভ হচ্ছে...' : 'বেতন সেভ করুন'}</span>
+            </button>
+          </form>
+
+          {/* Google AdSense / AdMob Banner Slot 2 in Salary Mode */}
+          <div className="relative w-full">
+            <AdBanner placement="above_services" />
           </div>
-
-          <button
-            type="submit"
-            disabled={savingCfg}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-[#004D40] to-[#00695C] hover:from-[#00382E] hover:to-[#004D40] text-white font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{savingCfg ? 'সেভ হচ্ছে...' : 'বেতন ও ওভারটাইম সেটিংস সেভ করুন'}</span>
-          </button>
-        </form>
+        </div>
       )}
-
-      {/* Bottom Banner Ad */}
-      <div className="relative w-full">
-        <AdBanner placement="dashboard_bottom" />
-      </div>
     </div>
   );
 };

@@ -74,6 +74,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     if (placement === 'above_services' || placement === 'footer') {
       return settings?.footerAdSlotId?.trim() || '';
     }
+    if (placement === 'dashboard_bottom') {
+      return settings?.bannerAdSlotId?.trim() || settings?.footerAdSlotId?.trim() || '';
+    }
     return settings?.bannerAdSlotId?.trim() || '';
   })();
 
@@ -81,7 +84,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     if (settings?.admobTestMode) {
       return GOOGLE_TEST_ADMOB_BANNER_UNIT_ID;
     }
-    if (placement === 'above_services' || placement === 'footer') {
+    if (placement === 'above_services' || placement === 'footer' || placement === 'dashboard_bottom') {
       return (settings?.admobFooterBannerUnitId || settings?.admobBannerUnitId || '').trim();
     }
     return (settings?.admobBannerUnitId || '').trim();
@@ -93,6 +96,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     }
     if (placement === 'above_services' || placement === 'footer') {
       return Boolean(settings?.footerBannerAdEnabled);
+    }
+    if (placement === 'dashboard_bottom') {
+      return Boolean(settings?.bannerAdEnabled || settings?.footerBannerAdEnabled);
     }
     return Boolean(settings?.bannerAdEnabled);
   })();
