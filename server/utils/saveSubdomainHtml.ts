@@ -108,12 +108,12 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
   return {
     title: 'TwingSave – FB, TikTok & Instagram Video Download',
     description:
-      'Free FB download, Facebook video download HD, TikTok download no watermark MP4/MP3, and Instagram video download online.',
+      'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
     keywords:
       'fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, ig video download, save.twinghisabi, save.twinghisabi.site, twingsave, online video downloader, free video downloader hd, mp4 video download, reels downloader, video saver online, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
     canonicalPath: '/',
     h1: 'TwingSave – Free FB, TikTok & Instagram Video Download Online',
-    leadEn: 'Fast online tool for FB download, Facebook video download in HD, TikTok download without watermark (MP4 & MP3), and Instagram video download for public Reels.',
+    leadEn: 'save.twinghisabi.site (TwingSave) is a free online video downloader for FB download, Facebook video download in HD, TikTok download without watermark (MP4 & MP3), and Instagram video download for public Reels.',
     leadBn: 'Facebook ভিডিও ও Reels ডাউনলোড (FB video download), ওয়াটারমার্ক ছাড়া TikTok ভিডিও/MP3 এবং Instagram Reels ডাউনলোড করুন একদম ফ্রি ও দ্রুত।',
     steps: [
       { name: 'Copy Public Video Link', text: 'Copy the share URL from Facebook, TikTok, or Instagram.' },

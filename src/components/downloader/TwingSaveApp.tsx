@@ -161,8 +161,8 @@ export const TwingSaveApp: React.FC = () => {
       instagram: 'Instagram Video Download – IG Reels Downloader HD',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'Free FB download, Facebook video download HD, TikTok download no watermark MP4/MP3, and Instagram video download online.',
-      youtube: 'Free FB download, Facebook video download HD, TikTok download no watermark MP4/MP3, and Instagram video download online.',
+      all: 'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
+      youtube: 'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
       facebook: 'Fast FB download & Facebook video download online in HD/SD MP4. Save Facebook Reels, Watch & fb.watch clips free.',
       tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast on mobile & PC.',
       instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app.',
