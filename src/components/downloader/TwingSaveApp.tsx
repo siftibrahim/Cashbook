@@ -32,6 +32,7 @@ interface PublicDownloaderConfig {
   taglineEn: string;
   taglineBn: string;
   adsEnabled: boolean;
+  downloadInterstitialEnabled?: boolean;
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -135,6 +136,11 @@ export const TwingSaveApp: React.FC = () => {
   const [copiedId, setCopiedId] = useState('');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
+  const [popupAdReady, setPopupAdReady] = useState(false);
+  const [popupAdHeight, setPopupAdHeight] = useState(254);
+  const [popupNonce, setPopupNonce] = useState(0);
+  const [pendingDownload, setPendingDownload] = useState<{ format: VideoFormatOption; started: boolean } | null>(null);
+  const [countdown, setCountdown] = useState(5);
 
   useEffect(() => {
     fetch('/api/downloader/config')
@@ -335,6 +341,97 @@ export const TwingSaveApp: React.FC = () => {
     }
   };
 
+  const canUsePopupAd = Boolean(
+    isSubdomain &&
+      result &&
+      config?.adsEnabled &&
+      config.adNetwork !== 'none' &&
+      config.downloadInterstitialEnabled !== false &&
+      config.bottomBannerHtml
+  );
+
+  // Listen for live readiness of the pre-loaded 300x250 download popup ad
+  useEffect(() => {
+    if (!canUsePopupAd) {
+      setPopupAdReady(false);
+      return;
+    }
+    const onMsg = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || data.type !== 'twingsave-ad-state' || data.slot !== 'popup') return;
+      if (data.ready && typeof data.height === 'number' && data.height >= 40) {
+        setPopupAdReady(true);
+        setPopupAdHeight(Math.min(Math.max(Math.ceil(data.height), 250), 360));
+      } else {
+        setPopupAdReady(false);
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [canUsePopupAd, popupNonce]);
+
+  // Reset popup readiness whenever a new video result loads
+  useEffect(() => {
+    setPopupAdReady(false);
+    setPendingDownload(null);
+    if (result) {
+      setPopupNonce((n) => n + 1);
+    }
+  }, [result?.sourceUrl]);
+
+  const triggerFileDownload = (fmt: VideoFormatOption) => {
+    try {
+      const a = document.createElement('a');
+      a.href = fmt.downloadUrl;
+      a.setAttribute('download', '');
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      window.location.href = fmt.downloadUrl;
+    }
+  };
+
+  // 5-second countdown inside the skippable popup ad
+  useEffect(() => {
+    if (!pendingDownload || pendingDownload.started) return;
+    if (countdown <= 0) {
+      triggerFileDownload(pendingDownload.format);
+      setPendingDownload((prev) => (prev ? { ...prev, started: true } : null));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [pendingDownload, countdown]);
+
+  const handleSaveClick = (e: React.MouseEvent<HTMLAnchorElement>, fmt: VideoFormatOption) => {
+    // Only show 5-second popup if the ad is ALREADY loaded & ready — otherwise start download immediately!
+    if (canUsePopupAd && popupAdReady) {
+      e.preventDefault();
+      setCountdown(5);
+      setPendingDownload({ format: fmt, started: false });
+    }
+  };
+
+  const handleSkipPopupAndDownload = () => {
+    if (!pendingDownload) return;
+    const target = pendingDownload.format;
+    setPendingDownload(null);
+    setPopupAdReady(false);
+    setPopupNonce((n) => n + 1);
+    triggerFileDownload(target);
+  };
+
+  const handleClosePopup = () => {
+    setPendingDownload(null);
+    setPopupAdReady(false);
+    setPopupNonce((n) => n + 1);
+  };
+
   const faqItems =
     lang === 'bn'
       ? [
@@ -489,7 +586,7 @@ export const TwingSaveApp: React.FC = () => {
                   key={p}
                   type="button"
                   onClick={() => handleSelectPlatform(p)}
-                  className={`px-3 sm:px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 sm:px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     platform === p
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -575,12 +672,12 @@ export const TwingSaveApp: React.FC = () => {
                 slotKey="top"
                 htmlSnippet={config.topBannerHtml}
                 slotLabel="Sponsored"
-                minHeight={60}
+                minHeight={54}
                 maxWidth={352}
                 eager
                 isStandalone={isSubdomain}
                 renderMode="iframe"
-                className="mt-7"
+                className="mt-6"
               />
             )}
           </div>
@@ -590,7 +687,7 @@ export const TwingSaveApp: React.FC = () => {
         {result && (
           <section className="max-w-3xl mx-auto px-4 sm:px-6 pt-8">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-5 sm:p-6 flex flex-col sm:flex-row gap-5">
+              <div className="p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-5">
                 <div className="w-full sm:w-52 aspect-video sm:aspect-[4/3] rounded-xl overflow-hidden bg-gradient-to-br from-slate-800 to-teal-900 shrink-0 relative flex items-center justify-center">
                   {result.thumbnail && !thumbBroken ? (
                     <img
@@ -598,7 +695,7 @@ export const TwingSaveApp: React.FC = () => {
                       alt={result.title}
                       referrerPolicy="no-referrer"
                       onError={() => setThumbBroken(true)}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover object-top"
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-white/90 gap-2 p-4 text-center">
@@ -608,9 +705,9 @@ export const TwingSaveApp: React.FC = () => {
                   )}
                 </div>
 
-                <div className="flex-1 min-w-0 flex flex-col justify-between gap-4">
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-3.5">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mb-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mb-1">
                       <span className="font-semibold text-teal-700 capitalize">{result.platform}</span>
                       <span aria-hidden="true">·</span>
                       <span className="truncate max-w-[200px]">{result.author}</span>
@@ -621,68 +718,93 @@ export const TwingSaveApp: React.FC = () => {
                         </>
                       ) : null}
                     </div>
-                    <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug line-clamp-2">
+                    <h2 className="text-[15px] sm:text-lg font-bold text-slate-900 leading-snug line-clamp-2">
                       {result.title}
                     </h2>
                   </div>
 
-                  <div className="space-y-2.5">
-                    {result.formats.map((fmt) => (
-                      <div
-                        key={fmt.id}
-                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
-                      >
-                        <div className="min-w-0 flex items-center gap-2.5">
-                          <span className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-                            {fmt.ext === 'mp3' || fmt.ext === 'm4a' ? (
-                              <Music className="w-4 h-4" />
-                            ) : (
-                              <Film className="w-4 h-4" />
-                            )}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-slate-900 truncate">
-                              {fmt.label}
-                            </div>
-                            <div className="text-xs text-slate-500 tabular-nums">
-                              {fmt.quality}
-                              {fmt.noWatermark ? ' · No Watermark' : ''}
-                              {formatBytes(fmt.sizeBytes) ? ` · ${formatBytes(fmt.sizeBytes)}` : ''}
+                  {/* In-Card Ad Slot — Directly below video title and above Save buttons */}
+                  {config?.adsEnabled && config.adNetwork !== 'none' && config.topBannerHtml && (
+                    <SafeAdSlot
+                      slotKey="result"
+                      htmlSnippet={config.topBannerHtml}
+                      slotLabel="Sponsored"
+                      minHeight={54}
+                      maxWidth={340}
+                      eager
+                      isStandalone={isSubdomain}
+                      renderMode="iframe"
+                      className="my-0.5"
+                    />
+                  )}
+
+                  <div className="space-y-2">
+                    {result.formats.map((fmt) => {
+                      const shortLabel =
+                        fmt.label === 'Download Video in HD'
+                          ? 'HD Video'
+                          : fmt.label === 'Download Video in Normal Quality'
+                          ? 'SD Video'
+                          : fmt.label;
+                      return (
+                        <div
+                          key={fmt.id}
+                          className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
+                        >
+                          <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                            <span className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                              {fmt.ext === 'mp3' || fmt.ext === 'm4a' ? (
+                                <Music className="w-4 h-4" />
+                              ) : (
+                                <Film className="w-4 h-4" />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-bold text-slate-900 truncate">
+                                {shortLabel}
+                              </div>
+                              <div className="text-[11px] text-slate-500 tabular-nums truncate">
+                                {fmt.quality}
+                                {fmt.noWatermark ? ' · No WM' : ''}
+                                {formatBytes(fmt.sizeBytes) ? ` · ${formatBytes(fmt.sizeBytes)}` : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyFormatUrl(fmt.id, fmt.directUrl)}
-                            title={lang === 'bn' ? 'ডাইরেক্ট লিংক কপি' : 'Copy direct link'}
-                            className="min-w-[40px] min-h-[40px] rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
-                          >
-                            {copiedId === fmt.id ? (
-                              <Check className="w-4 h-4 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                          </button>
-                          <a
-                            href={fmt.downloadUrl}
-                            download
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[40px] px-4 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                          >
-                            <ArrowDownToLine className="w-4 h-4" />
-                            <span>{lang === 'bn' ? 'সেভ করুন' : 'Save'}</span>
-                          </a>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyFormatUrl(fmt.id, fmt.directUrl)}
+                              title={lang === 'bn' ? 'ডাইরেক্ট লিংক কপি' : 'Copy direct link'}
+                              aria-label={lang === 'bn' ? 'ডাইরেক্ট লিংক কপি' : 'Copy direct link'}
+                              className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                            >
+                              {copiedId === fmt.id ? (
+                                <Check className="w-4 h-4 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                            </button>
+                            <a
+                              href={fmt.downloadUrl}
+                              download
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => handleSaveClick(e, fmt)}
+                              className="h-9 px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                            >
+                              <ArrowDownToLine className="w-3.5 h-3.5" />
+                              <span>{lang === 'bn' ? 'সেভ করুন' : 'Save'}</span>
+                            </a>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
-              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>
+              <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-500 text-center sm:text-left">
+                <span className="leading-relaxed">
                   {lang === 'bn'
                     ? 'ডাউনলোড শুরু না হলে কপি বাটন দিয়ে ব্রাউজারে খুলুন।'
                     : 'If download does not start automatically, copy the link and open it.'}
@@ -693,7 +815,7 @@ export const TwingSaveApp: React.FC = () => {
                     setResult(null);
                     setUrlInput('');
                   }}
-                  className="font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap cursor-pointer"
+                  className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
                   {lang === 'bn' ? 'আরেকটি ভিডিও' : 'Download Another'}
                 </button>
@@ -928,6 +1050,113 @@ export const TwingSaveApp: React.FC = () => {
           © {new Date().getFullYear()} {config?.siteName || 'TwingSave'} ({isSubdomain ? 'save.twinghisabi.site' : 'TwingSave'}). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
         </div>
       </footer>
+
+      {/* Single pre-loaded 300x250 popup ad container: stays hidden off-screen until ready & user taps Save */}
+      {canUsePopupAd && (
+        <div
+          className={
+            pendingDownload
+              ? 'fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4'
+              : 'fixed -left-[9999px] top-0 w-[332px] opacity-0 pointer-events-none'
+          }
+          aria-hidden={!pendingDownload}
+          onClick={pendingDownload ? handleClosePopup : undefined}
+        >
+          <div
+            className="w-full max-w-[360px] rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {pendingDownload && (
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    {pendingDownload.started
+                      ? lang === 'bn'
+                        ? 'ডাউনলোড শুরু হয়েছে!'
+                        : 'Download Started!'
+                      : lang === 'bn'
+                      ? `ভিডিও প্রস্তুত হচ্ছে (${countdown}s)`
+                      : `Preparing Video (${countdown}s)`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={pendingDownload.started ? handleClosePopup : handleSkipPopupAndDownload}
+                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>{pendingDownload.started ? (lang === 'bn' ? 'বন্ধ করুন' : 'Close') : (lang === 'bn' ? 'Skip' : 'Skip')}</span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="px-3 py-2 flex flex-col items-center justify-center bg-white">
+              {pendingDownload && (
+                <div className="w-full flex items-center justify-between text-[11px] text-slate-400 mb-1.5 px-1">
+                  <span>Advertisement</span>
+                  <span>Sponsored</span>
+                </div>
+              )}
+              <iframe
+                key={popupNonce}
+                title="Download sponsor banner"
+                src={`/api/downloader/ad-frame?slot=popup&n=${popupNonce}`}
+                sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                referrerPolicy="strict-origin-when-cross-origin"
+                loading="eager"
+                style={{ width: '100%', height: `${popupAdHeight}px`, border: '0', display: 'block' }}
+              />
+            </div>
+
+            {pendingDownload && (
+              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50 space-y-2.5">
+                {!pendingDownload.started && (
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-teal-600 transition-all duration-1000 ease-linear"
+                      style={{ width: `${Math.min(100, Math.max(0, ((5 - countdown) / 5) * 100))}%` }}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  {pendingDownload.started ? (
+                    <>
+                      <a
+                        href={pendingDownload.format.downloadUrl}
+                        download
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 h-10 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <ArrowDownToLine className="w-4 h-4" />
+                        <span>{lang === 'bn' ? 'আবার ডাউনলোড করুন' : 'Download Again'}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={handleClosePopup}
+                        className="h-10 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleSkipPopupAndDownload}
+                      className="w-full h-10 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <ArrowDownToLine className="w-4 h-4" />
+                      <span>
+                        {lang === 'bn' ? 'Skip ও এখনই ডাউনলোড করুন' : 'Skip & Download Now'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Clean Legal Info Modal */}
       {legalModal && (

@@ -7,6 +7,7 @@ interface DownloaderAdminSettings {
   taglineEn: string;
   taglineBn: string;
   adsEnabled: boolean;
+  downloadInterstitialEnabled: boolean;
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -34,6 +35,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
     taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
     taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
     adsEnabled: true,
+    downloadInterstitialEnabled: true,
     adNetwork: 'adsterra',
     topBannerHtml: '',
     bottomBannerHtml: '',
@@ -175,6 +177,25 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
           />
         </label>
       </div>
+
+      <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer">
+        <div>
+          <span className="text-xs font-bold text-slate-200 block">
+            “সেভ করুন” ক্লিকে ৫ সেকেন্ডের Skip-able অ্যাড পপ-আপ
+          </span>
+          <span className="text-[11px] text-slate-400 block mt-0.5">
+            অ্যাড আগে থেকে লোড থাকলেই শুধু দেখাবে; লোড না থাকলে সরাসরি ডাউনলোড শুরু হবে
+          </span>
+        </div>
+        <input
+          type="checkbox"
+          checked={settings.downloadInterstitialEnabled}
+          onChange={(e) =>
+            setSettings((prev) => ({ ...prev, downloadInterstitialEnabled: e.target.checked }))
+          }
+          className="w-4 h-4 rounded accent-teal-500 shrink-0"
+        />
+      </label>
 
       {/* Banner HTML Snippets */}
       <div className="space-y-3">

@@ -1740,6 +1740,7 @@ router.get('/downloader-settings', async (_req: AuthenticatedRequest, res: Respo
         taglineEn: String(stored?.taglineEn || 'Free HD video downloader — fast, clean, and no watermark.'),
         taglineBn: String(stored?.taglineBn || 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।'),
         adsEnabled: stored?.adsEnabled !== false,
+        downloadInterstitialEnabled: stored?.downloadInterstitialEnabled !== false,
         adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(stored?.adNetwork)
           ? stored.adNetwork
           : 'adsterra',
@@ -1795,6 +1796,7 @@ router.put('/downloader-settings', async (req: AuthenticatedRequest, res: Respon
       taglineEn: String(raw.taglineEn || '').trim().slice(0, 220),
       taglineBn: String(raw.taglineBn || '').trim().slice(0, 260),
       adsEnabled: raw.adsEnabled !== false,
+      downloadInterstitialEnabled: raw.downloadInterstitialEnabled !== false,
       adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(raw.adNetwork)
         ? raw.adNetwork
         : 'adsterra',

@@ -139,7 +139,23 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
   const ogImageUrl = `${origin}/twingsave-og.jpg`;
 
+  const today = new Date().toISOString().slice(0, 10);
+
   const graph: any[] = [
+    {
+      '@type': 'Organization',
+      '@id': `${origin}/#organization`,
+      name: 'TwingSave',
+      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi'],
+      url: `${origin}/`,
+      logo: {
+        '@type': 'ImageObject',
+        url: ogImageUrl,
+        width: 1200,
+        height: 675,
+        caption: 'TwingSave – Free Online Video Downloader',
+      },
+    },
     {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
@@ -147,6 +163,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi', 'TikTok No Watermark Downloader'],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
+      publisher: { '@id': `${origin}/#organization` },
       potentialAction: {
         '@type': 'SearchAction',
         target: `${origin}/?url={search_term_string}`,
@@ -163,7 +180,9 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       operatingSystem: 'All',
       browserRequirements: 'Requires JavaScript',
       description: meta.description,
+      dateModified: today,
       inLanguage: ['en', 'bn-BD'],
+      publisher: { '@id': `${origin}/#organization` },
       featureList: [
         'Facebook HD & SD Video / Reels Downloader',
         'TikTok Video Downloader Without Watermark & MP3 Audio',
@@ -263,19 +282,25 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     <link rel="alternate" hreflang="en" href="${canonicalUrl}" />
     <link rel="alternate" hreflang="bn" href="${canonicalUrl}" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
-    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="bingbot" content="index, follow" />
+    <meta name="application-name" content="TwingSave" />
+    <meta name="apple-mobile-web-app-title" content="TwingSave" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="TwingSave" />
     <meta property="og:url" content="${canonicalUrl}" />
     <meta property="og:title" content="${meta.title}" />
     <meta property="og:description" content="${meta.description}" />
     <meta property="og:image" content="${ogImageUrl}" />
+    <meta property="og:image:secure_url" content="${ogImageUrl}" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="675" />
     <meta property="og:image:alt" content="${meta.title}" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="bn_BD" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="${canonicalUrl}" />
     <meta name="twitter:title" content="${meta.title}" />
     <meta name="twitter:description" content="${meta.description}" />
     <meta name="twitter:image" content="${ogImageUrl}" />
@@ -317,7 +342,16 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
 }
 
 export function buildSaveRobotsTxt(): string {
-  return `User-agent: *
+  return `User-agent: Googlebot
+Allow: /
+Allow: /twingsave-og.jpg
+Disallow: /api/
+
+User-agent: Googlebot-Image
+Allow: /twingsave-og.jpg
+Disallow: /api/
+
+User-agent: *
 Allow: /
 Disallow: /api/
 
@@ -327,32 +361,39 @@ Sitemap: https://${SAVE_HOST_DEFAULT}/sitemap.xml
 
 export function buildSaveSitemapXml(): string {
   const today = new Date().toISOString().slice(0, 10);
+  const ogImg = `https://${SAVE_HOST_DEFAULT}/twingsave-og.jpg`;
+  const pages = [
+    { path: '/', priority: '1.0', changefreq: 'daily', title: 'TwingSave – Free Online Video Downloader (FB, TikTok, IG)' },
+    { path: '/facebook-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Facebook Video Downloader HD & Reels – TwingSave' },
+    { path: '/tiktok-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'TikTok Video Downloader No Watermark – TwingSave' },
+    { path: '/instagram-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Instagram Reels & Video Downloader HD – TwingSave' },
+  ];
+
+  const escXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const entries = pages
+    .map((p) => {
+      const loc = `https://${SAVE_HOST_DEFAULT}${p.path}`;
+      return `  <url>
+    <loc>${loc}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${p.changefreq}</changefreq>
+    <priority>${p.priority}</priority>
+    <xhtml:link rel="alternate" hreflang="x-default" href="${loc}" />
+    <xhtml:link rel="alternate" hreflang="en" href="${loc}" />
+    <xhtml:link rel="alternate" hreflang="bn" href="${loc}" />
+    <image:image>
+      <image:loc>${ogImg}</image:loc>
+      <image:title>${escXml(p.title)}</image:title>
+    </image:image>
+  </url>`;
+    })
+    .join('\n');
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://${SAVE_HOST_DEFAULT}/</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>https://${SAVE_HOST_DEFAULT}/facebook-video-downloader</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.95</priority>
-  </url>
-  <url>
-    <loc>https://${SAVE_HOST_DEFAULT}/tiktok-video-downloader</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.95</priority>
-  </url>
-  <url>
-    <loc>https://${SAVE_HOST_DEFAULT}/instagram-video-downloader</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.95</priority>
-  </url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${entries}
 </urlset>
 `;
 }

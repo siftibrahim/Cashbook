@@ -53,6 +53,7 @@ export interface DownloaderSettings {
   taglineEn: string;
   taglineBn: string;
   adsEnabled: boolean;
+  downloadInterstitialEnabled: boolean;
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -97,6 +98,7 @@ export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
   taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
   taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
   adsEnabled: true,
+  downloadInterstitialEnabled: true,
   adNetwork: 'adsterra',
   topBannerHtml: DEFAULT_TOP_BANNER_320X50,
   bottomBannerHtml: DEFAULT_BOTTOM_BANNER_300X250,
@@ -130,6 +132,7 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
       instagramEnabled: stored.instagramEnabled !== false,
       youtubeEnabled: Boolean(stored.youtubeEnabled),
       adsEnabled: stored.adsEnabled !== false,
+      downloadInterstitialEnabled: stored.downloadInterstitialEnabled !== false,
     };
   } catch {
     return { ...DEFAULT_DOWNLOADER_SETTINGS };
@@ -1289,6 +1292,8 @@ router.get('/config', async (_req: Request, res: Response) => {
     taglineEn: settings.taglineEn,
     taglineBn: settings.taglineBn,
     adsEnabled: settings.adsEnabled && settings.adNetwork !== 'none',
+    downloadInterstitialEnabled:
+      settings.adsEnabled && settings.adNetwork !== 'none' && settings.downloadInterstitialEnabled !== false,
     adNetwork: settings.adNetwork,
     topBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.topBannerHtml || '' : '',
     bottomBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.bottomBannerHtml || '' : '',
@@ -1323,7 +1328,7 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
   }
 
   const slot = String(req.query.slot || '').toLowerCase();
-  if (!['top', 'bottom', 'native'].includes(slot)) {
+  if (!['top', 'result', 'popup', 'bottom', 'native'].includes(slot)) {
     return res.status(400).send('Invalid slot');
   }
 
@@ -1331,9 +1336,9 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
   const snippet =
     !settings.adsEnabled || settings.adNetwork === 'none'
       ? ''
-      : slot === 'top'
+      : slot === 'top' || slot === 'result'
       ? settings.topBannerHtml || ''
-      : slot === 'bottom'
+      : slot === 'bottom' || slot === 'popup'
       ? settings.bottomBannerHtml || ''
       : settings.nativeBannerHtml || '';
 
@@ -1347,7 +1352,7 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
     return res.send('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
   }
 
-  const expectedMinH = slot === 'top' ? 50 : slot === 'bottom' ? 250 : 120;
+  const expectedMinH = slot === 'top' || slot === 'result' ? 50 : slot === 'bottom' || slot === 'popup' ? 250 : 120;
   const safeSlotJson = JSON.stringify(slot);
 
   return res.send(`<!doctype html>

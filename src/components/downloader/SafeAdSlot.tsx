@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-export type AdSlotKey = 'top' | 'native' | 'bottom';
+export type AdSlotKey = 'top' | 'result' | 'native' | 'bottom';
 
 interface SafeAdSlotProps {
   slotKey: AdSlotKey;
@@ -73,7 +73,10 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
     try {
       const parsed = new DOMParser().parseFromString(trimmed, 'text/html');
       const nodes = Array.from(parsed.body.childNodes);
+      const pendingScripts: HTMLScriptElement[] = [];
 
+      // CRITICAL: Mount target <div id="container-..."> elements FIRST so cached/fast
+      // Adsterra /21/ Native scripts always find their container immediately.
       for (const node of nodes) {
         if (node.nodeType !== Node.ELEMENT_NODE) continue;
         const el = node as Element;
@@ -83,6 +86,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
           const safeDiv = document.createElement('div');
           const idAttr = el.getAttribute('id') || '';
           if (/^[\w-]+$/.test(idAttr)) safeDiv.id = idAttr;
+          safeDiv.style.width = '100%';
           host.appendChild(safeDiv);
         } else if (tag === 'SCRIPT') {
           const src = (el.getAttribute('src') || '').trim();
@@ -96,9 +100,13 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
             if (el.getAttribute('fetchpriority')) {
               s.setAttribute('fetchpriority', el.getAttribute('fetchpriority')!);
             }
-            host.appendChild(s);
+            pendingScripts.push(s);
           }
         }
+      }
+
+      for (const scriptEl of pendingScripts) {
+        host.appendChild(scriptEl);
       }
     } catch {
       return;
@@ -106,6 +114,11 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
 
     const checkFilled = () => {
       if (!host) return;
+      // Also catches Shadow DOM or container-level rendering where container expands directly
+      if (host.scrollHeight >= 52) {
+        setAdReady(true);
+        return;
+      }
       const items = host.querySelectorAll('a, img, iframe, video, div');
       let found = false;
       for (let i = 0; i < items.length; i++) {
@@ -116,6 +129,10 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
           break;
         }
         if (el.tagName === 'IMG' && (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth >= 40 && rect.height >= 36) {
+          found = true;
+          break;
+        }
+        if (/^container-/.test(el.id || '') && (rect.height >= 40 || el.scrollHeight >= 40)) {
           found = true;
           break;
         }
@@ -204,17 +221,19 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
         {useInlineNative ? (
           <div
             ref={nativeContainerRef}
-            className="w-full min-h-[1px] px-2 py-1"
+            className="w-full min-h-[1px] p-2"
           />
         ) : useSameOriginFrame ? (
-          <iframe
-            title={`Ad slot ${slotLabel}`}
-            src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-            referrerPolicy="strict-origin-when-cross-origin"
-            loading={eager ? 'eager' : 'lazy'}
-            style={{ width: '100%', height: `${adReady ? adHeight : minHeight}px`, border: '0', display: 'block' }}
-          />
+          <div className={adReady ? 'py-1.5 flex items-center justify-center' : ''}>
+            <iframe
+              title={`Ad slot ${slotLabel}`}
+              src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+              referrerPolicy="strict-origin-when-cross-origin"
+              loading={eager ? 'eager' : 'lazy'}
+              style={{ width: '100%', height: `${adReady ? adHeight : minHeight}px`, border: '0', display: 'block' }}
+            />
+          </div>
         ) : (
           <iframe
             title={`Ad slot ${slotLabel}`}
