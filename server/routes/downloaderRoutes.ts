@@ -78,7 +78,7 @@ export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
   facebookEnabled: true,
   tiktokEnabled: true,
   instagramEnabled: true,
-  youtubeEnabled: false, // Disabled by default to reduce domain/policy risk
+  youtubeEnabled: true,
   rapidApiKey: '',
   rapidApiHost: '',
   cobaltApiUrl: '',
@@ -96,7 +96,7 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
       facebookEnabled: stored.facebookEnabled !== false,
       tiktokEnabled: stored.tiktokEnabled !== false,
       instagramEnabled: stored.instagramEnabled !== false,
-      youtubeEnabled: Boolean(stored.youtubeEnabled),
+      youtubeEnabled: stored.youtubeEnabled !== false,
       adsEnabled: stored.adsEnabled !== false,
     };
   } catch {
@@ -264,7 +264,7 @@ export interface VideoFormatOption {
   id: string;
   label: string;
   quality: string;
-  ext: 'mp4' | 'mp3' | 'jpg';
+  ext: 'mp4' | 'mp3' | 'm4a' | 'jpg';
   noWatermark?: boolean;
   sizeBytes?: number;
   downloadUrl: string;
@@ -285,7 +285,7 @@ function buildFormatOption(params: {
   id: string;
   label: string;
   quality: string;
-  ext: 'mp4' | 'mp3' | 'jpg';
+  ext: 'mp4' | 'mp3' | 'm4a' | 'jpg';
   rawUrl: string;
   title: string;
   noWatermark?: boolean;
@@ -294,7 +294,14 @@ function buildFormatOption(params: {
   const raw = String(params.rawUrl || '').trim();
   if (!raw || !/^https?:\/\//i.test(raw)) return null;
   const filename = sanitizeFilename(params.title, params.ext);
-  const mime = params.ext === 'mp3' ? 'audio/mpeg' : params.ext === 'jpg' ? 'image/jpeg' : 'video/mp4';
+  const mime =
+    params.ext === 'mp3'
+      ? 'audio/mpeg'
+      : params.ext === 'm4a'
+      ? 'audio/mp4'
+      : params.ext === 'jpg'
+      ? 'image/jpeg'
+      : 'video/mp4';
   const proxyAllowed = isAllowedMediaCdnUrl(raw);
   const token = proxyAllowed ? signStreamToken(raw, filename, mime) : '';
   return {
@@ -801,74 +808,375 @@ async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoRe
   };
 }
 
+function decodeInstagramJsonUrl(raw: string): string {
+  let out = String(raw || '').trim();
+  // Unescape double- or single-escaped JSON sequences commonly used inside Instagram embed HTML
+  for (let i = 0; i < 3; i++) {
+    const prev = out;
+    out = out
+      .replace(/\\\\\//g, '/')
+      .replace(/\\\//g, '/')
+      .replace(/\\\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\\\"/g, '"')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\');
+    if (out === prev) break;
+  }
+  out = decodeHtmlEntities(out).trim();
+  return /^https?:\/\//i.test(out) ? out : '';
+}
+
+function extractInstagramShortcode(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const match = parsed.pathname.match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/i);
+    return match?.[1] || '';
+  } catch {
+    const match = String(rawUrl || '').match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/i);
+    return match?.[1] || '';
+  }
+}
+
+function extractInstagramFromHtml(html: string): {
+  videos: Array<{ url: string; label: string; quality: string }>;
+  title: string;
+  author: string;
+  thumbnail: string;
+} {
+  const videos: Array<{ url: string; label: string; quality: string }> = [];
+  const seen = new Set<string>();
+  const pushVideo = (rawUrl: string, label: string, quality: string) => {
+    const cleaned = decodeInstagramJsonUrl(rawUrl);
+    if (!cleaned || seen.has(cleaned)) return;
+    if (cleaned.includes('instagram.com/accounts/login') || cleaned.includes('facebook.com/login')) return;
+    if (!/cdninstagram\.com|fbcdn\.net|instagram\.com|\.mp4/i.test(cleaned)) return;
+    seen.add(cleaned);
+    videos.push({ url: cleaned, label, quality });
+  };
+
+  // 1. Modern Instagram "video_versions":[{type,width,height,url},...] JSON array (present on /reel/ HTML)
+  const versionsMatch = html.match(/"video_versions"\s*:\s*(\[[^\]]{10,20000}\])/);
+  if (versionsMatch?.[1]) {
+    try {
+      const parsed = JSON.parse(versionsMatch[1]);
+      if (Array.isArray(parsed)) {
+        const sorted = [...parsed].sort((a, b) => {
+          const areaA = (Number(a?.width) || 0) * (Number(a?.height) || 0);
+          const areaB = (Number(b?.width) || 0) * (Number(b?.height) || 0);
+          if (areaA !== areaB) return areaB - areaA;
+          return (Number(a?.type) || 999) - (Number(b?.type) || 999);
+        });
+        sorted.forEach((v, idx) => {
+          if (v?.url) {
+            const label =
+              idx === 0
+                ? 'Download Video / Reel MP4 (HD)'
+                : `Download Video / Reel MP4 (Option ${idx + 1})`;
+            const quality = v.height ? `${v.height}p MP4` : idx === 0 ? 'HD MP4' : 'SD MP4';
+            pushVideo(String(v.url), label, quality);
+          }
+        });
+      }
+    } catch {
+      // Fallback regex inside video_versions block
+      const urlRegex = /"url"\s*:\s*"([^"]+)"/g;
+      let um: RegExpExecArray | null;
+      while ((um = urlRegex.exec(versionsMatch[1])) !== null) {
+        pushVideo(um[1], videos.length === 0 ? 'Download Video / Reel MP4 (HD)' : 'Download Video / Reel MP4', 'HD MP4');
+        if (videos.length >= 2) break;
+      }
+    }
+  }
+
+  // 2. Direct & double-escaped "video_url" (used on official /embed/captioned/ pages)
+  const videoPatterns: RegExp[] = [
+    /\\"video_url\\"\s*:\s*\\"((?:[^"\\]|\\.)+)\\"/g,
+    /"video_url"\s*:\s*"((?:[^"\\]|\\.)+)"/g,
+    /<meta[^>]+property="og:video:secure_url"[^>]+content="([^"]+)"/gi,
+    /<meta[^>]+property="og:video"[^>]+content="([^"]+)"/gi,
+    /"contentUrl"\s*:\s*"((?:[^"\\]|\\.)+)"/g,
+  ];
+  for (const re of videoPatterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) !== null) {
+      if (m[1]) {
+        pushVideo(
+          m[1],
+          videos.length === 0 ? 'Download Video / Reel MP4 (HD)' : 'Download Video / Reel MP4',
+          'HD MP4'
+        );
+      }
+      if (videos.length >= 3) break;
+    }
+  }
+
+  const titleMatch = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i);
+  const rawTitle = titleMatch?.[1] ? decodeHtmlEntities(titleMatch[1]).trim() : '';
+  const authorFromTitle = rawTitle.match(/^(.+?)\s+on\s+Instagram:/i)?.[1]?.trim() || '';
+  const title = rawTitle ? rawTitle.slice(0, 140) : 'Instagram Video';
+
+  const thumbMatch =
+    html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i) ||
+    html.match(/\\"display_url\\"\s*:\s*\\"((?:[^"\\]|\\.)+)\\"/) ||
+    html.match(/"display_url"\s*:\s*"((?:[^"\\]|\\.)+)"/);
+  const thumbnail = thumbMatch?.[1] ? decodeInstagramJsonUrl(thumbMatch[1]) : '';
+
+  return {
+    videos,
+    title,
+    author: authorFromTitle || 'Instagram Public Reel',
+    thumbnail,
+  };
+}
+
 /**
- * 5. Built-in Public Metadata Extractor for Instagram public reel / post links
+ * 5. Built-in Public Metadata Extractor for Instagram public reel / post / tv / share links
  */
 async function extractInstagramDirect(videoUrl: string): Promise<ExtractedVideoResult | null> {
-  const attempts: Array<{ url: string; headers: Record<string, string> }> = [
-    {
-      url: videoUrl,
-      headers: {
-        'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-    },
-    {
-      url: videoUrl,
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Sec-Fetch-Dest': 'document',
-        'Sec-Fetch-Mode': 'navigate',
-        'Sec-Fetch-Site': 'none',
-      },
-    },
-  ];
+  const fbBotHeaders: Record<string, string> = {
+    'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  };
+  const googleBotHeaders: Record<string, string> = {
+    'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  };
+  const mobileHeaders: Record<string, string> = {
+    'User-Agent':
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  };
 
-  for (const attempt of attempts) {
-    const fetched = await fetchValidatedRedirectHtml(attempt.url, PLATFORM_ALLOWED_HOSTS.instagram, attempt.headers);
-    if (!fetched?.html) continue;
-    const html = fetched.html;
+  let canonicalUrl = videoUrl;
+  let bestTitle = 'Instagram Video';
+  let bestAuthor = 'Instagram Public Reel';
+  let bestThumb = '';
 
-    const videoMatch =
-      html.match(/<meta[^>]+property="og:video:secure_url"[^>]+content="([^"]+)"/i) ||
-      html.match(/<meta[^>]+property="og:video"[^>]+content="([^"]+)"/i) ||
-      html.match(/"video_url"\s*:\s*"([^"]+)"/) ||
-      html.match(/"contentUrl"\s*:\s*"([^"]+)"/);
-    const rawVideo = videoMatch?.[1] ? decodeHtmlEntities(decodeHtmlJsonString(videoMatch[1])) : '';
-    if (!rawVideo || !/^https?:\/\//i.test(rawVideo)) continue;
+  const buildResult = (
+    parsed: ReturnType<typeof extractInstagramFromHtml>,
+    sourceUrl: string
+  ): ExtractedVideoResult | null => {
+    if (parsed.title && parsed.title !== 'Instagram Video' && bestTitle === 'Instagram Video') {
+      bestTitle = parsed.title;
+    }
+    if (parsed.author && parsed.author !== 'Instagram Public Reel' && bestAuthor === 'Instagram Public Reel') {
+      bestAuthor = parsed.author;
+    }
+    if (parsed.thumbnail && !bestThumb) {
+      bestThumb = parsed.thumbnail;
+    }
+    if (parsed.videos.length === 0) return null;
 
-    const titleMatch = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i);
-    const title = titleMatch?.[1]
-      ? decodeHtmlEntities(titleMatch[1]).trim().slice(0, 140)
-      : 'Instagram Video';
-    const thumbMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
-    const rawThumb = thumbMatch?.[1] ? decodeHtmlEntities(decodeHtmlJsonString(thumbMatch[1])) : '';
-    const thumbnail = /^https?:\/\//i.test(rawThumb) ? rawThumb : '';
-
-    const opt = buildFormatOption({
-      id: 'ig-hd',
-      label: 'Download Video / Reel MP4',
-      quality: 'HD MP4',
-      ext: 'mp4',
-      rawUrl: rawVideo,
-      title,
-      noWatermark: true,
+    const formats: VideoFormatOption[] = [];
+    parsed.videos.slice(0, 3).forEach((v, idx) => {
+      const opt = buildFormatOption({
+        id: idx === 0 ? 'ig-hd' : `ig-alt-${idx}`,
+        label: v.label,
+        quality: v.quality,
+        ext: 'mp4',
+        rawUrl: v.url,
+        title: bestTitle,
+        noWatermark: true,
+      });
+      if (opt) formats.push(opt);
     });
-    if (!opt) continue;
-
+    if (formats.length === 0) return null;
     return {
       platform: 'instagram',
-      title,
-      author: 'Instagram Public Reel',
-      thumbnail,
-      sourceUrl: videoUrl,
-      formats: [opt],
+      title: bestTitle,
+      author: bestAuthor,
+      thumbnail: bestThumb,
+      sourceUrl,
+      formats,
     };
+  };
+
+  // Step A: Direct fetch with facebookexternalhit UA (resolves /share/ & instagr.am redirects and returns video_versions JSON)
+  const stepA = await fetchValidatedRedirectHtml(videoUrl, PLATFORM_ALLOWED_HOSTS.instagram, fbBotHeaders);
+  if (stepA?.html) {
+    canonicalUrl = stepA.finalUrl || videoUrl;
+    const resA = buildResult(extractInstagramFromHtml(stepA.html), canonicalUrl);
+    if (resA) return resA;
   }
+
+  // Step B: Official Instagram compact embed pages (returns double-escaped "video_url" directly)
+  const shortcode = extractInstagramShortcode(canonicalUrl) || extractInstagramShortcode(videoUrl);
+  if (shortcode) {
+    const embedAttempts: Array<{ url: string; headers: Record<string, string> }> = [
+      { url: `https://www.instagram.com/p/${shortcode}/embed/captioned/`, headers: fbBotHeaders },
+      { url: `https://www.instagram.com/reel/${shortcode}/embed/captioned/`, headers: mobileHeaders },
+    ];
+    for (const attempt of embedAttempts) {
+      const embedRes = await fetchValidatedRedirectHtml(attempt.url, PLATFORM_ALLOWED_HOSTS.instagram, attempt.headers);
+      if (!embedRes?.html) continue;
+      const resB = buildResult(extractInstagramFromHtml(embedRes.html), canonicalUrl);
+      if (resB) return resB;
+    }
+  }
+
+  // Step C: Googlebot UA fallback (returns full metadata + video_versions array)
+  const stepC = await fetchValidatedRedirectHtml(canonicalUrl, PLATFORM_ALLOWED_HOSTS.instagram, googleBotHeaders);
+  if (stepC?.html) {
+    const resC = buildResult(extractInstagramFromHtml(stepC.html), stepC.finalUrl || canonicalUrl);
+    if (resC) return resC;
+  }
+
   return null;
+}
+
+const YOUTUBE_VR_USER_AGENT =
+  'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+
+function extractYouTubeVideoId(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'youtu.be' || host.endsWith('.youtu.be')) {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      return /^[A-Za-z0-9_-]{11}$/.test(seg) ? seg : '';
+    }
+    const vParam = parsed.searchParams.get('v');
+    if (vParam && /^[A-Za-z0-9_-]{11}$/.test(vParam)) return vParam;
+    const pathMatch = parsed.pathname.match(/\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{11})/i);
+    if (pathMatch?.[1]) return pathMatch[1];
+    return '';
+  } catch {
+    const m = String(rawUrl || '').match(/(?:v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/i);
+    return m?.[1] || '';
+  }
+}
+
+/**
+ * 6. Built-in Public YouTube & Shorts Extractor via YouTube Innertube ANDROID_VR client
+ */
+async function extractYouTubeDirect(videoUrl: string): Promise<ExtractedVideoResult | null> {
+  const videoId = extractYouTubeVideoId(videoUrl);
+  if (!videoId) return null;
+
+  const payload = {
+    context: {
+      client: {
+        clientName: 'ANDROID_VR',
+        clientVersion: '1.60.19',
+        deviceMake: 'Oculus',
+        deviceModel: 'Quest 3',
+        osName: 'Android',
+        osVersion: '12L',
+        hl: 'en',
+        gl: 'US',
+      },
+    },
+    videoId,
+  };
+
+  const res = await fetchWithTimeout('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': YOUTUBE_VR_USER_AGENT,
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) return null;
+
+  const data: any = await res.json();
+  if (!data || data?.playabilityStatus?.status !== 'OK') return null;
+
+  const details = data.videoDetails || {};
+  const title = String(details.title || 'YouTube Video').trim().slice(0, 140);
+  const author = String(details.author || 'YouTube Channel').trim();
+  const durationSec = Number(details.lengthSeconds || 0) || undefined;
+  const thumbs: any[] = Array.isArray(details?.thumbnail?.thumbnails) ? details.thumbnail.thumbnails : [];
+  const bestThumb = thumbs
+    .filter((t) => typeof t?.url === 'string' && /^https?:\/\//i.test(t.url))
+    .sort((a, b) => (Number(b.width) || 0) - (Number(a.width) || 0))[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+  const streamingData = data.streamingData || {};
+  const muxedFormats: any[] = Array.isArray(streamingData.formats) ? streamingData.formats : [];
+  const adaptiveFormats: any[] = Array.isArray(streamingData.adaptiveFormats) ? streamingData.adaptiveFormats : [];
+
+  const formats: VideoFormatOption[] = [];
+  const seenUrls = new Set<string>();
+
+  // 1. Combined MP4 streams (Video + Audio ready to play everywhere)
+  muxedFormats
+    .filter((f) => f?.url && String(f.mimeType || '').includes('video/mp4'))
+    .sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0))
+    .forEach((f, idx) => {
+      if (seenUrls.has(f.url)) return;
+      seenUrls.add(f.url);
+      const qLabel = String(f.qualityLabel || '360p');
+      const opt = buildFormatOption({
+        id: `yt-muxed-${f.itag || idx}`,
+        label: `MP4 ${qLabel} (Video + Audio)`,
+        quality: `${qLabel} MP4`,
+        ext: 'mp4',
+        rawUrl: String(f.url),
+        title,
+        sizeBytes: Number(f.contentLength || 0) || undefined,
+      });
+      if (opt) formats.push(opt);
+    });
+
+  // 2. Best HD Adaptive MP4 video streams (clearly labeled Video Only)
+  for (const targetHeight of [1080, 720]) {
+    const hd = adaptiveFormats.find(
+      (f) =>
+        f?.url &&
+        !seenUrls.has(f.url) &&
+        Number(f.height) === targetHeight &&
+        String(f.mimeType || '').includes('video/mp4') &&
+        String(f.mimeType || '').includes('avc1')
+    );
+    if (hd) {
+      seenUrls.add(hd.url);
+      const opt = buildFormatOption({
+        id: `yt-hd-${targetHeight}`,
+        label: `MP4 ${targetHeight}p HD (Video Only)`,
+        quality: `${targetHeight}p HD`,
+        ext: 'mp4',
+        rawUrl: String(hd.url),
+        title,
+        sizeBytes: Number(hd.contentLength || 0) || undefined,
+      });
+      if (opt) formats.push(opt);
+    }
+  }
+
+  // 3. Best Audio stream (M4A — direct AAC audio compatible on Android, iPhone & PC)
+  const audioStream = adaptiveFormats
+    .filter((f) => f?.url && String(f.mimeType || '').includes('audio/mp4'))
+    .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
+  if (audioStream?.url && !seenUrls.has(audioStream.url)) {
+    seenUrls.add(audioStream.url);
+    const kbps = audioStream.bitrate ? Math.round(Number(audioStream.bitrate) / 1000) : 128;
+    const opt = buildFormatOption({
+      id: 'yt-audio-m4a',
+      label: 'Original Audio (M4A)',
+      quality: `${kbps}kbps Audio`,
+      ext: 'm4a',
+      rawUrl: String(audioStream.url),
+      title,
+      sizeBytes: Number(audioStream.contentLength || 0) || undefined,
+    });
+    if (opt) formats.push(opt);
+  }
+
+  if (formats.length === 0) return null;
+  return {
+    platform: 'youtube',
+    title,
+    author,
+    thumbnail: bestThumb,
+    durationSec,
+    sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    formats,
+  };
 }
 
 /**
@@ -894,6 +1202,7 @@ router.get('/config', async (_req: Request, res: Response) => {
     },
     providersReady: {
       tiktok: true,
+      youtube: true,
       externalApiConfigured: Boolean(
         (process.env.DOWNLOADER_RAPIDAPI_KEY || settings.rapidApiKey) &&
           (process.env.DOWNLOADER_RAPIDAPI_HOST || settings.rapidApiHost)
@@ -927,8 +1236,8 @@ router.post('/extract', async (req: Request, res: Response) => {
     const detected = detectAllowedPlatform(rawUrl);
     if (!detected) {
       return res.status(400).json({
-        error: 'Unsupported link. Please paste a valid Facebook, TikTok, or Instagram public video URL.',
-        errorBn: 'এই লিংকটি সমর্থিত নয়। দয়া করে সঠিক Facebook, TikTok অথবা Instagram ভিডিও লিংক দিন।',
+        error: 'Unsupported link. Please paste a valid YouTube, Facebook, TikTok, or Instagram public video URL.',
+        errorBn: 'এই লিংকটি সমর্থিত নয়। দয়া করে সঠিক YouTube, Facebook, TikTok অথবা Instagram ভিডিও লিংক দিন।',
       });
     }
 
@@ -964,7 +1273,7 @@ router.post('/extract', async (req: Request, res: Response) => {
       }
     }
 
-    // 2. Try configured RapidAPI provider (if set)
+    // 2. Try configured RapidAPI provider (if set — can also provide muxed 1080p YouTube)
     if (!result && rapidApiKey && rapidApiHost) {
       try {
         result = await extractViaRapidApi(cleanUrl, platform, rapidApiKey, rapidApiHost);
@@ -982,7 +1291,14 @@ router.post('/extract', async (req: Request, res: Response) => {
       }
     }
 
-    // 4. Built-in public metadata fallback for Facebook / Instagram
+    // 4. Built-in extractors for YouTube, Facebook, and Instagram
+    if (!result && platform === 'youtube') {
+      try {
+        result = await extractYouTubeDirect(cleanUrl);
+      } catch {
+        result = null;
+      }
+    }
     if (!result && platform === 'facebook') {
       try {
         result = await extractFacebookDirect(cleanUrl);
@@ -999,14 +1315,26 @@ router.post('/extract', async (req: Request, res: Response) => {
     }
 
     if (!result) {
+      const label =
+        platform === 'youtube'
+          ? 'YouTube'
+          : platform === 'facebook'
+          ? 'Facebook'
+          : platform === 'instagram'
+          ? 'Instagram'
+          : 'TikTok';
       return res.status(422).json({
         error:
-          platform === 'facebook' || platform === 'instagram'
-            ? `Could not fetch this ${platform} video right now. Please make sure the post is Public (not Private, Friends-only, or Group-only) and copy the direct video/reel link, then try again.`
+          platform === 'youtube'
+            ? 'Could not fetch this YouTube video right now. Make sure it is a public, non-age-restricted video or Short and try again.'
+            : platform === 'facebook' || platform === 'instagram'
+            ? `Could not fetch this ${label} video right now. Please make sure the post is Public (not Private, Friends-only, or Group-only) and copy the direct video/reel link, then try again.`
             : 'Could not find a downloadable video at this link. Please verify the post is public and try again.',
         errorBn:
-          platform === 'facebook' || platform === 'instagram'
-            ? `এই ${platform === 'facebook' ? 'Facebook' : 'Instagram'} ভিডিওটি এখনই পাওয়া যায়নি। ভিডিওটি অবশ্যই Public হতে হবে (Private বা Group ভিডিও নামানো যায় না)। অনুগ্রহ করে ভিডিওর সরাসরি লিংক কপি করে আবার চেষ্টা করুন।`
+          platform === 'youtube'
+            ? 'এই YouTube ভিডিওটি এখনই পাওয়া যায়নি। ভিডিওটি অবশ্যই Public (প্রাইভেট বা বয়স-সীমিত নয়) হতে হবে। সঠিক লিংক দিয়ে আবার চেষ্টা করুন।'
+            : platform === 'facebook' || platform === 'instagram'
+            ? `এই ${label} ভিডিওটি এখনই পাওয়া যায়নি। ভিডিওটি অবশ্যই Public হতে হবে (Private বা Group ভিডিও নামানো যায় না)। অনুগ্রহ করে ভিডিওর সরাসরি লিংক কপি করে আবার চেষ্টা করুন।`
             : 'এই লিংক থেকে ভিডিওটি পাওয়া যায়নি। লিংকটি সঠিক ও Public আছে কিনা পরীক্ষা করে আবার চেষ্টা করুন।',
       });
     }
@@ -1048,14 +1376,16 @@ router.get('/stream', async (req: Request, res: Response) => {
       if (!isAllowedMediaCdnUrl(currentUrl)) {
         return res.status(403).send('Blocked redirect host.');
       }
+      const isGoogleVideo = currentUrl.includes('googlevideo.com');
       const r = await fetchWithTimeout(
         currentUrl,
         {
           method: 'GET',
           redirect: 'manual',
           headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'User-Agent': isGoogleVideo
+              ? YOUTUBE_VR_USER_AGENT
+              : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           },
         },
         25000

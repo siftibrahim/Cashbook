@@ -36,11 +36,34 @@ interface SeoMeta {
 export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
   const clean = String(pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
 
+  if (clean.includes('youtube') || clean === '/yt-downloader') {
+    return {
+      title: 'YouTube Video Downloader HD & Shorts – TwingSave',
+      description:
+        'Download YouTube videos, Shorts, and M4A audio online free in MP4 & HD quality. ইউটিউব ভিডিও ও শর্টস ডাউনলোড করুন কোনো অ্যাপ ছাড়াই।',
+      keywords:
+        'youtube video downloader, youtube shorts download, download youtube video mp4, youtube audio download, ইউটিউব ভিডিও ডাউনলোড, ইউটিউব শর্টস ডাউনলোড, free youtube downloader online',
+      canonicalPath: '/youtube-video-downloader',
+      h1: 'YouTube Video & Shorts Downloader (ইউটিউব ভিডিও ডাউনলোড)',
+      leadEn: 'Paste any public YouTube video or Shorts link to save MP4 video, HD quality, or original M4A audio directly.',
+      leadBn: 'যেকোনো পাবলিক YouTube ভিডিও বা Shorts লিংক পেস্ট করে MP4 ভিডিও, HD কোয়ালিটি ও M4A অডিও ডাউনলোড করুন একদম ফ্রি।',
+      steps: [
+        { name: 'Copy YouTube Link', text: 'Open YouTube, tap Share on any public video or Short, and choose Copy Link.' },
+        { name: 'Paste on TwingSave', text: 'Paste the link in the input bar on save.twinghisabi.site/youtube-video-downloader and press Download.' },
+        { name: 'Choose Format & Save', text: 'Pick MP4 (Video + Audio), 720p/1080p HD, or Original M4A Audio to save directly to your device.' },
+      ],
+      faqs: [
+        { q: 'How do I download YouTube videos and Shorts on mobile?', a: 'Copy the public YouTube video or Shorts link, paste it into TwingSave, tap Download, and pick MP4 (Video + Audio) or Audio M4A to save directly.' },
+        { q: 'ইউটিউব ভিডিও কি অডিও (M4A) হিসেবে ডাউনলোড করা যাবে?', a: 'হ্যাঁ, যেকোনো পাবলিক ইউটিউব ভিডিও লিংক পেস্ট করলে MP4 ভিডিওর পাশাপাশি Original Audio (M4A) অপশনও পাবেন।' },
+      ],
+    };
+  }
+
   if (clean.includes('facebook') || clean === '/fb-downloader') {
     return {
-      title: 'Facebook Video Downloader HD – ফেসবুক ভিডিও ডাউনলোড',
+      title: 'Facebook Video Downloader HD & Reels – TwingSave',
       description:
-        'Download Facebook videos, Watch clips, and Reels online in HD 1080p or SD MP4 free. দ্রুত ফেসবুক ভিডিও ডাউনলোড করুন কোনো লগইন ছাড়াই।',
+        'Download public Facebook videos, Watch clips, and Reels online in HD or SD MP4 free. দ্রুত ফেসবুক ভিডিও ও রিলস ডাউনলোড করুন।',
       keywords:
         'facebook video download, facebook video downloader, fb video download hd, facebook reels download, ফেসবুক ভিডিও ডাউনলোড, ফেসবুক রিলস ডাউনলোড, download facebook video online',
       canonicalPath: '/facebook-video-downloader',
@@ -61,9 +84,9 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('tiktok') || clean === '/tt-downloader') {
     return {
-      title: 'TikTok Video Downloader No Watermark – টিকটক ডাউনলোড',
+      title: 'TikTok Video Downloader No Watermark – TwingSave',
       description:
-        'Download TikTok videos without watermark in HD MP4 and MP3 audio free. ওয়াটারমার্ক ছাড়া টিকটক ভিডিও ডাউনলোড করুন দ্রুত ও নিরাপদে।',
+        'Download TikTok videos without watermark in HD MP4 and MP3 audio free online. ওয়াটারমার্ক ছাড়া টিকটক ভিডিও ও অডিও ডাউনলোড করুন।',
       keywords:
         'tiktok video download no watermark, tiktok downloader without watermark, save tiktok hd, tiktok mp3 download, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
       canonicalPath: '/tiktok-video-downloader',
@@ -84,9 +107,9 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('instagram') || clean === '/ig-downloader') {
     return {
-      title: 'Instagram Reels & Video Downloader – ইনস্টাগ্রাম ডাউনলোড',
+      title: 'Instagram Reels & Video Downloader HD – TwingSave',
       description:
-        'Download Instagram Reels and public videos in HD MP4 free with no watermark. ইনস্টাগ্রাম রিলস ও ভিডিও সরাসরি মোবাইলে সেভ করুন।',
+        'Download public Instagram Reels and videos online in HD MP4 free with no watermark. ইনস্টাগ্রাম রিলস ও ভিডিও সরাসরি সেভ করুন।',
       keywords:
         'instagram video download, instagram reels download, ig video downloader, save instagram reels hd, ইনস্টাগ্রাম ভিডিও ডাউনলোড, ইনস্টাগ্রাম রিলস ডাউনলোড',
       canonicalPath: '/instagram-video-downloader',
@@ -106,22 +129,23 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
   }
 
   return {
-    title: 'TwingSave – Free Video Downloader (FB, TikTok No Watermark)',
+    title: 'TwingSave – Free Online Video Downloader (YT, FB, TT)',
     description:
-      'Free online video downloader for Facebook HD videos, TikTok no watermark MP4/MP3, and Instagram Reels. ফেসবুক, টিকটক ও ইনস্টাগ্রাম ভিডিও ডাউনলোড।',
+      'Free online video downloader for YouTube & Shorts, Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels. দ্রুত ভিডিও ডাউনলোড।',
     keywords:
-      'video downloader, facebook video download, tiktok video download no watermark, instagram reels download, online video downloader free, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
+      'video downloader, youtube video downloader, youtube shorts download, facebook video download, tiktok video download no watermark, instagram reels download, online video downloader free, ইউটিউব ভিডিও ডাউনলোড, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
     canonicalPath: '/',
-    h1: 'TwingSave – Online Video Downloader (Facebook, TikTok No Watermark, Instagram)',
-    leadEn: 'Download public Facebook HD videos, TikTok videos without watermark, and Instagram Reels directly in your browser.',
-    leadBn: 'Facebook HD ভিডিও, ওয়াটারমার্ক ছাড়া TikTok ভিডিও/MP3 এবং Instagram Reels ডাউনলোড করুন একদম ফ্রি ও দ্রুত।',
+    h1: 'TwingSave – Online Video Downloader (YouTube, Facebook, TikTok, Instagram)',
+    leadEn: 'Download public YouTube videos & Shorts, Facebook HD videos, TikTok without watermark, and Instagram Reels free in your browser.',
+    leadBn: 'YouTube ভিডিও ও Shorts, Facebook HD ভিডিও, ওয়াটারমার্ক ছাড়া TikTok/MP3 এবং Instagram Reels ডাউনলোড করুন একদম ফ্রি ও দ্রুত।',
     steps: [
-      { name: 'Copy Public Video Link', text: 'Copy the share URL from Facebook, TikTok, or Instagram.' },
+      { name: 'Copy Public Video Link', text: 'Copy the share URL from YouTube, Facebook, TikTok, or Instagram.' },
       { name: 'Paste & Analyze', text: 'Paste the link into TwingSave and tap Download.' },
-      { name: 'Save HD MP4 or MP3', text: 'Pick your preferred quality (HD, SD, No Watermark, or MP3) and save immediately.' },
+      { name: 'Save HD MP4 or Audio', text: 'Pick your preferred quality (MP4, HD, No Watermark, MP3, or M4A) and save immediately.' },
     ],
     faqs: [
-      { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok video link, paste it into the TwingSave input box, press Download, and pick the HD No Watermark MP4 option to save it directly.' },
+      { q: 'Can I download YouTube videos and Shorts for free?', a: 'Yes. Paste any public YouTube video or Shorts URL into TwingSave to save MP4 video (with audio), HD options, or original M4A audio directly.' },
+      { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok video link, paste it into the TwingSave input box, press Download, and pick the HD No Watermark MP4 option.' },
       { q: 'Is TwingSave free for Facebook and Instagram video downloads?', a: 'Yes. TwingSave is completely free in any mobile or desktop browser with no account registration required for public videos.' },
       { q: 'Can I download private videos or group-only posts?', a: 'No. TwingSave only supports publicly accessible video links in accordance with user privacy and platform guidelines.' },
     ],
@@ -137,26 +161,39 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
   const host = String(hostHeader || '').split(',')[0].trim().split(':')[0].toLowerCase() || SAVE_HOST_DEFAULT;
   const origin = host.includes('localhost') || host.includes('127.0.0.1') ? `http://${host}` : `https://${SAVE_HOST_DEFAULT}`;
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
+  const ogImageUrl = `${origin}/twingsave-og.jpg`;
 
   const graph: any[] = [
     {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: 'TwingSave',
-      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'TikTok No Watermark Downloader'],
+      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'YouTube Facebook TikTok Downloader'],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/?url={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
     },
     {
       '@type': 'WebApplication',
       '@id': `${canonicalUrl}#app`,
       name: meta.title,
       url: canonicalUrl,
+      image: ogImageUrl,
       applicationCategory: 'MultimediaApplication',
       operatingSystem: 'All',
       browserRequirements: 'Requires JavaScript',
       description: meta.description,
       inLanguage: ['en', 'bn-BD'],
+      featureList: [
+        'YouTube Video & Shorts Downloader (MP4 & M4A Audio)',
+        'Facebook HD & SD Video / Reels Downloader',
+        'TikTok Video Downloader Without Watermark & MP3 Audio',
+        'Instagram Reels & Public Video Downloader',
+      ],
       offers: {
         '@type': 'Offer',
         price: '0',
@@ -167,6 +204,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       '@type': 'HowTo',
       name: meta.h1,
       description: meta.description,
+      image: ogImageUrl,
       step: meta.steps.map((s, idx) => ({
         '@type': 'HowToStep',
         position: idx + 1,
@@ -244,6 +282,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     <title>${meta.title}</title>
     <meta name="description" content="${meta.description}" />
     <meta name="keywords" content="${meta.keywords}" />
+    <meta name="author" content="TwingSave" />
     <link rel="canonical" href="${canonicalUrl}" />
     <link rel="alternate" hreflang="x-default" href="${canonicalUrl}" />
     <link rel="alternate" hreflang="en" href="${canonicalUrl}" />
@@ -255,11 +294,17 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     <meta property="og:url" content="${canonicalUrl}" />
     <meta property="og:title" content="${meta.title}" />
     <meta property="og:description" content="${meta.description}" />
+    <meta property="og:image" content="${ogImageUrl}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="675" />
+    <meta property="og:image:alt" content="${meta.title}" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="bn_BD" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${meta.title}" />
     <meta name="twitter:description" content="${meta.description}" />
+    <meta name="twitter:image" content="${ogImageUrl}" />
+    <meta name="twitter:image:alt" content="${meta.title}" />
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" type="image/svg+xml" href="${saveFavicon}" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -286,6 +331,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
         ${meta.faqs.map((f) => `<h3>${f.q}</h3><p>${f.a}</p>`).join('')}
         <nav>
           <a href="/">Home</a> |
+          <a href="/youtube-video-downloader">YouTube Video & Shorts Downloader</a> |
           <a href="/facebook-video-downloader">Facebook Video Downloader</a> |
           <a href="/tiktok-video-downloader">TikTok Video Downloader No Watermark</a> |
           <a href="/instagram-video-downloader">Instagram Reels Downloader</a>
@@ -314,6 +360,12 @@ export function buildSaveSitemapXml(): string {
     <lastmod>${today}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://${SAVE_HOST_DEFAULT}/youtube-video-downloader</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
   </url>
   <url>
     <loc>https://${SAVE_HOST_DEFAULT}/facebook-video-downloader</loc>

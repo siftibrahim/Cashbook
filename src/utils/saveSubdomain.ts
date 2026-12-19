@@ -10,6 +10,8 @@ const SAVE_ROUTE_PATHS = new Set([
   '/fb-downloader',
   '/tt-downloader',
   '/ig-downloader',
+  '/yt-downloader',
+  '/youtube-shorts-downloader',
 ]);
 
 export function isSaveDownloaderHostname(rawHostname: string): boolean {
@@ -51,7 +53,7 @@ export function getInitialPlatformFromPath(pathname: string): DownloaderPlatform
   if (clean.includes('facebook') || clean === '/fb-downloader') return 'facebook';
   if (clean.includes('tiktok') || clean === '/tt-downloader') return 'tiktok';
   if (clean.includes('instagram') || clean === '/ig-downloader') return 'instagram';
-  if (clean.includes('youtube')) return 'youtube';
+  if (clean.includes('youtube') || clean === '/yt-downloader') return 'youtube';
   return 'all';
 }
 

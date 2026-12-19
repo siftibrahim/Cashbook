@@ -10,6 +10,7 @@ import {
   Link2,
   Loader2,
   Music,
+  Play,
   ShieldCheck,
   Trash2,
   X,
@@ -51,7 +52,7 @@ interface VideoFormatOption {
   id: string;
   label: string;
   quality: string;
-  ext: 'mp4' | 'mp3' | 'jpg';
+  ext: 'mp4' | 'mp3' | 'm4a' | 'jpg';
   noWatermark?: boolean;
   sizeBytes?: number;
   downloadUrl: string;
@@ -102,6 +103,8 @@ const PlatformEmblem: React.FC<{ platform: DownloaderPlatform; size?: 'lg' | 'sm
     <div className={`${dim} ${styleMap[platform]} flex items-center justify-center shrink-0`}>
       {platform === 'facebook' ? (
         <span className={`${size === 'lg' ? 'text-3xl' : 'text-lg'} font-extrabold leading-none`}>f</span>
+      ) : platform === 'youtube' ? (
+        <Play className={iconDim} strokeWidth={2.3} fill="currentColor" />
       ) : platform === 'tiktok' ? (
         <Music className={iconDim} strokeWidth={2.4} />
       ) : platform === 'instagram' ? (
@@ -142,26 +145,39 @@ export const TwingSaveApp: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  // Keep browser title, meta description & canonical path synced when switching SEO platform tabs
+  // Keep browser title, meta description, canonical & OpenGraph tags synced when switching SEO platform tabs
   useEffect(() => {
     const titles: Record<DownloaderPlatform, string> = {
-      all: 'TwingSave – Free Online Video Downloader (FB, TikTok, IG)',
-      facebook: 'TwingSave – Facebook Video Downloader (HD & SD Free)',
-      tiktok: 'TwingSave – TikTok Video Downloader No Watermark (HD MP4)',
-      instagram: 'TwingSave – Instagram Video & Reels Downloader Free HD',
-      youtube: 'TwingSave – Video Downloader Online',
+      all: 'TwingSave – Free Online Video Downloader (YT, FB, TT)',
+      youtube: 'YouTube Video Downloader HD & Shorts – TwingSave',
+      facebook: 'Facebook Video Downloader HD & Reels – TwingSave',
+      tiktok: 'TikTok Video Downloader No Watermark – TwingSave',
+      instagram: 'Instagram Reels & Video Downloader HD – TwingSave',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'Download Facebook videos, TikTok videos without watermark, and Instagram Reels online in HD MP4. Fast, free, no app required.',
-      facebook: 'Download Facebook public videos, Watch clips, and Reels online in HD or SD MP4 for free.',
-      tiktok: 'Save TikTok videos without watermark in HD MP4 and download original MP3 audio quickly and safely.',
-      instagram: 'Download Instagram Reels and public videos directly to your phone or computer in HD MP4.',
-      youtube: 'Save public videos directly from your browser in HD MP4.',
+      all: 'Free online video downloader for YouTube & Shorts, Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels.',
+      youtube: 'Download YouTube videos, Shorts, and M4A audio online free in MP4 and HD quality directly from your browser.',
+      facebook: 'Download public Facebook videos, Watch clips, and Reels online in HD or SD MP4 for free.',
+      tiktok: 'Download TikTok videos without watermark in HD MP4 and MP3 audio free online.',
+      instagram: 'Download public Instagram Reels and videos online in HD MP4 free with no watermark.',
     };
+    const targetPath = getPathForPlatform(platform, isSubdomain);
+    const fullUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://save.twinghisabi.site${targetPath}`;
+
     document.title = titles[platform];
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) metaDesc.setAttribute('content', descriptions[platform]);
-  }, [platform]);
+    const setMeta = (selector: string, attr: string, value: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute(attr, value);
+    };
+    setMeta('meta[name="description"]', 'content', descriptions[platform]);
+    setMeta('meta[property="og:title"]', 'content', titles[platform]);
+    setMeta('meta[property="og:description"]', 'content', descriptions[platform]);
+    setMeta('meta[property="og:url"]', 'content', fullUrl);
+    setMeta('meta[name="twitter:title"]', 'content', titles[platform]);
+    setMeta('meta[name="twitter:description"]', 'content', descriptions[platform]);
+    setMeta('link[rel="canonical"]', 'href', fullUrl);
+  }, [platform, isSubdomain]);
 
   const handleSelectPlatform = (next: DownloaderPlatform) => {
     setPlatform(next);
@@ -184,27 +200,31 @@ export const TwingSaveApp: React.FC = () => {
   }, []);
 
   const enabledPlatforms = useMemo(() => {
-    const p = config?.platforms || { facebook: true, tiktok: true, instagram: true, youtube: false };
+    const p = config?.platforms || { facebook: true, tiktok: true, instagram: true, youtube: true };
     const list: DownloaderPlatform[] = ['all'];
+    if (p.youtube) list.push('youtube');
     if (p.facebook) list.push('facebook');
     if (p.tiktok) list.push('tiktok');
     if (p.instagram) list.push('instagram');
-    if (p.youtube) list.push('youtube');
     return list;
   }, [config]);
 
   const copy = useMemo(() => {
     const headingMap: Record<DownloaderPlatform, { en: string; bn: string }> = {
       all: { en: 'Online Video Downloader', bn: 'ভিডিও ডাউনলোডার' },
+      youtube: { en: 'YouTube Video Downloader', bn: 'YouTube ভিডিও ডাউনলোডার' },
       facebook: { en: 'Facebook Video Downloader', bn: 'Facebook ভিডিও ডাউনলোডার' },
       tiktok: { en: 'TikTok Video Downloader', bn: 'TikTok ভিডিও ডাউনলোডার' },
       instagram: { en: 'Instagram Video Downloader', bn: 'Instagram ভিডিও ডাউনলোডার' },
-      youtube: { en: 'YouTube Video Downloader', bn: 'YouTube ভিডিও ডাউনলোডার' },
     };
     const subMap: Record<DownloaderPlatform, { en: string; bn: string }> = {
       all: {
-        en: 'Download Facebook, TikTok (No Watermark), and Instagram Reels in HD MP4 — free and fast.',
-        bn: 'Facebook, TikTok (ওয়াটারমার্ক ছাড়া) ও Instagram Reels ডাউনলোড করুন HD কোয়ালিটিতে — একদম ফ্রি।',
+        en: 'Download YouTube, Facebook, TikTok (No Watermark), and Instagram Reels in HD MP4 — free and fast.',
+        bn: 'YouTube, Facebook, TikTok (ওয়াটারমার্ক ছাড়া) ও Instagram Reels ডাউনলোড করুন HD কোয়ালিটিতে — একদম ফ্রি।',
+      },
+      youtube: {
+        en: 'Download public YouTube videos, Shorts, and original M4A audio free.',
+        bn: 'পাবলিক YouTube ভিডিও, Shorts এবং আসল M4A অডিও সরাসরি ডাউনলোড করুন একদম ফ্রি।',
       },
       facebook: {
         en: 'Save public Facebook videos, Watch clips, and Reels in HD or SD MP4.',
@@ -218,17 +238,13 @@ export const TwingSaveApp: React.FC = () => {
         en: 'Save public Instagram Reels and videos directly to your phone or PC.',
         bn: 'পাবলিক Instagram Reels ও ভিডিও সরাসরি মোবাইল বা কম্পিউটারে সেভ করুন।',
       },
-      youtube: {
-        en: 'Save public videos fast directly from your browser.',
-        bn: 'ব্রাউজার থেকেই দ্রুত পাবলিক ভিডিও ডাউনলোড করুন।',
-      },
     };
     const placeholderMap: Record<DownloaderPlatform, string> = {
-      all: 'https://www.tiktok.com/... or facebook.com/...',
+      all: 'https://youtube.com/... or facebook.com/... or tiktok.com/...',
+      youtube: 'https://www.youtube.com/watch?v=... or shorts/...',
       facebook: 'https://www.facebook.com/... or fb.watch/...',
       tiktok: 'https://www.tiktok.com/@user/video/...',
       instagram: 'https://www.instagram.com/reel/...',
-      youtube: 'https://www.youtube.com/watch?v=...',
     };
 
     return {
@@ -316,6 +332,10 @@ export const TwingSaveApp: React.FC = () => {
     lang === 'bn'
       ? [
           {
+            q: 'YouTube ভিডিও ও Shorts কীভাবে ডাউনলোড করব?',
+            a: 'YouTube থেকে যেকোনো পাবলিক ভিডিও বা Shorts-এর Share বাটনে চেপে Copy Link দিন। এখানে পেস্ট করে Download চাপলে MP4 (Video + Audio), HD কোয়ালিটি ও M4A অডিও অপশন দেখাবে।',
+          },
+          {
             q: 'TikTok ভিডিও ওয়াটারমার্ক ছাড়া কীভাবে ডাউনলোড করব?',
             a: 'TikTok অ্যাপ থেকে ভিডিওর Share বাটনে চেপে Copy Link দিন। এরপর এখানে পেস্ট করে Download চাপুন এবং "No Watermark" MP4 বাটনে ক্লিক করে সরাসরি সেভ করুন।',
           },
@@ -333,6 +353,10 @@ export const TwingSaveApp: React.FC = () => {
           },
         ]
       : [
+          {
+            q: 'Can I download YouTube videos and Shorts for free?',
+            a: 'Yes. Paste any public YouTube video or Shorts URL above and tap Download to get MP4 (Video + Audio), HD quality options, or original M4A audio.',
+          },
           {
             q: 'How do I download TikTok videos without watermark?',
             a: 'Open TikTok, tap Share -> Copy Link on any public video, paste it above, hit Download, and choose the HD No Watermark MP4 button.',
@@ -379,38 +403,49 @@ export const TwingSaveApp: React.FC = () => {
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-200">
+            {enabledPlatforms.includes('youtube') && (
+              <a
+                href={getPathForPlatform('youtube', isSubdomain)}
+                onClick={(e) => { e.preventDefault(); handleSelectPlatform('youtube'); }}
+                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
+                  platform === 'youtube' ? 'text-red-300 underline underline-offset-4' : ''
+                }`}
+              >
+                YouTube
+              </a>
+            )}
             {enabledPlatforms.includes('facebook') && (
-              <button
-                type="button"
-                onClick={() => handleSelectPlatform('facebook')}
+              <a
+                href={getPathForPlatform('facebook', isSubdomain)}
+                onClick={(e) => { e.preventDefault(); handleSelectPlatform('facebook'); }}
                 className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
                   platform === 'facebook' ? 'text-sky-300 underline underline-offset-4' : ''
                 }`}
               >
                 Facebook
-              </button>
+              </a>
             )}
             {enabledPlatforms.includes('tiktok') && (
-              <button
-                type="button"
-                onClick={() => handleSelectPlatform('tiktok')}
+              <a
+                href={getPathForPlatform('tiktok', isSubdomain)}
+                onClick={(e) => { e.preventDefault(); handleSelectPlatform('tiktok'); }}
                 className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
                   platform === 'tiktok' ? 'text-teal-300 underline underline-offset-4' : ''
                 }`}
               >
                 TikTok
-              </button>
+              </a>
             )}
             {enabledPlatforms.includes('instagram') && (
-              <button
-                type="button"
-                onClick={() => handleSelectPlatform('instagram')}
+              <a
+                href={getPathForPlatform('instagram', isSubdomain)}
+                onClick={(e) => { e.preventDefault(); handleSelectPlatform('instagram'); }}
                 className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
                   platform === 'instagram' ? 'text-rose-300 underline underline-offset-4' : ''
                 }`}
               >
                 Instagram
-              </button>
+              </a>
             )}
             <a
               href="#how-to-use"
@@ -595,7 +630,7 @@ export const TwingSaveApp: React.FC = () => {
                       >
                         <div className="min-w-0 flex items-center gap-2.5">
                           <span className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-                            {fmt.ext === 'mp3' ? (
+                            {fmt.ext === 'mp3' || fmt.ext === 'm4a' ? (
                               <Music className="w-4 h-4" />
                             ) : (
                               <Film className="w-4 h-4" />
@@ -695,8 +730,8 @@ export const TwingSaveApp: React.FC = () => {
                 title: lang === 'bn' ? 'ভিডিও লিংক কপি করুন' : 'Copy the Video Link',
                 desc:
                   lang === 'bn'
-                    ? 'Facebook, TikTok অথবা Instagram থেকে পছন্দের পাবলিক ভিডিওর Share বাটনে চেপে Copy Link নির্বাচন করুন।'
-                    : 'Open Facebook, TikTok, or Instagram, tap Share on any public video, and select Copy Link.',
+                    ? 'YouTube, Facebook, TikTok অথবা Instagram থেকে পছন্দের পাবলিক ভিডিওর Share বাটনে চেপে Copy Link নির্বাচন করুন।'
+                    : 'Open YouTube, Facebook, TikTok, or Instagram, tap Share on any public video, and select Copy Link.',
               },
               {
                 num: '02.',
@@ -738,8 +773,17 @@ export const TwingSaveApp: React.FC = () => {
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-6">
               {lang === 'bn' ? 'সমর্থিত প্ল্যাটফর্মসমূহ' : 'Supported Platforms'}
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
               {[
+                {
+                  key: 'youtube' as DownloaderPlatform,
+                  title: lang === 'bn' ? 'YouTube ভিডিও ও Shorts' : 'YouTube Videos & Shorts',
+                  desc:
+                    lang === 'bn'
+                      ? 'পাবলিক YouTube ভিডিও ও Shorts MP4 ফরম্যাটে এবং আলাদা M4A অডিও হিসেবে সরাসরি ডাউনলোড করুন।'
+                      : 'Save public YouTube videos, Shorts, and original M4A audio directly in your browser.',
+                  cta: lang === 'bn' ? 'YouTube ডাউনলোডার' : 'Open YouTube Tool',
+                },
                 {
                   key: 'facebook' as DownloaderPlatform,
                   title: lang === 'bn' ? 'Facebook ভিডিও ও Reels' : 'Facebook Videos & Reels',
@@ -770,7 +814,7 @@ export const TwingSaveApp: React.FC = () => {
               ]
                 .filter((item) => enabledPlatforms.includes(item.key))
                 .map((item) => (
-                  <div
+                  <article
                     key={item.key}
                     className="p-5 rounded-2xl bg-[#f8fafc] border border-slate-200/80 flex flex-col justify-between gap-4"
                   >
@@ -779,14 +823,14 @@ export const TwingSaveApp: React.FC = () => {
                       <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
                       <p className="text-sm text-slate-600 leading-relaxed">{item.desc}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectPlatform(item.key)}
+                    <a
+                      href={getPathForPlatform(item.key, isSubdomain)}
+                      onClick={(e) => { e.preventDefault(); handleSelectPlatform(item.key); }}
                       className="text-sm font-bold text-teal-700 hover:text-teal-900 text-left cursor-pointer whitespace-nowrap"
                     >
                       {item.cta} →
-                    </button>
-                  </div>
+                    </a>
+                  </article>
                 ))}
             </div>
           </div>
@@ -865,7 +909,7 @@ export const TwingSaveApp: React.FC = () => {
           </div>
         </div>
         <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 text-center sm:text-left text-xs text-slate-500">
-          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'}. All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
+          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'}. All rights reserved. Not affiliated with YouTube, Facebook, TikTok, or Instagram.
         </div>
       </footer>
 

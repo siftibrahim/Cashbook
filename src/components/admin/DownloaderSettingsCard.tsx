@@ -41,7 +41,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
     facebookEnabled: true,
     tiktokEnabled: true,
     instagramEnabled: true,
-    youtubeEnabled: false,
+    youtubeEnabled: true,
     hasRapidApiKey: false,
     rapidApiKeyLast4: '',
     rapidApiHost: '',
@@ -213,7 +213,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
             { key: 'facebookEnabled' as const, label: 'Facebook' },
             { key: 'tiktokEnabled' as const, label: 'TikTok (No WM)' },
             { key: 'instagramEnabled' as const, label: 'Instagram' },
-            { key: 'youtubeEnabled' as const, label: 'YouTube (ঝুঁকিপূর্ণ)' },
+            { key: 'youtubeEnabled' as const, label: 'YouTube' },
           ].map((item) => (
             <label
               key={item.key}
