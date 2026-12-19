@@ -12,8 +12,8 @@ function getStreamSigningSecret(): string {
 }
 
 const STREAM_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
-const EXTRACT_TIMEOUT_MS = 12000;
-const MAX_HTML_BYTES = 1.5 * 1024 * 1024;
+const EXTRACT_TIMEOUT_MS = 14000;
+const MAX_HTML_BYTES = 5 * 1024 * 1024; // Modern Facebook Reels pages are 1.5MB–3.5MB
 
 // Simple per-IP rate limiter (25 requests per 60 seconds)
 const rateLimitMap = new Map<string, number[]>();
@@ -310,17 +310,31 @@ function buildFormatOption(params: {
 }
 
 function decodeHtmlJsonString(raw: string): string {
+  const input = String(raw || '');
   try {
-    return JSON.parse(`"${raw.replace(/\\/g, '\\\\').replace(/\\\\u/g, '\\u').replace(/\\\\\//g, '/').replace(/"/g, '\\"')}"`);
+    // Parse raw JSON string escape sequences directly (\/ -> /, \u0025 -> %, \u0026 -> &)
+    return JSON.parse(`"${input.replace(/"/g, '\\"')}"`);
   } catch {
-    return raw
-      .replace(/\\u0025/g, '%')
-      .replace(/\\u0026/g, '&')
-      .replace(/\\u003C/gi, '<')
-      .replace(/\\u003E/gi, '>')
+    return input
       .replace(/\\\//g, '/')
-      .replace(/&amp;/g, '&');
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\')
+      .replace(/&amp;/g, '&')
+      .replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
   }
+}
+
+function decodeHtmlEntities(raw: string): string {
+  return String(raw || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = EXTRACT_TIMEOUT_MS): Promise<globalThis.Response> {
@@ -337,9 +351,9 @@ async function fetchValidatedRedirectHtml(
   startUrl: string,
   allowedHosts: string[],
   headers: Record<string, string>
-): Promise<string | null> {
+): Promise<{ html: string; finalUrl: string } | null> {
   let currentUrl = startUrl;
-  for (let hop = 0; hop < 5; hop++) {
+  for (let hop = 0; hop < 8; hop++) {
     let parsed: URL;
     try {
       parsed = new URL(currentUrl);
@@ -369,7 +383,7 @@ async function fetchValidatedRedirectHtml(
     if (!res.ok) return null;
 
     const reader = res.body?.getReader();
-    if (!reader) return await res.text();
+    if (!reader) return { html: await res.text(), finalUrl: currentUrl };
     const chunks: Uint8Array[] = [];
     let total = 0;
     while (true) {
@@ -384,7 +398,7 @@ async function fetchValidatedRedirectHtml(
         chunks.push(value);
       }
     }
-    return Buffer.concat(chunks).toString('utf8');
+    return { html: Buffer.concat(chunks).toString('utf8'), finalUrl: currentUrl };
   }
   return null;
 }
@@ -612,25 +626,13 @@ async function extractViaCobalt(
   };
 }
 
-/**
- * 4. Built-in Public Metadata Extractor for Facebook public video / watch links
- */
-async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoResult | null> {
-  const html = await fetchValidatedRedirectHtml(videoUrl, PLATFORM_ALLOWED_HOSTS.facebook, {
-    'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Sec-Fetch-Mode': 'navigate',
-  });
-  if (!html) return null;
-
+function extractFacebookUrlsFromHtml(html: string): { hdUrl: string; sdUrl: string; title: string; thumbnail: string } {
   const pickFirstMatch = (patterns: RegExp[]): string => {
     for (const re of patterns) {
       const m = html.match(re);
       if (m && m[1]) {
-        const cleaned = decodeHtmlJsonString(m[1]).replace(/&amp;/g, '&');
-        if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+        const cleaned = decodeHtmlEntities(decodeHtmlJsonString(m[1]));
+        if (/^https?:\/\//i.test(cleaned) && !cleaned.includes('facebook.com/login')) {
           return cleaned;
         }
       }
@@ -638,29 +640,131 @@ async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoRe
     return '';
   };
 
-  const hdUrl = pickFirstMatch([
-    /"browser_native_hd_url":"([^"]+)"/,
-    /"playable_url_quality_hd":"([^"]+)"/,
-    /hd_src_no_ratelimit:"([^"]+)"/,
-    /hd_src:"([^"]+)"/,
+  let hdUrl = pickFirstMatch([
+    /"browser_native_hd_url"\s*:\s*"([^"]+)"/,
+    /"playable_url_quality_hd"\s*:\s*"([^"]+)"/,
+    /"hd_src_no_ratelimit"\s*:\s*"([^"]+)"/,
+    /"hd_src"\s*:\s*"([^"]+)"/,
+    /hd_src_no_ratelimit\s*:\s*"([^"]+)"/,
+    /hd_src\s*:\s*"([^"]+)"/,
+    /"progressive_url"\s*:\s*"([^"]+)"[^}]{0,220}"quality"\s*:\s*"HD"/,
+    /"quality"\s*:\s*"HD"[^}]{0,220}"progressive_url"\s*:\s*"([^"]+)"/,
   ]);
-  const sdUrl = pickFirstMatch([
-    /"browser_native_sd_url":"([^"]+)"/,
-    /"playable_url":"([^"]+)"/,
-    /sd_src_no_ratelimit:"([^"]+)"/,
-    /sd_src:"([^"]+)"/,
-    /<meta[^>]+property="og:video(?::secure_url)?"[^>]+content="([^"]+)"/i,
+
+  let sdUrl = pickFirstMatch([
+    /"browser_native_sd_url"\s*:\s*"([^"]+)"/,
+    /"playable_url"\s*:\s*"([^"]+)"/,
+    /"sd_src_no_ratelimit"\s*:\s*"([^"]+)"/,
+    /"sd_src"\s*:\s*"([^"]+)"/,
+    /sd_src_no_ratelimit\s*:\s*"([^"]+)"/,
+    /sd_src\s*:\s*"([^"]+)"/,
+    /"progressive_url"\s*:\s*"([^"]+)"[^}]{0,220}"quality"\s*:\s*"SD"/,
+    /"quality"\s*:\s*"SD"[^}]{0,220}"progressive_url"\s*:\s*"([^"]+)"/,
+    /<meta[^>]+property="og:video:secure_url"[^>]+content="([^"]+)"/i,
+    /<meta[^>]+property="og:video"[^>]+content="([^"]+)"/i,
   ]);
+
+  // Generic progressive_url fallback if quality label ordering differed
+  if (!hdUrl && !sdUrl) {
+    const anyProgressive = pickFirstMatch([/"progressive_url"\s*:\s*"([^"]+)"/]);
+    if (anyProgressive) sdUrl = anyProgressive;
+  }
+
+  // Fallback for og:video if escaped URL came through
+  if (hdUrl && !/^https?:\/\//i.test(hdUrl)) hdUrl = '';
+  if (sdUrl && !/^https?:\/\//i.test(sdUrl)) sdUrl = '';
 
   const titleMatch =
     html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i) ||
     html.match(/<title>([^<]+)<\/title>/i);
   const title = titleMatch?.[1]
-    ? titleMatch[1].replace(/\s*\|\s*Facebook.*$/i, '').replace(/&amp;/g, '&').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).trim().slice(0, 140)
+    ? decodeHtmlEntities(titleMatch[1]).replace(/\s*\|\s*Facebook.*$/i, '').trim().slice(0, 140)
     : 'Facebook Video';
 
-  const thumbMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
-  const thumbnail = thumbMatch?.[1] ? thumbMatch[1].replace(/&amp;/g, '&') : '';
+  const thumbMatch =
+    html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i) ||
+    html.match(/"preferred_thumbnail"\s*:\s*\{"image"\s*:\s*\{"uri"\s*:\s*"([^"]+)"/);
+  const rawThumb = thumbMatch?.[1] ? decodeHtmlEntities(decodeHtmlJsonString(thumbMatch[1])) : '';
+  const thumbnail = /^https?:\/\//i.test(rawThumb) ? rawThumb : '';
+
+  return { hdUrl, sdUrl, title, thumbnail };
+}
+
+/**
+ * 4. Built-in Public Metadata Extractor for Facebook videos, Watch, Reels & /share/r/ links
+ */
+async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoResult | null> {
+  const desktopHeaders: Record<string, string> = {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'none',
+    'Sec-Fetch-User': '?1',
+    'Upgrade-Insecure-Requests': '1',
+  };
+
+  let bestTitle = 'Facebook Video';
+  let bestThumb = '';
+  let hdUrl = '';
+  let sdUrl = '';
+  let canonicalUrl = videoUrl;
+
+  // Step A: Direct fetch (also resolves /share/r/, /share/v/, and fb.watch redirects)
+  const direct = await fetchValidatedRedirectHtml(videoUrl, PLATFORM_ALLOWED_HOSTS.facebook, desktopHeaders);
+  if (direct?.html) {
+    canonicalUrl = direct.finalUrl || videoUrl;
+    const ogUrlMatch = direct.html.match(/<meta[^>]+property="og:url"[^>]+content="([^"]+)"/i);
+    if (ogUrlMatch?.[1]) {
+      const candidate = decodeHtmlEntities(ogUrlMatch[1]);
+      if (/^https?:\/\/(?:www\.|m\.)?facebook\.com\//i.test(candidate)) {
+        canonicalUrl = candidate;
+      }
+    }
+
+    const parsed = extractFacebookUrlsFromHtml(direct.html);
+    hdUrl = parsed.hdUrl;
+    sdUrl = parsed.sdUrl;
+    if (parsed.title && parsed.title !== 'Facebook Video') bestTitle = parsed.title;
+    if (parsed.thumbnail) bestThumb = parsed.thumbnail;
+  }
+
+  // Step B: Official Facebook video.php embed plugin (compact ~200KB HTML with reliable hd_src/sd_src)
+  if (!hdUrl && !sdUrl) {
+    const candidates = Array.from(new Set([canonicalUrl, videoUrl]));
+    for (const target of candidates) {
+      const embedUrl = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(target)}&show_text=0`;
+      const embed = await fetchValidatedRedirectHtml(embedUrl, PLATFORM_ALLOWED_HOSTS.facebook, desktopHeaders);
+      if (embed?.html) {
+        const parsed = extractFacebookUrlsFromHtml(embed.html);
+        if (parsed.hdUrl || parsed.sdUrl) {
+          hdUrl = parsed.hdUrl;
+          sdUrl = parsed.sdUrl;
+          if (bestTitle === 'Facebook Video' && parsed.title) bestTitle = parsed.title;
+          if (!bestThumb && parsed.thumbnail) bestThumb = parsed.thumbnail;
+          break;
+        }
+      }
+    }
+  }
+
+  // Step C: Facebook crawler UA fallback (sometimes returns clean og:video metadata)
+  if (!hdUrl && !sdUrl) {
+    const botRes = await fetchValidatedRedirectHtml(canonicalUrl, PLATFORM_ALLOWED_HOSTS.facebook, {
+      'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    });
+    if (botRes?.html) {
+      const parsed = extractFacebookUrlsFromHtml(botRes.html);
+      hdUrl = parsed.hdUrl;
+      sdUrl = parsed.sdUrl;
+      if (bestTitle === 'Facebook Video' && parsed.title) bestTitle = parsed.title;
+      if (!bestThumb && parsed.thumbnail) bestThumb = parsed.thumbnail;
+    }
+  }
 
   const formats: VideoFormatOption[] = [];
   if (hdUrl) {
@@ -670,7 +774,7 @@ async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoRe
       quality: 'HD 720p/1080p',
       ext: 'mp4',
       rawUrl: hdUrl,
-      title,
+      title: bestTitle,
     });
     if (opt) formats.push(opt);
   }
@@ -681,7 +785,7 @@ async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoRe
       quality: 'SD MP4',
       ext: 'mp4',
       rawUrl: sdUrl,
-      title,
+      title: bestTitle,
     });
     if (opt) formats.push(opt);
   }
@@ -689,10 +793,10 @@ async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoRe
   if (formats.length === 0) return null;
   return {
     platform: 'facebook',
-    title,
+    title: bestTitle,
     author: 'Facebook Public Video',
-    thumbnail,
-    sourceUrl: videoUrl,
+    thumbnail: bestThumb,
+    sourceUrl: canonicalUrl,
     formats,
   };
 }
@@ -701,45 +805,70 @@ async function extractFacebookDirect(videoUrl: string): Promise<ExtractedVideoRe
  * 5. Built-in Public Metadata Extractor for Instagram public reel / post links
  */
 async function extractInstagramDirect(videoUrl: string): Promise<ExtractedVideoResult | null> {
-  const html = await fetchValidatedRedirectHtml(videoUrl, PLATFORM_ALLOWED_HOSTS.instagram, {
-    'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
-    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9',
-  });
-  if (!html) return null;
+  const attempts: Array<{ url: string; headers: Record<string, string> }> = [
+    {
+      url: videoUrl,
+      headers: {
+        'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    },
+    {
+      url: videoUrl,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+      },
+    },
+  ];
 
-  const videoMatch =
-    html.match(/<meta[^>]+property="og:video(?::secure_url)?"[^>]+content="([^"]+)"/i) ||
-    html.match(/"video_url":"([^"]+)"/);
-  const rawVideo = videoMatch?.[1] ? decodeHtmlJsonString(videoMatch[1]).replace(/&amp;/g, '&') : '';
-  if (!rawVideo || !/^https?:\/\//i.test(rawVideo)) return null;
+  for (const attempt of attempts) {
+    const fetched = await fetchValidatedRedirectHtml(attempt.url, PLATFORM_ALLOWED_HOSTS.instagram, attempt.headers);
+    if (!fetched?.html) continue;
+    const html = fetched.html;
 
-  const titleMatch = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i);
-  const title = titleMatch?.[1]
-    ? titleMatch[1].replace(/&amp;/g, '&').trim().slice(0, 140)
-    : 'Instagram Video';
-  const thumbMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
-  const thumbnail = thumbMatch?.[1] ? thumbMatch[1].replace(/&amp;/g, '&') : '';
+    const videoMatch =
+      html.match(/<meta[^>]+property="og:video:secure_url"[^>]+content="([^"]+)"/i) ||
+      html.match(/<meta[^>]+property="og:video"[^>]+content="([^"]+)"/i) ||
+      html.match(/"video_url"\s*:\s*"([^"]+)"/) ||
+      html.match(/"contentUrl"\s*:\s*"([^"]+)"/);
+    const rawVideo = videoMatch?.[1] ? decodeHtmlEntities(decodeHtmlJsonString(videoMatch[1])) : '';
+    if (!rawVideo || !/^https?:\/\//i.test(rawVideo)) continue;
 
-  const opt = buildFormatOption({
-    id: 'ig-hd',
-    label: 'Download Video / Reel MP4',
-    quality: 'HD MP4',
-    ext: 'mp4',
-    rawUrl: rawVideo,
-    title,
-    noWatermark: true,
-  });
-  if (!opt) return null;
+    const titleMatch = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i);
+    const title = titleMatch?.[1]
+      ? decodeHtmlEntities(titleMatch[1]).trim().slice(0, 140)
+      : 'Instagram Video';
+    const thumbMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
+    const rawThumb = thumbMatch?.[1] ? decodeHtmlEntities(decodeHtmlJsonString(thumbMatch[1])) : '';
+    const thumbnail = /^https?:\/\//i.test(rawThumb) ? rawThumb : '';
 
-  return {
-    platform: 'instagram',
-    title,
-    author: 'Instagram Public Reel',
-    thumbnail,
-    sourceUrl: videoUrl,
-    formats: [opt],
-  };
+    const opt = buildFormatOption({
+      id: 'ig-hd',
+      label: 'Download Video / Reel MP4',
+      quality: 'HD MP4',
+      ext: 'mp4',
+      rawUrl: rawVideo,
+      title,
+      noWatermark: true,
+    });
+    if (!opt) continue;
+
+    return {
+      platform: 'instagram',
+      title,
+      author: 'Instagram Public Reel',
+      thumbnail,
+      sourceUrl: videoUrl,
+      formats: [opt],
+    };
+  }
+  return null;
 }
 
 /**
@@ -873,11 +1002,11 @@ router.post('/extract', async (req: Request, res: Response) => {
       return res.status(422).json({
         error:
           platform === 'facebook' || platform === 'instagram'
-            ? `Could not extract this ${platform} video automatically. Make sure the video is Public (not private/group-only). If the platform blocks direct access, connect a RapidAPI or Cobalt API key in settings for 100% reliability.`
+            ? `Could not fetch this ${platform} video right now. Please make sure the post is Public (not Private, Friends-only, or Group-only) and copy the direct video/reel link, then try again.`
             : 'Could not find a downloadable video at this link. Please verify the post is public and try again.',
         errorBn:
           platform === 'facebook' || platform === 'instagram'
-            ? `এই ${platform === 'facebook' ? 'Facebook' : 'Instagram'} ভিডিওটি এখনই আনা যায়নি। ভিডিওটি অবশ্যই Public হতে হবে (Private বা Group ভিডিও নামানো যায় না)। প্ল্যাটফর্ম ডাইরেক্ট অ্যাক্সেস ব্লক করলে অ্যাডমিন সেটিংসে একটি RapidAPI বা Cobalt API কী যুক্ত করলে সবসময় কাজ করবে।`
+            ? `এই ${platform === 'facebook' ? 'Facebook' : 'Instagram'} ভিডিওটি এখনই পাওয়া যায়নি। ভিডিওটি অবশ্যই Public হতে হবে (Private বা Group ভিডিও নামানো যায় না)। অনুগ্রহ করে ভিডিওর সরাসরি লিংক কপি করে আবার চেষ্টা করুন।`
             : 'এই লিংক থেকে ভিডিওটি পাওয়া যায়নি। লিংকটি সঠিক ও Public আছে কিনা পরীক্ষা করে আবার চেষ্টা করুন।',
       });
     }
