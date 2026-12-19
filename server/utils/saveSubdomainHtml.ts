@@ -110,7 +110,7 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
     description:
       'Free online video downloader for Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels. দ্রুত ভিডিও ডাউনলোড করুন।',
     keywords:
-      'video downloader, facebook video download, tiktok video download no watermark, instagram reels download, online video downloader free, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
+      'save.twinghisabi, save.twinghisabi.site, twingsave, video downloader, facebook video download, tiktok video download no watermark, instagram reels download, online video downloader free, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
     canonicalPath: '/',
     h1: 'TwingSave – Online Video Downloader (Facebook, TikTok No Watermark, Instagram)',
     leadEn: 'Download public Facebook HD videos, TikTok videos without watermark, and Instagram Reels free in your browser.',
@@ -144,7 +144,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: 'TwingSave',
-      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'TikTok No Watermark Downloader'],
+      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi', 'TikTok No Watermark Downloader'],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
       potentialAction: {

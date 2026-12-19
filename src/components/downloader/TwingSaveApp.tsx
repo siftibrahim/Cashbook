@@ -572,11 +572,14 @@ export const TwingSaveApp: React.FC = () => {
             {/* Ad Slot 1 — Top Display Banner (Adsterra 320x50) directly below search box */}
             {config?.adsEnabled && config.adNetwork !== 'none' && config.topBannerHtml && (
               <SafeAdSlot
+                slotKey="top"
                 htmlSnippet={config.topBannerHtml}
                 slotLabel="Sponsored"
-                minHeight={66}
+                minHeight={60}
                 maxWidth={352}
                 eager
+                isStandalone={isSubdomain}
+                renderMode="iframe"
                 className="mt-7"
               />
             )}
@@ -699,16 +702,20 @@ export const TwingSaveApp: React.FC = () => {
           </section>
         )}
 
-        {/* Native Ad Slot 2 (Adsterra Native Banner) */}
+        {/* Native Ad Slot 2 (Adsterra Native Banner — auto-collapses to 0px when no ad loads) */}
         {config?.adsEnabled && config.adNetwork !== 'none' && config.nativeBannerHtml && (
-          <section className="max-w-4xl mx-auto px-4 sm:px-6 pt-8">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6">
             <SafeAdSlot
+              slotKey="native"
               htmlSnippet={config.nativeBannerHtml}
               slotLabel="Recommended"
-              minHeight={280}
+              minHeight={120}
               maxWidth={728}
+              isStandalone={isSubdomain}
+              renderMode="inline-native"
+              className="pt-8"
             />
-          </section>
+          </div>
         )}
 
         {/* 3-Step Guide */}
@@ -864,16 +871,20 @@ export const TwingSaveApp: React.FC = () => {
           </div>
         </section>
 
-        {/* Ad Slot 3 — Bottom 300x250 Medium Rectangle above footer */}
+        {/* Ad Slot 3 — Bottom 300x250 Medium Rectangle above footer (auto-collapses to 0px when no ad loads) */}
         {config?.adsEnabled && config.adNetwork !== 'none' && config.bottomBannerHtml && (
-          <section className="max-w-4xl mx-auto px-4 sm:px-6 pb-12">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6">
             <SafeAdSlot
+              slotKey="bottom"
               htmlSnippet={config.bottomBannerHtml}
               slotLabel="Sponsored"
-              minHeight={266}
+              minHeight={254}
               maxWidth={332}
+              isStandalone={isSubdomain}
+              renderMode="iframe"
+              className="pb-12"
             />
-          </section>
+          </div>
         )}
       </main>
 
@@ -914,7 +925,7 @@ export const TwingSaveApp: React.FC = () => {
           </div>
         </div>
         <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 text-center sm:text-left text-xs text-slate-500">
-          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'}. All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
+          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'} ({isSubdomain ? 'save.twinghisabi.site' : 'TwingSave'}). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
         </div>
       </footer>
 

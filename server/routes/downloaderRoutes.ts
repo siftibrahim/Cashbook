@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import crypto from 'crypto';
 import net from 'net';
 import { getSystemConfig } from '../db';
+import { isSaveDownloaderRequestHost } from '../utils/saveSubdomainHtml';
 
 const router = express.Router();
 
@@ -1306,6 +1307,130 @@ router.get('/config', async (_req: Request, res: Response) => {
       ) || Boolean(process.env.COBALT_API_URL || settings.cobaltApiUrl),
     },
   });
+});
+
+/**
+ * GET /api/downloader/ad-frame?slot=top|bottom|native
+ * Serves an isolated same-origin HTML frame for Adsterra display banners on save.twinghisabi.site
+ * so each unit gets a real origin, real Referer, isolated window.atOptions, and reports real
+ * visibility/height back to the parent via postMessage (preventing empty white boxes).
+ */
+router.get('/ad-frame', async (req: Request, res: Response) => {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
+  if (!isSaveDownloaderRequestHost(host) && !isLocal) {
+    return res.status(403).send('Forbidden');
+  }
+
+  const slot = String(req.query.slot || '').toLowerCase();
+  if (!['top', 'bottom', 'native'].includes(slot)) {
+    return res.status(400).send('Invalid slot');
+  }
+
+  const settings = await loadDownloaderSettings();
+  const snippet =
+    !settings.adsEnabled || settings.adNetwork === 'none'
+      ? ''
+      : slot === 'top'
+      ? settings.topBannerHtml || ''
+      : slot === 'bottom'
+      ? settings.bottomBannerHtml || ''
+      : settings.nativeBannerHtml || '';
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  if (!snippet.trim()) {
+    return res.send('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
+  }
+
+  const expectedMinH = slot === 'top' ? 50 : slot === 'bottom' ? 250 : 120;
+  const safeSlotJson = JSON.stringify(slot);
+
+  return res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <base target="_blank" rel="noopener noreferrer" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    img, iframe, ins { max-width: 100% !important; }
+  </style>
+</head>
+<body>
+  <div id="ad-root" style="width:100%;display:flex;align-items:center;justify-content:center;">${snippet}</div>
+  <script>
+    (function() {
+      var slot = ${safeSlotJson};
+      var minH = ${expectedMinH};
+      var root = document.getElementById('ad-root');
+      var lastReady = false;
+      var lastHeight = 0;
+
+      function measure() {
+        if (!root) return;
+        var hasVisibleAd = false;
+        var bestH = 0;
+        var nodes = root.querySelectorAll('iframe, img, video, ins, a, div');
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          if (el.id === 'ad-root') continue;
+          var tag = el.tagName;
+          var r = el.getBoundingClientRect();
+          if (tag === 'IFRAME' && r.height >= 40 && r.width >= 100) {
+            hasVisibleAd = true;
+            if (r.height > bestH) bestH = r.height;
+          } else if (tag === 'IMG' && el.complete && el.naturalWidth >= 40 && r.height >= 36) {
+            hasVisibleAd = true;
+            if (r.height > bestH) bestH = r.height;
+          } else if (tag === 'VIDEO' && r.height >= 36 && r.width >= 100) {
+            hasVisibleAd = true;
+            if (r.height > bestH) bestH = r.height;
+          } else if ((tag === 'DIV' || tag === 'INS' || tag === 'A') && !/^container-/.test(el.id || '') && el.textContent && el.textContent.trim().length > 4 && r.height >= 40 && r.width >= 100) {
+            hasVisibleAd = true;
+            if (r.height > bestH) bestH = r.height;
+          }
+        }
+        var h = hasVisibleAd ? Math.min(Math.max(Math.ceil(bestH), minH), 640) : 0;
+        if (hasVisibleAd !== lastReady || Math.abs(h - lastHeight) > 6) {
+          lastReady = hasVisibleAd;
+          lastHeight = h;
+          try {
+            window.parent.postMessage({ type: 'twingsave-ad-state', slot: slot, ready: hasVisibleAd, height: h }, '*');
+          } catch (e) {}
+        }
+      }
+
+      if (typeof MutationObserver !== 'undefined' && root) {
+        new MutationObserver(function() { setTimeout(measure, 120); }).observe(root, { childList: true, subtree: true, attributes: true });
+      }
+      window.addEventListener('load', function() { setTimeout(measure, 250); setTimeout(measure, 1000); });
+      var checks = 0;
+      var timer = setInterval(function() {
+        measure();
+        checks++;
+        if (checks >= 40) clearInterval(timer);
+      }, 400);
+    })();
+  </script>
+</body>
+</html>`);
 });
 
 /**

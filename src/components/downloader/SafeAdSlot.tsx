@@ -1,33 +1,156 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+export type AdSlotKey = 'top' | 'native' | 'bottom';
 
 interface SafeAdSlotProps {
+  slotKey: AdSlotKey;
   htmlSnippet?: string;
   slotLabel: string;
   minHeight?: number;
   maxWidth?: number;
   className?: string;
   eager?: boolean;
-  showSetupHint?: boolean;
-  networkName?: string;
+  isStandalone?: boolean;
+  renderMode?: 'iframe' | 'inline-native';
 }
 
 /**
- * Safely renders third-party display/native banner snippets (Adsterra / Monetag)
- * inside a sandboxed srcDoc iframe without allow-top-navigation or allow-same-origin
- * so ads can NEVER hijack the page, read cookies/storage, or trigger forced redirects.
+ * Safely renders Adsterra / display banner units with automatic collapse-on-empty:
+ * - While loading or when blocked / no-fill / 403, the slot stays COMPLETELY collapsed (0px, no white box, no label).
+ * - Only expands smoothly once a real visible ad (banner, native card, or video/animated creative) renders.
+ * - On the standalone save.twinghisabi.site subdomain (zero accounting auth/cookies), uses:
+ *   - `inline-native` DOM script mounting for Adsterra Native Banner (so /21/ scripts see the real top-level page).
+ *   - `/api/downloader/ad-frame?slot=...` inside a sandboxed iframe (with allow-same-origin, NO allow-top-navigation)
+ *     for `atOptions` banners so each unit gets a real origin, real Referer, and isolated `window.atOptions`.
+ * - On the main accounting domain preview (/save), keeps strict opaque sandboxing without allow-same-origin.
  */
 export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
+  slotKey,
   htmlSnippet = '',
   slotLabel,
   minHeight = 90,
   maxWidth = 728,
   className = '',
   eager = false,
+  isStandalone = false,
+  renderMode = 'iframe',
 }) => {
   const trimmed = String(htmlSnippet || '').trim();
+  const [adReady, setAdReady] = useState(false);
+  const [adHeight, setAdHeight] = useState<number>(minHeight);
+  const nativeContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const srcDoc = useMemo(() => {
-    if (!trimmed) return '';
+  const useInlineNative = isStandalone && renderMode === 'inline-native';
+  const useSameOriginFrame = isStandalone && renderMode === 'iframe';
+
+  // Listen for live visibility & height messages from /api/downloader/ad-frame
+  useEffect(() => {
+    if (!trimmed || useInlineNative) return;
+    const handleMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || data.type !== 'twingsave-ad-state' || data.slot !== slotKey) return;
+      if (data.ready && typeof data.height === 'number' && data.height >= 36) {
+        setAdReady(true);
+        setAdHeight(Math.min(Math.max(Math.ceil(data.height), minHeight), 640));
+      } else {
+        setAdReady(false);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [trimmed, useInlineNative, slotKey, minHeight]);
+
+  // Mount Adsterra Native Banner directly on standalone save.twinghisabi.site (zero auth/cookies)
+  // and reveal the wrapper card ONLY once visible ad content appears.
+  useEffect(() => {
+    if (!trimmed || !useInlineNative) return;
+    const host = nativeContainerRef.current;
+    if (!host) return;
+
+    host.innerHTML = '';
+    setAdReady(false);
+
+    try {
+      const parsed = new DOMParser().parseFromString(trimmed, 'text/html');
+      const nodes = Array.from(parsed.body.childNodes);
+
+      for (const node of nodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        const el = node as Element;
+        const tag = el.tagName.toUpperCase();
+
+        if (tag === 'DIV') {
+          const safeDiv = document.createElement('div');
+          const idAttr = el.getAttribute('id') || '';
+          if (/^[\w-]+$/.test(idAttr)) safeDiv.id = idAttr;
+          host.appendChild(safeDiv);
+        } else if (tag === 'SCRIPT') {
+          const src = (el.getAttribute('src') || '').trim();
+          if (src && /^https:\/\//i.test(src)) {
+            const s = document.createElement('script');
+            s.src = src;
+            s.async = el.hasAttribute('async') || true;
+            if (el.getAttribute('data-cfasync')) {
+              s.setAttribute('data-cfasync', el.getAttribute('data-cfasync')!);
+            }
+            if (el.getAttribute('fetchpriority')) {
+              s.setAttribute('fetchpriority', el.getAttribute('fetchpriority')!);
+            }
+            host.appendChild(s);
+          }
+        }
+      }
+    } catch {
+      return;
+    }
+
+    const checkFilled = () => {
+      if (!host) return;
+      const items = host.querySelectorAll('a, img, iframe, video, div');
+      let found = false;
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i] as HTMLElement;
+        const rect = el.getBoundingClientRect();
+        if (el.tagName === 'IFRAME' && rect.height >= 40 && rect.width >= 100) {
+          found = true;
+          break;
+        }
+        if (el.tagName === 'IMG' && (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth >= 40 && rect.height >= 36) {
+          found = true;
+          break;
+        }
+        if ((el.tagName === 'DIV' || el.tagName === 'A') && !/^container-/.test(el.id || '') && (el.textContent || '').trim().length > 4 && rect.height >= 40 && rect.width >= 100) {
+          found = true;
+          break;
+        }
+      }
+      if (found) {
+        setAdReady(true);
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      window.setTimeout(checkFilled, 120);
+    });
+    observer.observe(host, { childList: true, subtree: true, attributes: true });
+
+    let checks = 0;
+    const timer = window.setInterval(() => {
+      checkFilled();
+      checks += 1;
+      if (checks >= 40) window.clearInterval(timer);
+    }, 400);
+
+    return () => {
+      observer.disconnect();
+      window.clearInterval(timer);
+      host.innerHTML = '';
+    };
+  }, [trimmed, useInlineNative]);
+
+  // Fallback opaque srcDoc ONLY for main accounting domain preview (/save)
+  const previewSrcDoc = useMemo(() => {
+    if (!trimmed || useInlineNative || useSameOriginFrame) return '';
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -40,13 +163,11 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
       margin: 0;
       padding: 0;
       width: 100%;
-      min-height: ${minHeight}px;
       background: transparent;
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow-x: hidden;
-      overflow-y: auto;
+      overflow: hidden;
       font-family: system-ui, -apple-system, sans-serif;
     }
     img, iframe, ins { max-width: 100% !important; }
@@ -54,31 +175,56 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
 </head>
 <body>${trimmed}</body>
 </html>`;
-  }, [trimmed, minHeight]);
+  }, [trimmed, useInlineNative, useSameOriginFrame]);
 
-  // Auto-collapse silently when no Adsterra / Monetag banner code is configured yet
   if (!trimmed) {
     return null;
   }
 
   return (
-    <div className={`w-full flex flex-col items-center ${className}`}>
+    <div
+      className={`w-full flex flex-col items-center transition-all duration-300 ${
+        adReady ? className : 'm-0 p-0 h-0 overflow-hidden opacity-0 pointer-events-none'
+      }`}
+      aria-hidden={!adReady}
+    >
       <div
-        className="w-full rounded-xl bg-white border border-slate-200/80 overflow-hidden"
+        className={`w-full rounded-xl bg-white overflow-hidden transition-all duration-300 ${
+          adReady ? 'border border-slate-200/80 shadow-xs' : 'border-0'
+        }`}
         style={{ maxWidth: `${maxWidth}px` }}
       >
-        <div className="px-3 py-1 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-          <span>Advertisement</span>
-          <span>{slotLabel}</span>
-        </div>
-        <iframe
-          title={`Ad slot ${slotLabel}`}
-          srcDoc={srcDoc}
-          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-          referrerPolicy="strict-origin-when-cross-origin"
-          loading={eager ? 'eager' : 'lazy'}
-          style={{ width: '100%', height: `${minHeight}px`, border: '0', display: 'block' }}
-        />
+        {adReady && (
+          <div className="px-3 py-1 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+            <span>Advertisement</span>
+            <span>{slotLabel}</span>
+          </div>
+        )}
+
+        {useInlineNative ? (
+          <div
+            ref={nativeContainerRef}
+            className="w-full min-h-[1px] px-2 py-1"
+          />
+        ) : useSameOriginFrame ? (
+          <iframe
+            title={`Ad slot ${slotLabel}`}
+            src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="strict-origin-when-cross-origin"
+            loading={eager ? 'eager' : 'lazy'}
+            style={{ width: '100%', height: `${adReady ? adHeight : minHeight}px`, border: '0', display: 'block' }}
+          />
+        ) : (
+          <iframe
+            title={`Ad slot ${slotLabel}`}
+            srcDoc={previewSrcDoc}
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="strict-origin-when-cross-origin"
+            loading={eager ? 'eager' : 'lazy'}
+            style={{ width: '100%', height: `${minHeight}px`, border: '0', display: 'block' }}
+          />
+        )}
       </div>
     </div>
   );
