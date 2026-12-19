@@ -66,15 +66,40 @@ export interface DownloaderSettings {
   updatedAt?: number;
 }
 
+const DEFAULT_TOP_BANNER_320X50 = `<script>
+  atOptions = {
+    'key' : 'bd5dee4d6dd324b771019dd0d4028d43',
+    'format' : 'iframe',
+    'height' : 50,
+    'width' : 320,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bellnewyork.org/22/bd5dee4d6dd324b771019dd0d4028d43"></script>`;
+
+const DEFAULT_NATIVE_BANNER = `<script async fetchpriority="high" data-cfasync="false" src="https://bellnewyork.org/21/fad5ffa284a06a6a7679939ce0b6186a"></script>
+<div id="container-fad5ffa284a06a6a7679939ce0b6186a"></div>`;
+
+const DEFAULT_BOTTOM_BANNER_300X250 = `<script>
+  atOptions = {
+    'key' : '1b121eb2011df5ec4a116316f6931357',
+    'format' : 'iframe',
+    'height' : 250,
+    'width' : 300,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bellnewyork.org/22/1b121eb2011df5ec4a116316f6931357"></script>`;
+
 export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
   siteName: 'TwingSave',
   taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
   taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
   adsEnabled: true,
   adNetwork: 'adsterra',
-  topBannerHtml: '',
-  bottomBannerHtml: '',
-  nativeBannerHtml: '',
+  topBannerHtml: DEFAULT_TOP_BANNER_320X50,
+  bottomBannerHtml: DEFAULT_BOTTOM_BANNER_300X250,
+  nativeBannerHtml: DEFAULT_NATIVE_BANNER,
   facebookEnabled: true,
   tiktokEnabled: true,
   instagramEnabled: true,
@@ -90,9 +115,15 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
     if (!stored || typeof stored !== 'object') {
       return { ...DEFAULT_DOWNLOADER_SETTINGS };
     }
+    const storedTop = typeof stored.topBannerHtml === 'string' ? stored.topBannerHtml.trim() : '';
+    const storedBottom = typeof stored.bottomBannerHtml === 'string' ? stored.bottomBannerHtml.trim() : '';
+    const storedNative = typeof stored.nativeBannerHtml === 'string' ? stored.nativeBannerHtml.trim() : '';
     return {
       ...DEFAULT_DOWNLOADER_SETTINGS,
       ...stored,
+      topBannerHtml: storedTop || DEFAULT_DOWNLOADER_SETTINGS.topBannerHtml,
+      bottomBannerHtml: storedBottom || DEFAULT_DOWNLOADER_SETTINGS.bottomBannerHtml,
+      nativeBannerHtml: storedNative || DEFAULT_DOWNLOADER_SETTINGS.nativeBannerHtml,
       facebookEnabled: stored.facebookEnabled !== false,
       tiktokEnabled: stored.tiktokEnabled !== false,
       instagramEnabled: stored.instagramEnabled !== false,
@@ -1256,11 +1287,11 @@ router.get('/config', async (_req: Request, res: Response) => {
     siteName: settings.siteName,
     taglineEn: settings.taglineEn,
     taglineBn: settings.taglineBn,
-    adsEnabled: settings.adsEnabled,
+    adsEnabled: settings.adsEnabled && settings.adNetwork !== 'none',
     adNetwork: settings.adNetwork,
-    topBannerHtml: settings.adsEnabled ? settings.topBannerHtml || '' : '',
-    bottomBannerHtml: settings.adsEnabled ? settings.bottomBannerHtml || '' : '',
-    nativeBannerHtml: settings.adsEnabled ? settings.nativeBannerHtml || '' : '',
+    topBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.topBannerHtml || '' : '',
+    bottomBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.bottomBannerHtml || '' : '',
+    nativeBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.nativeBannerHtml || '' : '',
     platforms: {
       facebook: settings.facebookEnabled,
       tiktok: settings.tiktokEnabled,

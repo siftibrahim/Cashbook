@@ -180,26 +180,39 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
       <div className="space-y-3">
         <div>
           <label className="text-xs font-bold text-slate-300 block mb-1.5">
-            ব্যানার কোড ১ (সার্চ বক্সের নিচে — 728x90 / 320x50 Banner)
+            ব্যানার কোড ১ — সার্চ বক্সের নিচে (320×50 মোবাইল বা 728×90 ডেস্কটপ)
           </label>
           <textarea
             rows={3}
             value={settings.topBannerHtml}
             onChange={(e) => setSettings((prev) => ({ ...prev, topBannerHtml: e.target.value }))}
-            placeholder="Adsterra / Monetag থেকে পাওয়া Banner script বা HTML কোড এখানে পেস্ট করুন..."
+            placeholder="Adsterra / Monetag থেকে পাওয়া 320x50 বা 728x90 Banner কোড এখানে পেস্ট করুন..."
             className="w-full px-3.5 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-teal-500"
           />
         </div>
 
         <div>
           <label className="text-xs font-bold text-slate-300 block mb-1.5">
-            ব্যানার কোড ২ (ডাউনলোড রেজাল্টের নিচে — Native Banner)
+            ব্যানার কোড ২ — ডাউনলোড রেজাল্টের নিচে (Native Banner — সবচেয়ে ভালো আয়)
           </label>
           <textarea
             rows={3}
             value={settings.nativeBannerHtml}
             onChange={(e) => setSettings((prev) => ({ ...prev, nativeBannerHtml: e.target.value }))}
-            placeholder="Adsterra Native Banner বা দ্বিতীয় Banner কোড এখানে পেস্ট করুন..."
+            placeholder="Adsterra Native Banner কোড এখানে পেস্ট করুন..."
+            className="w-full px-3.5 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-teal-500"
+          />
+        </div>
+
+        <div>
+          <label className="text-xs font-bold text-slate-300 block mb-1.5">
+            ব্যানার কোড ৩ — ফুটারের ঠিক উপরে (300×250 Rectangle Banner)
+          </label>
+          <textarea
+            rows={3}
+            value={settings.bottomBannerHtml}
+            onChange={(e) => setSettings((prev) => ({ ...prev, bottomBannerHtml: e.target.value }))}
+            placeholder="Adsterra / Monetag 300x250 Display Banner কোড এখানে পেস্ট করুন..."
             className="w-full px-3.5 py-2 bg-slate-950 rounded-xl border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-teal-500"
           />
         </div>
@@ -208,12 +221,11 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
       {/* Platform Toggles */}
       <div className="border-t border-slate-800 pt-4 space-y-2.5">
         <div className="text-xs font-bold text-slate-300">কোন কোন প্ল্যাটফর্ম চালু থাকবে</div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {[
             { key: 'facebookEnabled' as const, label: 'Facebook' },
             { key: 'tiktokEnabled' as const, label: 'TikTok (No WM)' },
             { key: 'instagramEnabled' as const, label: 'Instagram' },
-            { key: 'youtubeEnabled' as const, label: 'YouTube' },
           ].map((item) => (
             <label
               key={item.key}

@@ -38,6 +38,7 @@ import {
 } from '../services/smsService';
 import { SubscriptionEngine } from '../services/subscriptionEngine';
 import { DEFAULT_SMS_PACKAGES, getDynamicSmsPackages, DEFAULT_TAGADA_TEMPLATES, getDynamicTagadaTemplates } from './smsRoutes';
+import { DEFAULT_DOWNLOADER_SETTINGS } from './downloaderRoutes';
 import { realtimeEvents } from '../services/realtimeEvents';
 import {
   getSystemDataSummary,
@@ -1742,9 +1743,9 @@ router.get('/downloader-settings', async (_req: AuthenticatedRequest, res: Respo
         adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(stored?.adNetwork)
           ? stored.adNetwork
           : 'adsterra',
-        topBannerHtml: String(stored?.topBannerHtml || ''),
-        bottomBannerHtml: String(stored?.bottomBannerHtml || ''),
-        nativeBannerHtml: String(stored?.nativeBannerHtml || ''),
+        topBannerHtml: String(stored?.topBannerHtml || '').trim() || DEFAULT_DOWNLOADER_SETTINGS.topBannerHtml,
+        bottomBannerHtml: String(stored?.bottomBannerHtml || '').trim() || DEFAULT_DOWNLOADER_SETTINGS.bottomBannerHtml,
+        nativeBannerHtml: String(stored?.nativeBannerHtml || '').trim() || DEFAULT_DOWNLOADER_SETTINGS.nativeBannerHtml,
         facebookEnabled: stored?.facebookEnabled !== false,
         tiktokEnabled: stored?.tiktokEnabled !== false,
         instagramEnabled: stored?.instagramEnabled !== false,

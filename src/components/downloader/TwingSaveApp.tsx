@@ -569,12 +569,14 @@ export const TwingSaveApp: React.FC = () => {
               </div>
             )}
 
-            {/* Ad Slot 1 — Top Display Banner (Adsterra / Monetag) directly below search box */}
-            {config?.adsEnabled && config.topBannerHtml && (
+            {/* Ad Slot 1 — Top Display Banner (Adsterra 320x50) directly below search box */}
+            {config?.adsEnabled && config.adNetwork !== 'none' && config.topBannerHtml && (
               <SafeAdSlot
                 htmlSnippet={config.topBannerHtml}
                 slotLabel="Sponsored"
-                minHeight={90}
+                minHeight={66}
+                maxWidth={352}
+                eager
                 className="mt-7"
               />
             )}
@@ -697,13 +699,14 @@ export const TwingSaveApp: React.FC = () => {
           </section>
         )}
 
-        {/* Native Ad Slot 2 (Adsterra / Monetag) */}
-        {config?.adsEnabled && (config.nativeBannerHtml || config.bottomBannerHtml) && (
+        {/* Native Ad Slot 2 (Adsterra Native Banner) */}
+        {config?.adsEnabled && config.adNetwork !== 'none' && config.nativeBannerHtml && (
           <section className="max-w-4xl mx-auto px-4 sm:px-6 pt-8">
             <SafeAdSlot
-              htmlSnippet={config.nativeBannerHtml || config.bottomBannerHtml}
+              htmlSnippet={config.nativeBannerHtml}
               slotLabel="Recommended"
-              minHeight={100}
+              minHeight={280}
+              maxWidth={728}
             />
           </section>
         )}
@@ -860,6 +863,18 @@ export const TwingSaveApp: React.FC = () => {
             })}
           </div>
         </section>
+
+        {/* Ad Slot 3 — Bottom 300x250 Medium Rectangle above footer */}
+        {config?.adsEnabled && config.adNetwork !== 'none' && config.bottomBannerHtml && (
+          <section className="max-w-4xl mx-auto px-4 sm:px-6 pb-12">
+            <SafeAdSlot
+              htmlSnippet={config.bottomBannerHtml}
+              slotLabel="Sponsored"
+              minHeight={266}
+              maxWidth={332}
+            />
+          </section>
+        )}
       </main>
 
       {/* Clean Standalone Footer — ZERO links back to accounting app */}
