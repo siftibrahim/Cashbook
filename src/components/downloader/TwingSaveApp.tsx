@@ -484,13 +484,13 @@ export const TwingSaveApp: React.FC = () => {
             </p>
 
             {/* Interactive Platform Switcher */}
-            <div className="inline-flex flex-wrap items-center justify-center gap-1 p-1 bg-slate-100 rounded-xl mb-6">
+            <div className="inline-flex flex-nowrap overflow-x-auto max-w-full items-center gap-1 p-1 bg-slate-100 rounded-xl mb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {enabledPlatforms.map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => handleSelectPlatform(p)}
-                  className={`px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3 sm:px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     platform === p
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'

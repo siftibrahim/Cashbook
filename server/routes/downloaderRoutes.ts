@@ -110,7 +110,7 @@ const PLATFORM_ALLOWED_HOSTS: Record<SupportedPlatform, string[]> = {
   facebook: ['facebook.com', 'fb.watch', 'fb.com', 'm.facebook.com', 'web.facebook.com', 'www.facebook.com', 'l.facebook.com'],
   tiktok: ['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'],
   instagram: ['instagram.com', 'www.instagram.com', 'm.instagram.com', 'instagr.am', 'ddinstagram.com'],
-  youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'],
+  youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'],
 };
 
 const ALLOWED_MEDIA_CDN_SUFFIXES = [
@@ -1030,6 +1030,21 @@ async function extractInstagramDirect(videoUrl: string): Promise<ExtractedVideoR
 
 const YOUTUBE_VR_USER_AGENT =
   'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+const YOUTUBE_ANDROID_USER_AGENT =
+  'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
+const YOUTUBE_IOS_USER_AGENT =
+  'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+
+function getYouTubeStreamUserAgent(streamUrl: string): string {
+  try {
+    const client = new URL(streamUrl).searchParams.get('c') || '';
+    if (client === 'IOS') return YOUTUBE_IOS_USER_AGENT;
+    if (client === 'ANDROID') return YOUTUBE_ANDROID_USER_AGENT;
+  } catch {
+    // ignore URL parse error
+  }
+  return YOUTUBE_VR_USER_AGENT;
+}
 
 function extractYouTubeVideoId(rawUrl: string): string {
   try {
@@ -1051,14 +1066,16 @@ function extractYouTubeVideoId(rawUrl: string): string {
 }
 
 /**
- * 6. Built-in Public YouTube & Shorts Extractor via YouTube Innertube ANDROID_VR client
+ * 6. Built-in Public YouTube & Shorts Extractor via multi-client YouTube Innertube fallback
  */
-async function extractYouTubeDirect(videoUrl: string): Promise<ExtractedVideoResult | null> {
+async function extractYouTubeDirect(
+  videoUrl: string
+): Promise<{ result: ExtractedVideoResult | null; botBlocked: boolean }> {
   const videoId = extractYouTubeVideoId(videoUrl);
-  if (!videoId) return null;
+  if (!videoId) return { result: null, botBlocked: false };
 
-  const payload = {
-    context: {
+  const clients: Array<{ client: Record<string, any>; ua: string }> = [
+    {
       client: {
         clientName: 'ANDROID_VR',
         clientVersion: '1.60.19',
@@ -1069,114 +1086,164 @@ async function extractYouTubeDirect(videoUrl: string): Promise<ExtractedVideoRes
         hl: 'en',
         gl: 'US',
       },
+      ua: YOUTUBE_VR_USER_AGENT,
     },
-    videoId,
-  };
-
-  const res = await fetchWithTimeout('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': YOUTUBE_VR_USER_AGENT,
-      Accept: 'application/json',
+    {
+      client: {
+        clientName: 'ANDROID',
+        clientVersion: '20.10.38',
+        androidSdkVersion: 34,
+        hl: 'en',
+        gl: 'US',
+      },
+      ua: YOUTUBE_ANDROID_USER_AGENT,
     },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) return null;
+    {
+      client: {
+        clientName: 'IOS',
+        clientVersion: '20.10.4',
+        deviceMake: 'Apple',
+        deviceModel: 'iPhone16,2',
+        osName: 'iPhone',
+        osVersion: '18.3.2.22D82',
+        hl: 'en',
+        gl: 'US',
+      },
+      ua: YOUTUBE_IOS_USER_AGENT,
+    },
+  ];
 
-  const data: any = await res.json();
-  if (!data || data?.playabilityStatus?.status !== 'OK') return null;
+  let botBlocked = false;
 
-  const details = data.videoDetails || {};
-  const title = String(details.title || 'YouTube Video').trim().slice(0, 140);
-  const author = String(details.author || 'YouTube Channel').trim();
-  const durationSec = Number(details.lengthSeconds || 0) || undefined;
-  const thumbs: any[] = Array.isArray(details?.thumbnail?.thumbnails) ? details.thumbnail.thumbnails : [];
-  const bestThumb = thumbs
-    .filter((t) => typeof t?.url === 'string' && /^https?:\/\//i.test(t.url))
-    .sort((a, b) => (Number(b.width) || 0) - (Number(a.width) || 0))[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-  const streamingData = data.streamingData || {};
-  const muxedFormats: any[] = Array.isArray(streamingData.formats) ? streamingData.formats : [];
-  const adaptiveFormats: any[] = Array.isArray(streamingData.adaptiveFormats) ? streamingData.adaptiveFormats : [];
-
-  const formats: VideoFormatOption[] = [];
-  const seenUrls = new Set<string>();
-
-  // 1. Combined MP4 streams (Video + Audio ready to play everywhere)
-  muxedFormats
-    .filter((f) => f?.url && String(f.mimeType || '').includes('video/mp4'))
-    .sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0))
-    .forEach((f, idx) => {
-      if (seenUrls.has(f.url)) return;
-      seenUrls.add(f.url);
-      const qLabel = String(f.qualityLabel || '360p');
-      const opt = buildFormatOption({
-        id: `yt-muxed-${f.itag || idx}`,
-        label: `MP4 ${qLabel} (Video + Audio)`,
-        quality: `${qLabel} MP4`,
-        ext: 'mp4',
-        rawUrl: String(f.url),
-        title,
-        sizeBytes: Number(f.contentLength || 0) || undefined,
+  for (const cfg of clients) {
+    try {
+      const payload = {
+        context: { client: cfg.client },
+        videoId,
+        contentCheckOk: true,
+        racyCheckOk: true,
+      };
+      const res = await fetchWithTimeout('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': cfg.ua,
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(payload),
       });
-      if (opt) formats.push(opt);
-    });
+      if (!res.ok) continue;
 
-  // 2. Best HD Adaptive MP4 video streams (clearly labeled Video Only)
-  for (const targetHeight of [1080, 720]) {
-    const hd = adaptiveFormats.find(
-      (f) =>
-        f?.url &&
-        !seenUrls.has(f.url) &&
-        Number(f.height) === targetHeight &&
-        String(f.mimeType || '').includes('video/mp4') &&
-        String(f.mimeType || '').includes('avc1')
-    );
-    if (hd) {
-      seenUrls.add(hd.url);
-      const opt = buildFormatOption({
-        id: `yt-hd-${targetHeight}`,
-        label: `MP4 ${targetHeight}p HD (Video Only)`,
-        quality: `${targetHeight}p HD`,
-        ext: 'mp4',
-        rawUrl: String(hd.url),
-        title,
-        sizeBytes: Number(hd.contentLength || 0) || undefined,
-      });
-      if (opt) formats.push(opt);
+      const data: any = await res.json();
+      const status = data?.playabilityStatus?.status;
+      if (status === 'LOGIN_REQUIRED') {
+        botBlocked = true;
+        continue;
+      }
+      if (!data || status !== 'OK') continue;
+
+      const details = data.videoDetails || {};
+      const title = String(details.title || 'YouTube Video').trim().slice(0, 140);
+      const author = String(details.author || 'YouTube Channel').trim();
+      const durationSec = Number(details.lengthSeconds || 0) || undefined;
+      const thumbs: any[] = Array.isArray(details?.thumbnail?.thumbnails) ? details.thumbnail.thumbnails : [];
+      const bestThumb =
+        thumbs
+          .filter((t) => typeof t?.url === 'string' && /^https?:\/\//i.test(t.url))
+          .sort((a, b) => (Number(b.width) || 0) - (Number(a.width) || 0))[0]?.url ||
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+      const streamingData = data.streamingData || {};
+      const muxedFormats: any[] = Array.isArray(streamingData.formats) ? streamingData.formats : [];
+      const adaptiveFormats: any[] = Array.isArray(streamingData.adaptiveFormats) ? streamingData.adaptiveFormats : [];
+
+      const formats: VideoFormatOption[] = [];
+      const seenUrls = new Set<string>();
+
+      // 1. Combined MP4 streams (Video + Audio ready to play everywhere)
+      muxedFormats
+        .filter((f) => f?.url && String(f.mimeType || '').includes('video/mp4'))
+        .sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0))
+        .forEach((f, idx) => {
+          if (seenUrls.has(f.url)) return;
+          seenUrls.add(f.url);
+          const qLabel = String(f.qualityLabel || '360p');
+          const opt = buildFormatOption({
+            id: `yt-muxed-${f.itag || idx}`,
+            label: `MP4 ${qLabel} (Video + Audio)`,
+            quality: `${qLabel} MP4`,
+            ext: 'mp4',
+            rawUrl: String(f.url),
+            title,
+            sizeBytes: Number(f.contentLength || 0) || undefined,
+          });
+          if (opt) formats.push(opt);
+        });
+
+      // 2. Best HD Adaptive MP4 video streams (clearly labeled Video Only)
+      for (const targetHeight of [1080, 720]) {
+        const hd = adaptiveFormats.find(
+          (f) =>
+            f?.url &&
+            !seenUrls.has(f.url) &&
+            Number(f.height) === targetHeight &&
+            String(f.mimeType || '').includes('video/mp4') &&
+            String(f.mimeType || '').includes('avc1')
+        );
+        if (hd) {
+          seenUrls.add(hd.url);
+          const opt = buildFormatOption({
+            id: `yt-hd-${targetHeight}`,
+            label: `MP4 ${targetHeight}p HD (Video Only)`,
+            quality: `${targetHeight}p HD`,
+            ext: 'mp4',
+            rawUrl: String(hd.url),
+            title,
+            sizeBytes: Number(hd.contentLength || 0) || undefined,
+          });
+          if (opt) formats.push(opt);
+        }
+      }
+
+      // 3. Best Audio stream (M4A — direct AAC audio compatible on Android, iPhone & PC)
+      const audioStream = adaptiveFormats
+        .filter((f) => f?.url && String(f.mimeType || '').includes('audio/mp4'))
+        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
+      if (audioStream?.url && !seenUrls.has(audioStream.url)) {
+        seenUrls.add(audioStream.url);
+        const kbps = audioStream.bitrate ? Math.round(Number(audioStream.bitrate) / 1000) : 128;
+        const opt = buildFormatOption({
+          id: 'yt-audio-m4a',
+          label: 'Original Audio (M4A)',
+          quality: `${kbps}kbps Audio`,
+          ext: 'm4a',
+          rawUrl: String(audioStream.url),
+          title,
+          sizeBytes: Number(audioStream.contentLength || 0) || undefined,
+        });
+        if (opt) formats.push(opt);
+      }
+
+      if (formats.length > 0) {
+        return {
+          result: {
+            platform: 'youtube',
+            title,
+            author,
+            thumbnail: bestThumb,
+            durationSec,
+            sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
+            formats,
+          },
+          botBlocked: false,
+        };
+      }
+    } catch {
+      // try next Innertube client
     }
   }
 
-  // 3. Best Audio stream (M4A — direct AAC audio compatible on Android, iPhone & PC)
-  const audioStream = adaptiveFormats
-    .filter((f) => f?.url && String(f.mimeType || '').includes('audio/mp4'))
-    .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
-  if (audioStream?.url && !seenUrls.has(audioStream.url)) {
-    seenUrls.add(audioStream.url);
-    const kbps = audioStream.bitrate ? Math.round(Number(audioStream.bitrate) / 1000) : 128;
-    const opt = buildFormatOption({
-      id: 'yt-audio-m4a',
-      label: 'Original Audio (M4A)',
-      quality: `${kbps}kbps Audio`,
-      ext: 'm4a',
-      rawUrl: String(audioStream.url),
-      title,
-      sizeBytes: Number(audioStream.contentLength || 0) || undefined,
-    });
-    if (opt) formats.push(opt);
-  }
-
-  if (formats.length === 0) return null;
-  return {
-    platform: 'youtube',
-    title,
-    author,
-    thumbnail: bestThumb,
-    durationSec,
-    sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
-    formats,
-  };
+  return { result: null, botBlocked };
 }
 
 /**
@@ -1263,6 +1330,7 @@ router.post('/extract', async (req: Request, res: Response) => {
     const cobaltApiUrl = (process.env.COBALT_API_URL || settings.cobaltApiUrl || '').trim();
 
     let result: ExtractedVideoResult | null = null;
+    let youtubeBotBlocked = false;
 
     // 1. TikTok: Try instant no-watermark TikWM API first
     if (platform === 'tiktok') {
@@ -1294,7 +1362,9 @@ router.post('/extract', async (req: Request, res: Response) => {
     // 4. Built-in extractors for YouTube, Facebook, and Instagram
     if (!result && platform === 'youtube') {
       try {
-        result = await extractYouTubeDirect(cleanUrl);
+        const yt = await extractYouTubeDirect(cleanUrl);
+        result = yt.result;
+        youtubeBotBlocked = yt.botBlocked;
       } catch {
         result = null;
       }
@@ -1325,13 +1395,17 @@ router.post('/extract', async (req: Request, res: Response) => {
           : 'TikTok';
       return res.status(422).json({
         error:
-          platform === 'youtube'
+          platform === 'youtube' && youtubeBotBlocked
+            ? 'YouTube temporarily blocked direct server access for this video/Short. Please try another public link or retry in a few minutes.'
+            : platform === 'youtube'
             ? 'Could not fetch this YouTube video right now. Make sure it is a public, non-age-restricted video or Short and try again.'
             : platform === 'facebook' || platform === 'instagram'
             ? `Could not fetch this ${label} video right now. Please make sure the post is Public (not Private, Friends-only, or Group-only) and copy the direct video/reel link, then try again.`
             : 'Could not find a downloadable video at this link. Please verify the post is public and try again.',
         errorBn:
-          platform === 'youtube'
+          platform === 'youtube' && youtubeBotBlocked
+            ? 'YouTube বর্তমানে এই ভিডিও বা Shorts-টির সরাসরি সার্ভার অ্যাক্সেস সাময়িকভাবে সীমিত করেছে। কিছুক্ষণ পর অথবা অন্য একটি লিংক দিয়ে আবার চেষ্টা করুন।'
+            : platform === 'youtube'
             ? 'এই YouTube ভিডিওটি এখনই পাওয়া যায়নি। ভিডিওটি অবশ্যই Public (প্রাইভেট বা বয়স-সীমিত নয়) হতে হবে। সঠিক লিংক দিয়ে আবার চেষ্টা করুন।'
             : platform === 'facebook' || platform === 'instagram'
             ? `এই ${label} ভিডিওটি এখনই পাওয়া যায়নি। ভিডিওটি অবশ্যই Public হতে হবে (Private বা Group ভিডিও নামানো যায় না)। অনুগ্রহ করে ভিডিওর সরাসরি লিংক কপি করে আবার চেষ্টা করুন।`
@@ -1384,7 +1458,7 @@ router.get('/stream', async (req: Request, res: Response) => {
           redirect: 'manual',
           headers: {
             'User-Agent': isGoogleVideo
-              ? YOUTUBE_VR_USER_AGENT
+              ? getYouTubeStreamUserAgent(currentUrl)
               : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           },
         },
