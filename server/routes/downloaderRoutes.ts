@@ -78,7 +78,7 @@ export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
   facebookEnabled: true,
   tiktokEnabled: true,
   instagramEnabled: true,
-  youtubeEnabled: true,
+  youtubeEnabled: false,
   rapidApiKey: '',
   rapidApiHost: '',
   cobaltApiUrl: '',
@@ -96,7 +96,7 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
       facebookEnabled: stored.facebookEnabled !== false,
       tiktokEnabled: stored.tiktokEnabled !== false,
       instagramEnabled: stored.instagramEnabled !== false,
-      youtubeEnabled: stored.youtubeEnabled !== false,
+      youtubeEnabled: Boolean(stored.youtubeEnabled),
       adsEnabled: stored.adsEnabled !== false,
     };
   } catch {
@@ -1269,7 +1269,6 @@ router.get('/config', async (_req: Request, res: Response) => {
     },
     providersReady: {
       tiktok: true,
-      youtube: true,
       externalApiConfigured: Boolean(
         (process.env.DOWNLOADER_RAPIDAPI_KEY || settings.rapidApiKey) &&
           (process.env.DOWNLOADER_RAPIDAPI_HOST || settings.rapidApiHost)
@@ -1303,8 +1302,8 @@ router.post('/extract', async (req: Request, res: Response) => {
     const detected = detectAllowedPlatform(rawUrl);
     if (!detected) {
       return res.status(400).json({
-        error: 'Unsupported link. Please paste a valid YouTube, Facebook, TikTok, or Instagram public video URL.',
-        errorBn: 'এই লিংকটি সমর্থিত নয়। দয়া করে সঠিক YouTube, Facebook, TikTok অথবা Instagram ভিডিও লিংক দিন।',
+        error: 'Unsupported link. Please paste a valid Facebook, TikTok, or Instagram public video URL.',
+        errorBn: 'এই লিংকটি সমর্থিত নয়। দয়া করে সঠিক Facebook, TikTok অথবা Instagram ভিডিও লিংক দিন।',
       });
     }
 

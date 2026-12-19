@@ -148,15 +148,15 @@ export const TwingSaveApp: React.FC = () => {
   // Keep browser title, meta description, canonical & OpenGraph tags synced when switching SEO platform tabs
   useEffect(() => {
     const titles: Record<DownloaderPlatform, string> = {
-      all: 'TwingSave – Free Online Video Downloader (YT, FB, TT)',
-      youtube: 'YouTube Video Downloader HD & Shorts – TwingSave',
+      all: 'TwingSave – Free Video Downloader (FB, TikTok, IG)',
+      youtube: 'TwingSave – Free Video Downloader (FB, TikTok, IG)',
       facebook: 'Facebook Video Downloader HD & Reels – TwingSave',
       tiktok: 'TikTok Video Downloader No Watermark – TwingSave',
       instagram: 'Instagram Reels & Video Downloader HD – TwingSave',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'Free online video downloader for YouTube & Shorts, Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels.',
-      youtube: 'Download YouTube videos, Shorts, and M4A audio online free in MP4 and HD quality directly from your browser.',
+      all: 'Free online video downloader for Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels.',
+      youtube: 'Free online video downloader for Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels.',
       facebook: 'Download public Facebook videos, Watch clips, and Reels online in HD or SD MP4 for free.',
       tiktok: 'Download TikTok videos without watermark in HD MP4 and MP3 audio free online.',
       instagram: 'Download public Instagram Reels and videos online in HD MP4 free with no watermark.',
@@ -200,31 +200,38 @@ export const TwingSaveApp: React.FC = () => {
   }, []);
 
   const enabledPlatforms = useMemo(() => {
-    const p = config?.platforms || { facebook: true, tiktok: true, instagram: true, youtube: true };
+    const p = config?.platforms || { facebook: true, tiktok: true, instagram: true, youtube: false };
     const list: DownloaderPlatform[] = ['all'];
-    if (p.youtube) list.push('youtube');
     if (p.facebook) list.push('facebook');
     if (p.tiktok) list.push('tiktok');
     if (p.instagram) list.push('instagram');
+    if (p.youtube) list.push('youtube');
     return list;
   }, [config]);
+
+  // If user visits /youtube-video-downloader while YouTube is disabled, cleanly fall back to 'all'
+  useEffect(() => {
+    if (platform === 'youtube' && !enabledPlatforms.includes('youtube')) {
+      setPlatform('all');
+    }
+  }, [platform, enabledPlatforms]);
 
   const copy = useMemo(() => {
     const headingMap: Record<DownloaderPlatform, { en: string; bn: string }> = {
       all: { en: 'Online Video Downloader', bn: 'ভিডিও ডাউনলোডার' },
-      youtube: { en: 'YouTube Video Downloader', bn: 'YouTube ভিডিও ডাউনলোডার' },
+      youtube: { en: 'Online Video Downloader', bn: 'ভিডিও ডাউনলোডার' },
       facebook: { en: 'Facebook Video Downloader', bn: 'Facebook ভিডিও ডাউনলোডার' },
       tiktok: { en: 'TikTok Video Downloader', bn: 'TikTok ভিডিও ডাউনলোডার' },
       instagram: { en: 'Instagram Video Downloader', bn: 'Instagram ভিডিও ডাউনলোডার' },
     };
     const subMap: Record<DownloaderPlatform, { en: string; bn: string }> = {
       all: {
-        en: 'Download YouTube, Facebook, TikTok (No Watermark), and Instagram Reels in HD MP4 — free and fast.',
-        bn: 'YouTube, Facebook, TikTok (ওয়াটারমার্ক ছাড়া) ও Instagram Reels ডাউনলোড করুন HD কোয়ালিটিতে — একদম ফ্রি।',
+        en: 'Download Facebook, TikTok (No Watermark), and Instagram Reels in HD MP4 — free and fast.',
+        bn: 'Facebook, TikTok (ওয়াটারমার্ক ছাড়া) ও Instagram Reels ডাউনলোড করুন HD কোয়ালিটিতে — একদম ফ্রি।',
       },
       youtube: {
-        en: 'Download public YouTube videos, Shorts, and original M4A audio free.',
-        bn: 'পাবলিক YouTube ভিডিও, Shorts এবং আসল M4A অডিও সরাসরি ডাউনলোড করুন একদম ফ্রি।',
+        en: 'Download Facebook, TikTok (No Watermark), and Instagram Reels in HD MP4 — free and fast.',
+        bn: 'Facebook, TikTok (ওয়াটারমার্ক ছাড়া) ও Instagram Reels ডাউনলোড করুন HD কোয়ালিটিতে — একদম ফ্রি।',
       },
       facebook: {
         en: 'Save public Facebook videos, Watch clips, and Reels in HD or SD MP4.',
@@ -240,8 +247,8 @@ export const TwingSaveApp: React.FC = () => {
       },
     };
     const placeholderMap: Record<DownloaderPlatform, string> = {
-      all: 'https://youtube.com/... or facebook.com/... or tiktok.com/...',
-      youtube: 'https://www.youtube.com/watch?v=... or shorts/...',
+      all: 'https://www.tiktok.com/... or facebook.com/...',
+      youtube: 'https://www.tiktok.com/... or facebook.com/...',
       facebook: 'https://www.facebook.com/... or fb.watch/...',
       tiktok: 'https://www.tiktok.com/@user/video/...',
       instagram: 'https://www.instagram.com/reel/...',
@@ -332,10 +339,6 @@ export const TwingSaveApp: React.FC = () => {
     lang === 'bn'
       ? [
           {
-            q: 'YouTube ভিডিও ও Shorts কীভাবে ডাউনলোড করব?',
-            a: 'YouTube থেকে যেকোনো পাবলিক ভিডিও বা Shorts-এর Share বাটনে চেপে Copy Link দিন। এখানে পেস্ট করে Download চাপলে MP4 (Video + Audio), HD কোয়ালিটি ও M4A অডিও অপশন দেখাবে।',
-          },
-          {
             q: 'TikTok ভিডিও ওয়াটারমার্ক ছাড়া কীভাবে ডাউনলোড করব?',
             a: 'TikTok অ্যাপ থেকে ভিডিওর Share বাটনে চেপে Copy Link দিন। এরপর এখানে পেস্ট করে Download চাপুন এবং "No Watermark" MP4 বাটনে ক্লিক করে সরাসরি সেভ করুন।',
           },
@@ -353,10 +356,6 @@ export const TwingSaveApp: React.FC = () => {
           },
         ]
       : [
-          {
-            q: 'Can I download YouTube videos and Shorts for free?',
-            a: 'Yes. Paste any public YouTube video or Shorts URL above and tap Download to get MP4 (Video + Audio), HD quality options, or original M4A audio.',
-          },
           {
             q: 'How do I download TikTok videos without watermark?',
             a: 'Open TikTok, tap Share -> Copy Link on any public video, paste it above, hit Download, and choose the HD No Watermark MP4 button.',
@@ -730,8 +729,8 @@ export const TwingSaveApp: React.FC = () => {
                 title: lang === 'bn' ? 'ভিডিও লিংক কপি করুন' : 'Copy the Video Link',
                 desc:
                   lang === 'bn'
-                    ? 'YouTube, Facebook, TikTok অথবা Instagram থেকে পছন্দের পাবলিক ভিডিওর Share বাটনে চেপে Copy Link নির্বাচন করুন।'
-                    : 'Open YouTube, Facebook, TikTok, or Instagram, tap Share on any public video, and select Copy Link.',
+                    ? 'Facebook, TikTok অথবা Instagram থেকে পছন্দের পাবলিক ভিডিওর Share বাটনে চেপে Copy Link নির্বাচন করুন।'
+                    : 'Open Facebook, TikTok, or Instagram, tap Share on any public video, and select Copy Link.',
               },
               {
                 num: '02.',
@@ -773,17 +772,8 @@ export const TwingSaveApp: React.FC = () => {
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-6">
               {lang === 'bn' ? 'সমর্থিত প্ল্যাটফর্মসমূহ' : 'Supported Platforms'}
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {[
-                {
-                  key: 'youtube' as DownloaderPlatform,
-                  title: lang === 'bn' ? 'YouTube ভিডিও ও Shorts' : 'YouTube Videos & Shorts',
-                  desc:
-                    lang === 'bn'
-                      ? 'পাবলিক YouTube ভিডিও ও Shorts MP4 ফরম্যাটে এবং আলাদা M4A অডিও হিসেবে সরাসরি ডাউনলোড করুন।'
-                      : 'Save public YouTube videos, Shorts, and original M4A audio directly in your browser.',
-                  cta: lang === 'bn' ? 'YouTube ডাউনলোডার' : 'Open YouTube Tool',
-                },
                 {
                   key: 'facebook' as DownloaderPlatform,
                   title: lang === 'bn' ? 'Facebook ভিডিও ও Reels' : 'Facebook Videos & Reels',
@@ -909,7 +899,7 @@ export const TwingSaveApp: React.FC = () => {
           </div>
         </div>
         <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 text-center sm:text-left text-xs text-slate-500">
-          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'}. All rights reserved. Not affiliated with YouTube, Facebook, TikTok, or Instagram.
+          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'}. All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
         </div>
       </footer>
 

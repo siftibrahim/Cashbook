@@ -41,7 +41,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
     facebookEnabled: true,
     tiktokEnabled: true,
     instagramEnabled: true,
-    youtubeEnabled: true,
+    youtubeEnabled: false,
     hasRapidApiKey: false,
     rapidApiKeyLast4: '',
     rapidApiHost: '',
