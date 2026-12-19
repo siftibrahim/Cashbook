@@ -154,18 +154,18 @@ export const TwingSaveApp: React.FC = () => {
   // Keep browser title, meta description, canonical & OpenGraph tags synced when switching SEO platform tabs
   useEffect(() => {
     const titles: Record<DownloaderPlatform, string> = {
-      all: 'TwingSave – Free Video Downloader (FB, TikTok, IG)',
-      youtube: 'TwingSave – Free Video Downloader (FB, TikTok, IG)',
-      facebook: 'Facebook Video Downloader HD & Reels – TwingSave',
-      tiktok: 'TikTok Video Downloader No Watermark – TwingSave',
-      instagram: 'Instagram Reels & Video Downloader HD – TwingSave',
+      all: 'TwingSave – FB, TikTok & Instagram Video Download',
+      youtube: 'TwingSave – FB, TikTok & Instagram Video Download',
+      facebook: 'FB Video Download – Facebook Video Downloader HD',
+      tiktok: 'TikTok Video Download – No Watermark HD & MP3',
+      instagram: 'Instagram Video Download – IG Reels Downloader HD',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'Free online video downloader for Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels.',
-      youtube: 'Free online video downloader for Facebook HD Reels, TikTok no watermark MP4/MP3, and Instagram Reels.',
-      facebook: 'Download public Facebook videos, Watch clips, and Reels online in HD or SD MP4 for free.',
-      tiktok: 'Download TikTok videos without watermark in HD MP4 and MP3 audio free online.',
-      instagram: 'Download public Instagram Reels and videos online in HD MP4 free with no watermark.',
+      all: 'Free FB download, Facebook video download HD, TikTok download no watermark MP4/MP3, and Instagram video download online.',
+      youtube: 'Free FB download, Facebook video download HD, TikTok download no watermark MP4/MP3, and Instagram video download online.',
+      facebook: 'Fast FB download & Facebook video download online in HD/SD MP4. Save Facebook Reels, Watch & fb.watch clips free.',
+      tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast on mobile & PC.',
+      instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app.',
     };
     const targetPath = getPathForPlatform(platform, isSubdomain);
     const fullUrl =
@@ -908,30 +908,30 @@ export const TwingSaveApp: React.FC = () => {
               {[
                 {
                   key: 'facebook' as DownloaderPlatform,
-                  title: lang === 'bn' ? 'Facebook ভিডিও ও Reels' : 'Facebook Videos & Reels',
+                  title: lang === 'bn' ? 'Facebook ভিডিও ও Reels' : 'FB Video Download & Reels',
                   desc:
                     lang === 'bn'
-                      ? 'পাবলিক পেজ ভিডিও, Facebook Watch ও Reels দ্রুত HD অথবা Normal (SD) MP4-এ ডাউনলোড করুন।'
-                      : 'Save public Facebook Watch clips, page videos, and Reels in HD or standard MP4.',
-                  cta: lang === 'bn' ? 'Facebook ডাউনলোডার' : 'Open Facebook Tool',
+                      ? 'দ্রুত FB download ও ফেসবুক ভিডিও ডাউনলোড—পাবলিক Facebook Watch ও Reels সরাসরি HD বা SD MP4-এ সেভ করুন।'
+                      : 'Fast FB download and Facebook video download for public Watch clips, page videos, and Reels in HD or SD MP4.',
+                  cta: lang === 'bn' ? 'FB ভিডিও ডাউনলোড' : 'Open Facebook Tool',
                 },
                 {
                   key: 'tiktok' as DownloaderPlatform,
-                  title: lang === 'bn' ? 'TikTok ওয়াটারমার্ক ছাড়া' : 'TikTok No Watermark',
+                  title: lang === 'bn' ? 'TikTok ওয়াটারমার্ক ছাড়া' : 'TikTok Video Download (No WM)',
                   desc:
                     lang === 'bn'
-                      ? 'লোগো ও ওয়াটারমার্ক রিমুভ করে আসল HD কোয়ালিটি TikTok ভিডিও এবং আলাদা MP3 অডিও নামিয়ে নিন।'
-                      : 'Remove the TikTok watermark automatically and save crisp HD MP4 or original MP3 audio.',
-                  cta: lang === 'bn' ? 'TikTok ডাউনলোডার' : 'Open TikTok Tool',
+                      ? 'সহজে TikTok download—লোগো ও ওয়াটারমার্ক ছাড়াই আসল HD কোয়ালিটি TikTok video download এবং MP3 অডিও নামান।'
+                      : 'Remove the watermark automatically with fast TikTok download and TikTok video download in HD MP4 or MP3 audio.',
+                  cta: lang === 'bn' ? 'TikTok ডাউনলোড' : 'Open TikTok Tool',
                 },
                 {
                   key: 'instagram' as DownloaderPlatform,
-                  title: lang === 'bn' ? 'Instagram Reels ও ভিডিও' : 'Instagram Reels & Posts',
+                  title: lang === 'bn' ? 'Instagram Reels ও ভিডিও' : 'Instagram Video Download',
                   desc:
                     lang === 'bn'
-                      ? 'পাবলিক Instagram Reels এবং ভিডিও পোস্ট সরাসরি মোবাইল গ্যালারি বা কম্পিউটারে সেভ করুন।'
-                      : 'Download public Instagram Reels and video posts cleanly with zero watermark.',
-                  cta: lang === 'bn' ? 'Instagram ডাউনলোডার' : 'Open Instagram Tool',
+                      ? 'পাবলিক Instagram video download—Instagram Reels এবং ভিডিও পোস্ট সরাসরি মোবাইল গ্যালারি বা পিসিতে সেভ করুন।'
+                      : 'Fast Instagram video download for public IG Reels and video posts cleanly in HD MP4 with zero watermark.',
+                  cta: lang === 'bn' ? 'Instagram ডাউনলোড' : 'Open Instagram Tool',
                 },
               ]
                 .filter((item) => enabledPlatforms.includes(item.key))
