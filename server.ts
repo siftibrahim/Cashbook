@@ -70,6 +70,7 @@ async function startServer() {
   let cachedAdsTxtAt = 0;
   // Serve dedicated robots.txt and sitemap.xml for save.twinghisabi.site (completely separate from TwingHisabi)
   app.get('/robots.txt', (req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex');
     if (isSaveDownloaderRequestHost(getCleanHost(req))) {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -79,6 +80,8 @@ async function startServer() {
   });
 
   app.get('/sitemap.xml', (req, res, next) => {
+    // Allow crawlers to read & follow every URL in the sitemap while preventing the raw XML file itself from appearing in Google Search results
+    res.setHeader('X-Robots-Tag', 'noindex, follow');
     if (isSaveDownloaderRequestHost(getCleanHost(req))) {
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -258,7 +261,9 @@ async function startServer() {
     app.get('*', (req, res) => {
       if (isSaveDownloaderRequestHost(getCleanHost(req)) && cachedProdHtml) {
         const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req));
-        return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(clean);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('X-Robots-Tag', 'index, follow');
+        return res.status(200).send(clean);
       }
       return res.sendFile(path.join(distPath, 'index.html'));
     });
