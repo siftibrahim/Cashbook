@@ -1,5 +1,6 @@
 // Singleton Google AdSense script loader & safe React StrictMode-compatible ad slot initializer
 import { isPlayStoreAndroidAppRuntime, isTvBrowserDevice } from './platformRuntime';
+import { isSaveDownloaderRuntime } from './saveSubdomain';
 
 declare global {
   interface Window {
@@ -46,8 +47,8 @@ export function ensureAdSenseScript(
     return Promise.resolve(false);
   }
 
-  // Never initialize AdSense inside Google Play Store Android runtime (uses AdMob) or blocked TV browsers
-  if (isTvBrowserDevice() || isPlayStoreAndroidAppRuntime()) {
+  // Never initialize AdSense inside Google Play Store Android runtime (uses AdMob), blocked TV browsers, or save.twinghisabi.site
+  if (isTvBrowserDevice() || isPlayStoreAndroidAppRuntime() || isSaveDownloaderRuntime()) {
     return Promise.resolve(false);
   }
 
@@ -140,7 +141,7 @@ export function ensureAdSenseScript(
 
 export function pushAdSenseUnit(insEl: HTMLElement | null): void {
   if (typeof window === 'undefined' || !insEl || !document.body.contains(insEl)) return;
-  if (isTvBrowserDevice() || isPlayStoreAndroidAppRuntime()) return;
+  if (isTvBrowserDevice() || isPlayStoreAndroidAppRuntime() || isSaveDownloaderRuntime()) return;
 
   // React StrictMode & re-render protection: never push twice on an already initialized slot
   if (

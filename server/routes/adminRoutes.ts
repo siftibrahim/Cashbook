@@ -1727,6 +1727,115 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 /**
+ * 15b. Standalone TwingSave (save.twinghisabi.site) Adsterra/Monetag & Downloader Settings (Admin)
+ */
+router.get('/downloader-settings', async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const stored = await getSystemConfig<any>('system_downloader_settings');
+    const rawKey = String(stored?.rapidApiKey || '').trim();
+    return res.json({
+      settings: {
+        siteName: String(stored?.siteName || 'TwingSave'),
+        taglineEn: String(stored?.taglineEn || 'Free HD video downloader — fast, clean, and no watermark.'),
+        taglineBn: String(stored?.taglineBn || 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।'),
+        adsEnabled: stored?.adsEnabled !== false,
+        adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(stored?.adNetwork)
+          ? stored.adNetwork
+          : 'adsterra',
+        topBannerHtml: String(stored?.topBannerHtml || ''),
+        bottomBannerHtml: String(stored?.bottomBannerHtml || ''),
+        nativeBannerHtml: String(stored?.nativeBannerHtml || ''),
+        facebookEnabled: stored?.facebookEnabled !== false,
+        tiktokEnabled: stored?.tiktokEnabled !== false,
+        instagramEnabled: stored?.instagramEnabled !== false,
+        youtubeEnabled: Boolean(stored?.youtubeEnabled),
+        hasRapidApiKey: Boolean(rawKey),
+        rapidApiKeyLast4: rawKey ? rawKey.slice(-4) : '',
+        rapidApiHost: String(stored?.rapidApiHost || ''),
+        cobaltApiUrl: String(stored?.cobaltApiUrl || ''),
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/downloader-settings', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const raw = req.body || {};
+    const existing = (await getSystemConfig<any>('system_downloader_settings')) || {};
+
+    const cobaltApiUrl = String(raw.cobaltApiUrl || '').trim();
+    if (cobaltApiUrl) {
+      try {
+        const parsed = new URL(cobaltApiUrl);
+        if (parsed.protocol !== 'https:') {
+          return res.status(400).json({ error: 'Cobalt API URL অবশ্যই https:// দিয়ে শুরু হতে হবে।' });
+        }
+      } catch {
+        return res.status(400).json({ error: 'সঠিক Cobalt API URL দিন।' });
+      }
+    }
+
+    const rapidApiHost = String(raw.rapidApiHost || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/.*$/, '');
+    if (rapidApiHost && !rapidApiHost.endsWith('.rapidapi.com')) {
+      return res.status(400).json({ error: 'সঠিক RapidAPI Host দিন (যেমন: social-download-all-in-one.p.rapidapi.com)' });
+    }
+
+    // Preserve stored key when admin leaves password input blank
+    const incomingKey = typeof raw.rapidApiKey === 'string' ? raw.rapidApiKey.trim() : '';
+    const finalRapidApiKey = incomingKey || String(existing.rapidApiKey || '').trim();
+
+    const saved = {
+      siteName: String(raw.siteName || 'TwingSave').trim().slice(0, 60),
+      taglineEn: String(raw.taglineEn || '').trim().slice(0, 220),
+      taglineBn: String(raw.taglineBn || '').trim().slice(0, 260),
+      adsEnabled: raw.adsEnabled !== false,
+      adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(raw.adNetwork)
+        ? raw.adNetwork
+        : 'adsterra',
+      topBannerHtml: String(raw.topBannerHtml || '').trim().slice(0, 8000),
+      bottomBannerHtml: String(raw.bottomBannerHtml || '').trim().slice(0, 8000),
+      nativeBannerHtml: String(raw.nativeBannerHtml || '').trim().slice(0, 8000),
+      facebookEnabled: raw.facebookEnabled !== false,
+      tiktokEnabled: raw.tiktokEnabled !== false,
+      instagramEnabled: raw.instagramEnabled !== false,
+      youtubeEnabled: Boolean(raw.youtubeEnabled),
+      rapidApiKey: finalRapidApiKey,
+      rapidApiHost,
+      cobaltApiUrl,
+      updatedAt: Date.now(),
+    };
+
+    await setSystemConfig('system_downloader_settings', saved, req.user?.email || 'admin');
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'admin',
+      action: 'UPDATE_DOWNLOADER_SETTINGS',
+      targetEntity: 'DownloaderSettings',
+      targetId: 'system_downloader_settings',
+      targetName: 'TwingSave (save.twinghisabi.site)',
+      details: `সাবডোমেন সেটিংস আপডেট (নেটওয়ার্ক: ${saved.adNetwork}, অ্যাড: ${saved.adsEnabled ? 'চালু' : 'বন্ধ'}, YouTube: ${saved.youtubeEnabled ? 'চালু' : 'বন্ধ'})`,
+    });
+
+    return res.json({
+      message: '✅ TwingSave সেটিংস সংরক্ষিত হয়েছে!',
+      settings: {
+        ...saved,
+        rapidApiKey: undefined,
+        hasRapidApiKey: Boolean(finalRapidApiKey),
+        rapidApiKeyLast4: finalRapidApiKey ? finalRapidApiKey.slice(-4) : '',
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * 16. SMS Management (Admin)
  */
 router.post('/users/:id/add-sms', async (req: AuthenticatedRequest, res: Response) => {

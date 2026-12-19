@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
@@ -23,10 +24,17 @@ import subscriptionRoutes from './server/routes/subscriptionRoutes';
 import smsRoutes from './server/routes/smsRoutes';
 import mediaRoutes from './server/routes/mediaRoutes';
 import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
+import downloaderRoutes from './server/routes/downloaderRoutes';
+import {
+  isSaveDownloaderRequestHost,
+  transformHtmlForSaveSubdomain,
+  buildSaveRobotsTxt,
+  buildSaveSitemapXml,
+} from './server/utils/saveSubdomainHtml';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
 import { verifyToken, getEffectiveTenantUserId, isUserSuperAdmin } from './server/authMiddleware';
-import { dynamicSubdomainMiddleware, wildcardCors } from './server/middleware/subdomainMiddleware';
+import { dynamicSubdomainMiddleware, wildcardCors, getCleanHost } from './server/middleware/subdomainMiddleware';
 import { blockTvBrowserMiddleware } from './server/middleware/deviceGuard';
 import { ensureCategorySandboxAccounts } from './server/services/superAdminSandboxService';
 
@@ -60,11 +68,35 @@ async function startServer() {
   let cachedAdsTxtBody = 'google.com, pub-1307182840858217, DIRECT, f08c47fec0942fa0\n';
   let cachedAppAdsTxtBody = 'google.com, pub-1307182840858217, DIRECT, f08c47fec0942fa0\n';
   let cachedAdsTxtAt = 0;
+  // Serve dedicated robots.txt and sitemap.xml for save.twinghisabi.site (completely separate from TwingHisabi)
+  app.get('/robots.txt', (req, res, next) => {
+    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(buildSaveRobotsTxt());
+    }
+    return next();
+  });
+
+  app.get('/sitemap.xml', (req, res, next) => {
+    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(buildSaveSitemapXml());
+    }
+    return next();
+  });
+
   app.get(['/ads.txt', '/app-ads.txt'], async (req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Robots-Tag', 'all');
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+
+    // Never expose TwingHisabi's Google AdSense publisher ID on save.twinghisabi.site
+    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
+      return res.status(200).send('# Standalone utility subdomain — no Google AdSense authorized here\n');
+    }
 
     const isAppAds = req.path === '/app-ads.txt';
     const now = Date.now();
@@ -177,6 +209,7 @@ async function startServer() {
   app.use('/api/sms', smsRoutes);
   app.use('/api/media', mediaRoutes);
   app.use('/api/field-officers', fieldOfficerRoutes);
+  app.use('/api/downloader', downloaderRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {
@@ -199,12 +232,35 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    // Intercept HTML requests on save.twinghisabi.site before Vite SPA fallback to strip Google AdSense
+    app.use(async (req, res, next) => {
+      const accept = String(req.headers.accept || '');
+      const isHtmlNav = req.method === 'GET' && !req.path.startsWith('/api/') && accept.includes('text/html');
+      if (isHtmlNav && isSaveDownloaderRequestHost(getCleanHost(req))) {
+        try {
+          const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req));
+          return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(clean);
+        } catch (err) {
+          return next(err);
+        }
+      }
+      return next();
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const cachedProdHtml = fs.existsSync(path.join(distPath, 'index.html'))
+      ? fs.readFileSync(path.join(distPath, 'index.html'), 'utf-8')
+      : '';
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req, res) => {
+      if (isSaveDownloaderRequestHost(getCleanHost(req)) && cachedProdHtml) {
+        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req));
+        return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(clean);
+      }
+      return res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 

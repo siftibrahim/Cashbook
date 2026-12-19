@@ -32,6 +32,8 @@ export const RESERVED_SUBDOMAINS = new Set([
   'test',
   'centralmarketplace',
   'marketplace',
+  'save',
+  'dl',
 ]);
 
 export interface HostInfo {

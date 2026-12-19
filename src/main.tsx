@@ -1,65 +1,12 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import './index.css';
-import { initTvRemoteNavigation, isSmartTv } from './utils/tvNavigation';
+import { isSaveDownloaderRuntime } from './utils/saveSubdomain';
 
-// Initialize Smart TV Remote & Keyboard Spatial Navigation
-try {
-  initTvRemoteNavigation();
-} catch (e) {
-  console.debug('TV Navigation init note:', e);
-}
+const isSaveMode = isSaveDownloaderRuntime();
 
-// Progressive Web App (PWA) Service Worker Management
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  let isIframe = false;
-  try {
-    isIframe = window.self !== window.top;
-  } catch {
-    isIframe = true;
-  }
-
-  const isDevHost =
-    window.location.hostname.includes('localhost') ||
-    window.location.hostname.includes('.run.app') ||
-    window.location.port === '3000';
-
-  const isTv = isSmartTv();
-
-  // On Smart TV, iframe, or dev server: unregister service workers to avoid stale cache locks
-  if (isIframe || isDevHost || isTv) {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const reg of registrations) {
-        reg.unregister();
-      }
-    }).catch(() => {});
-  } else {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker
-        .register('/service-worker.js', { scope: '/' })
-        .then((reg) => {
-          console.log('✅ TWING Hisabi PWA ServiceWorker active with scope:', reg.scope);
-        })
-        .catch((err) => {
-          console.warn('ServiceWorker registration notice:', err);
-        });
-    });
-  }
-}
-
-const rootElement = document.getElementById('root');
-if (rootElement) {
-  createRoot(rootElement).render(
-    <StrictMode>
-      <ErrorBoundary>
-        <App />
-      </ErrorBoundary>
-    </StrictMode>,
-  );
-
-  // Smoothly remove instant splash loader once React renders
+function dismissInstantLoader() {
   try {
     if (typeof (window as any).__TWING_LOADER_DONE__ === 'function') {
       (window as any).__TWING_LOADER_DONE__();
@@ -78,3 +25,74 @@ if (rootElement) {
   } catch {}
 }
 
+const rootElement = document.getElementById('root');
+
+if (rootElement && isSaveMode) {
+  import('./components/downloader/TwingSaveApp').then(({ TwingSaveApp }) => {
+    createRoot(rootElement).render(
+      <StrictMode>
+        <ErrorBoundary>
+          <TwingSaveApp />
+        </ErrorBoundary>
+      </StrictMode>
+    );
+    dismissInstantLoader();
+  });
+} else if (rootElement) {
+  Promise.all([
+    import('./App.tsx'),
+    import('./utils/tvNavigation'),
+  ]).then(([{ default: App }, { initTvRemoteNavigation, isSmartTv }]) => {
+    // Initialize Smart TV Remote & Keyboard Spatial Navigation
+    try {
+      initTvRemoteNavigation();
+    } catch (e) {
+      console.debug('TV Navigation init note:', e);
+    }
+
+    // Progressive Web App (PWA) Service Worker Management
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      let isIframe = false;
+      try {
+        isIframe = window.self !== window.top;
+      } catch {
+        isIframe = true;
+      }
+
+      const isDevHost =
+        window.location.hostname.includes('localhost') ||
+        window.location.hostname.includes('.run.app') ||
+        window.location.port === '3000';
+
+      const isTv = isSmartTv();
+
+      if (isIframe || isDevHost || isTv) {
+        navigator.serviceWorker.getRegistrations().then((registrations) => {
+          for (const reg of registrations) {
+            reg.unregister();
+          }
+        }).catch(() => {});
+      } else {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker
+            .register('/service-worker.js', { scope: '/' })
+            .then((reg) => {
+              console.log('✅ TWING Hisabi PWA ServiceWorker active with scope:', reg.scope);
+            })
+            .catch((err) => {
+              console.warn('ServiceWorker registration notice:', err);
+            });
+        });
+      }
+    }
+
+    createRoot(rootElement).render(
+      <StrictMode>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      </StrictMode>
+    );
+    dismissInstantLoader();
+  });
+}

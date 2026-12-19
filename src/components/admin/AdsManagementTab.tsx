@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SystemAdSettings } from '../../types/adminTypes';
 import { adminApi } from '../../services/apiService';
+import { DownloaderSettingsCard } from './DownloaderSettingsCard';
 import {
   extractPubNumericId,
   isValidAdSensePublisherId,
@@ -705,6 +706,9 @@ export const AdsManagementTab: React.FC<AdsManagementTabProps> = ({ onShowToast 
           {adsTxtContent}
         </pre>
       </div>
+
+      {/* Standalone Subdomain Downloader (save.twinghisabi.site) — Adsterra / Monetag */}
+      <DownloaderSettingsCard onShowToast={onShowToast} />
     </div>
   );
 };

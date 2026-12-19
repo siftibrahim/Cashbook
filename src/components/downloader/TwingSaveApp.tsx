@@ -1,0 +1,924 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownToLine,
+  Check,
+  ChevronDown,
+  ClipboardPaste,
+  Copy,
+  Film,
+  Globe,
+  Link2,
+  Loader2,
+  Music,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  DownloaderPlatform,
+  detectPlatformFromUrl,
+  getInitialPlatformFromPath,
+  getPathForPlatform,
+  isSaveDownloaderHostname,
+} from '../../utils/saveSubdomain';
+import { SafeAdSlot } from './SafeAdSlot';
+
+type Lang = 'bn' | 'en';
+type LegalModalType = 'privacy' | 'terms' | 'dmca' | null;
+
+interface PublicDownloaderConfig {
+  siteName: string;
+  taglineEn: string;
+  taglineBn: string;
+  adsEnabled: boolean;
+  adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
+  topBannerHtml: string;
+  bottomBannerHtml: string;
+  nativeBannerHtml: string;
+  platforms: {
+    facebook: boolean;
+    tiktok: boolean;
+    instagram: boolean;
+    youtube: boolean;
+  };
+  providersReady: {
+    tiktok: boolean;
+    externalApiConfigured: boolean;
+  };
+}
+
+interface VideoFormatOption {
+  id: string;
+  label: string;
+  quality: string;
+  ext: 'mp4' | 'mp3' | 'jpg';
+  noWatermark?: boolean;
+  sizeBytes?: number;
+  downloadUrl: string;
+  directUrl: string;
+}
+
+interface ExtractedVideo {
+  platform: 'facebook' | 'tiktok' | 'instagram' | 'youtube';
+  title: string;
+  author: string;
+  thumbnail: string;
+  durationSec?: number;
+  sourceUrl: string;
+  formats: VideoFormatOption[];
+}
+
+function formatDuration(sec?: number): string {
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
+}
+
+const PlatformEmblem: React.FC<{ platform: DownloaderPlatform; size?: 'lg' | 'sm' }> = ({
+  platform,
+  size = 'lg',
+}) => {
+  const dim = size === 'lg' ? 'w-14 h-14 rounded-2xl' : 'w-8 h-8 rounded-lg';
+  const iconDim = size === 'lg' ? 'w-7 h-7' : 'w-4 h-4';
+
+  const styleMap: Record<DownloaderPlatform, string> = {
+    all: 'bg-gradient-to-br from-teal-600 to-sky-700 text-white shadow-sm',
+    facebook: 'bg-gradient-to-br from-[#0ea5e9] to-[#1d4ed8] text-white shadow-sm',
+    tiktok: 'bg-gradient-to-br from-slate-900 to-teal-700 text-white shadow-sm',
+    instagram: 'bg-gradient-to-br from-[#e11d48] to-[#9333ea] text-white shadow-sm',
+    youtube: 'bg-gradient-to-br from-[#dc2626] to-[#991b1b] text-white shadow-sm',
+  };
+
+  return (
+    <div className={`${dim} ${styleMap[platform]} flex items-center justify-center shrink-0`}>
+      {platform === 'facebook' ? (
+        <span className={`${size === 'lg' ? 'text-3xl' : 'text-lg'} font-extrabold leading-none`}>f</span>
+      ) : platform === 'tiktok' ? (
+        <Music className={iconDim} strokeWidth={2.4} />
+      ) : platform === 'instagram' ? (
+        <Film className={iconDim} strokeWidth={2.2} />
+      ) : (
+        <ArrowDownToLine className={iconDim} strokeWidth={2.4} />
+      )}
+    </div>
+  );
+};
+
+export const TwingSaveApp: React.FC = () => {
+  const isSubdomain = useMemo(
+    () => (typeof window !== 'undefined' ? isSaveDownloaderHostname(window.location.hostname) : true),
+    []
+  );
+
+  const [lang, setLang] = useState<Lang>('bn');
+  const [platform, setPlatform] = useState<DownloaderPlatform>(() =>
+    typeof window !== 'undefined' ? getInitialPlatformFromPath(window.location.pathname) : 'all'
+  );
+  const [config, setConfig] = useState<PublicDownloaderConfig | null>(null);
+  const [urlInput, setUrlInput] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [result, setResult] = useState<ExtractedVideo | null>(null);
+  const [thumbBroken, setThumbBroken] = useState(false);
+  const [copiedId, setCopiedId] = useState('');
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [legalModal, setLegalModal] = useState<LegalModalType>(null);
+
+  useEffect(() => {
+    fetch('/api/downloader/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setConfig(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Keep browser title, meta description & canonical path synced when switching SEO platform tabs
+  useEffect(() => {
+    const titles: Record<DownloaderPlatform, string> = {
+      all: 'TwingSave – Free Online Video Downloader (FB, TikTok, IG)',
+      facebook: 'TwingSave – Facebook Video Downloader (HD & SD Free)',
+      tiktok: 'TwingSave – TikTok Video Downloader No Watermark (HD MP4)',
+      instagram: 'TwingSave – Instagram Video & Reels Downloader Free HD',
+      youtube: 'TwingSave – Video Downloader Online',
+    };
+    const descriptions: Record<DownloaderPlatform, string> = {
+      all: 'Download Facebook videos, TikTok videos without watermark, and Instagram Reels online in HD MP4. Fast, free, no app required.',
+      facebook: 'Download Facebook public videos, Watch clips, and Reels online in HD or SD MP4 for free.',
+      tiktok: 'Save TikTok videos without watermark in HD MP4 and download original MP3 audio quickly and safely.',
+      instagram: 'Download Instagram Reels and public videos directly to your phone or computer in HD MP4.',
+      youtube: 'Save public videos directly from your browser in HD MP4.',
+    };
+    document.title = titles[platform];
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) metaDesc.setAttribute('content', descriptions[platform]);
+  }, [platform]);
+
+  const handleSelectPlatform = (next: DownloaderPlatform) => {
+    setPlatform(next);
+    setErrorMsg('');
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      const targetPath = getPathForPlatform(next, isSubdomain);
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const onPop = () => {
+      setPlatform(getInitialPlatformFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const enabledPlatforms = useMemo(() => {
+    const p = config?.platforms || { facebook: true, tiktok: true, instagram: true, youtube: false };
+    const list: DownloaderPlatform[] = ['all'];
+    if (p.facebook) list.push('facebook');
+    if (p.tiktok) list.push('tiktok');
+    if (p.instagram) list.push('instagram');
+    if (p.youtube) list.push('youtube');
+    return list;
+  }, [config]);
+
+  const copy = useMemo(() => {
+    const headingMap: Record<DownloaderPlatform, { en: string; bn: string }> = {
+      all: { en: 'Online Video Downloader', bn: 'ভিডিও ডাউনলোডার' },
+      facebook: { en: 'Facebook Video Downloader', bn: 'Facebook ভিডিও ডাউনলোডার' },
+      tiktok: { en: 'TikTok Video Downloader', bn: 'TikTok ভিডিও ডাউনলোডার' },
+      instagram: { en: 'Instagram Video Downloader', bn: 'Instagram ভিডিও ডাউনলোডার' },
+      youtube: { en: 'YouTube Video Downloader', bn: 'YouTube ভিডিও ডাউনলোডার' },
+    };
+    const subMap: Record<DownloaderPlatform, { en: string; bn: string }> = {
+      all: {
+        en: 'Download Facebook, TikTok (No Watermark), and Instagram Reels in HD MP4 — free and fast.',
+        bn: 'Facebook, TikTok (ওয়াটারমার্ক ছাড়া) ও Instagram Reels ডাউনলোড করুন HD কোয়ালিটিতে — একদম ফ্রি।',
+      },
+      facebook: {
+        en: 'Save public Facebook videos, Watch clips, and Reels in HD or SD MP4.',
+        bn: 'পাবলিক Facebook ভিডিও, Watch ও Reels সরাসরি HD বা SD MP4-এ সেভ করুন।',
+      },
+      tiktok: {
+        en: 'Download TikTok videos without watermark in HD MP4 and MP3 audio.',
+        bn: 'কোনো ওয়াটারমার্ক ছাড়াই TikTok ভিডিও HD MP4 এবং অডিও MP3 ডাউনলোড করুন।',
+      },
+      instagram: {
+        en: 'Save public Instagram Reels and videos directly to your phone or PC.',
+        bn: 'পাবলিক Instagram Reels ও ভিডিও সরাসরি মোবাইল বা কম্পিউটারে সেভ করুন।',
+      },
+      youtube: {
+        en: 'Save public videos fast directly from your browser.',
+        bn: 'ব্রাউজার থেকেই দ্রুত পাবলিক ভিডিও ডাউনলোড করুন।',
+      },
+    };
+    const placeholderMap: Record<DownloaderPlatform, string> = {
+      all: 'https://www.tiktok.com/... or facebook.com/...',
+      facebook: 'https://www.facebook.com/... or fb.watch/...',
+      tiktok: 'https://www.tiktok.com/@user/video/...',
+      instagram: 'https://www.instagram.com/reel/...',
+      youtube: 'https://www.youtube.com/watch?v=...',
+    };
+
+    return {
+      heading: headingMap[platform][lang],
+      subtitle: subMap[platform][lang],
+      placeholder: placeholderMap[platform],
+    };
+  }, [platform, lang]);
+
+  const handlePasteClipboard = async () => {
+    setErrorMsg('');
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        setUrlInput(text.trim());
+        const detected = detectPlatformFromUrl(text.trim());
+        if (detected && enabledPlatforms.includes(detected)) {
+          setPlatform(detected);
+        }
+      }
+    } catch {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'ব্রাউজার ক্লিপবোর্ড অ্যাক্সেস দেয়নি — ইনপুট বক্সে চেপে ধরে Paste করুন।'
+          : 'Clipboard access blocked — long-press or press Ctrl+V to paste the link.'
+      );
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'দয়া করে একটি ভিডিও লিংক পেস্ট করুন।'
+          : 'Please paste a public video URL first.'
+      );
+      return;
+    }
+
+    setErrorMsg('');
+    setResult(null);
+    setThumbBroken(false);
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/downloader/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.video) {
+        setErrorMsg(
+          lang === 'bn'
+            ? data?.errorBn || data?.error || 'ভিডিওটি এখনই আনা যায়নি।'
+            : data?.error || 'Could not retrieve this video.'
+        );
+        return;
+      }
+      setResult(data.video);
+    } catch {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'নেটওয়ার্ক সমস্যা হয়েছে। আবার চেষ্টা করুন।'
+          : 'Network error while fetching video details. Please try again.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCopyFormatUrl = async (id: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(''), 1800);
+    } catch {
+      // silent
+    }
+  };
+
+  const faqItems =
+    lang === 'bn'
+      ? [
+          {
+            q: 'TikTok ভিডিও ওয়াটারমার্ক ছাড়া কীভাবে ডাউনলোড করব?',
+            a: 'TikTok অ্যাপ থেকে ভিডিওর Share বাটনে চেপে Copy Link দিন। এরপর এখানে পেস্ট করে Download চাপুন এবং "No Watermark" MP4 বাটনে ক্লিক করে সরাসরি সেভ করুন।',
+          },
+          {
+            q: 'Facebook ও Instagram ভিডিও কি HD কোয়ালিটিতে নামানো যায়?',
+            a: 'হ্যাঁ, যেকোনো পাবলিক Facebook ভিডিও, Watch, Reels অথবা Instagram Reels লিংক দিলে উপলব্ধ সর্বোচ্চ HD বা SD কোয়ালিটি MP4 ফরম্যাটে দেখাবে।',
+          },
+          {
+            q: 'এই ওয়েবসাইটটি কি সম্পূর্ণ ফ্রি এবং অ্যাকাউন্ট লাগে?',
+            a: 'হ্যাঁ, TwingSave একদম ফ্রি। কোনো লগইন, পাসওয়ার্ড বা অ্যাপ ইনস্টল করতে হয় না—মোবাইল ও কম্পিউটারের ব্রাউজার থেকেই ব্যবহার করা যায়।',
+          },
+          {
+            q: 'কোনো প্রাইভেট বা গ্রুপ ভিডিও ডাউনলোড করা যাবে কি?',
+            a: 'না, প্রাইভেসি ও কপিরাইট নীতিমালা মেনে শুধুমাত্র পাবলিক ভিডিও লিংকই ডাউনলোড করা যায়।',
+          },
+        ]
+      : [
+          {
+            q: 'How do I download TikTok videos without watermark?',
+            a: 'Open TikTok, tap Share -> Copy Link on any public video, paste it above, hit Download, and choose the HD No Watermark MP4 button.',
+          },
+          {
+            q: 'Can I save Facebook and Instagram Reels in HD MP4?',
+            a: 'Yes. Paste any public Facebook video, Watch, Reel, or Instagram Reel link to fetch available HD and SD MP4 download links directly.',
+          },
+          {
+            q: 'Is TwingSave free and safe to use on mobile?',
+            a: 'Yes. No sign-up, password, or APK install is required. Everything runs directly in Chrome, Safari, or any modern browser.',
+          },
+          {
+            q: 'Why can I not download private or closed-group videos?',
+            a: 'To respect creator privacy and platform policies, TwingSave only processes publicly accessible video links.',
+          },
+        ];
+
+  const platformTabLabels: Record<DownloaderPlatform, string> = {
+    all: lang === 'bn' ? 'সবগুলো' : 'All Tools',
+    facebook: 'Facebook',
+    tiktok: 'TikTok',
+    instagram: 'Instagram',
+    youtube: 'YouTube',
+  };
+
+  return (
+    <div
+      className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col"
+      style={{ fontFamily: "'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif" }}
+    >
+      {/* Top Bar — clean 3-zone contract matching FDown slate header */}
+      <header className="sticky top-0 z-30 bg-[#1e293b] text-white border-b border-slate-700/80">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
+          <button
+            type="button"
+            onClick={() => handleSelectPlatform('all')}
+            className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-400 to-sky-500 text-slate-950 flex items-center justify-center shrink-0">
+              <ArrowDownToLine className="w-4 h-4" strokeWidth={2.8} />
+            </span>
+            <span>{config?.siteName || 'TwingSave'}</span>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-200">
+            {enabledPlatforms.includes('facebook') && (
+              <button
+                type="button"
+                onClick={() => handleSelectPlatform('facebook')}
+                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
+                  platform === 'facebook' ? 'text-sky-300 underline underline-offset-4' : ''
+                }`}
+              >
+                Facebook
+              </button>
+            )}
+            {enabledPlatforms.includes('tiktok') && (
+              <button
+                type="button"
+                onClick={() => handleSelectPlatform('tiktok')}
+                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
+                  platform === 'tiktok' ? 'text-teal-300 underline underline-offset-4' : ''
+                }`}
+              >
+                TikTok
+              </button>
+            )}
+            {enabledPlatforms.includes('instagram') && (
+              <button
+                type="button"
+                onClick={() => handleSelectPlatform('instagram')}
+                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
+                  platform === 'instagram' ? 'text-rose-300 underline underline-offset-4' : ''
+                }`}
+              >
+                Instagram
+              </button>
+            )}
+            <a
+              href="#how-to-use"
+              className="whitespace-nowrap shrink-0 transition-colors hover:text-white"
+            >
+              {lang === 'bn' ? 'নিয়মাবলী' : 'How to Use'}
+            </a>
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setLang((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+            className="px-3.5 py-2 min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/80 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            aria-label="Switch language"
+          >
+            <Globe className="w-3.5 h-3.5 text-teal-300" />
+            <span>{lang === 'bn' ? 'English' : 'বাংলা'}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1">
+        {/* Hero Downloader Section — clean FDown-style focal anchor */}
+        <section className="bg-white border-b border-slate-200/80 py-10 sm:py-14 px-4 sm:px-6">
+          <div className="max-w-3xl mx-auto text-center">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 mb-3">
+              <PlatformEmblem platform={platform} size="lg" />
+              <div className="text-center sm:text-left">
+                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 leading-tight [text-wrap:balance]">
+                  {copy.heading}
+                </h1>
+              </div>
+            </div>
+            <p className="text-sm sm:text-base text-slate-600 max-w-xl mx-auto leading-relaxed mb-6">
+              {copy.subtitle}
+            </p>
+
+            {/* Interactive Platform Switcher */}
+            <div className="inline-flex flex-wrap items-center justify-center gap-1 p-1 bg-slate-100 rounded-xl mb-6">
+              {enabledPlatforms.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => handleSelectPlatform(p)}
+                  className={`px-3.5 py-2 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    platform === p
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {platformTabLabels[p]}
+                </button>
+              ))}
+            </div>
+
+            {/* FDown-inspired clean URL input + Download button */}
+            <form
+              onSubmit={handleSubmit}
+              className="w-full max-w-2xl mx-auto bg-white rounded-xl border-2 border-slate-300 focus-within:border-slate-800 shadow-xs overflow-hidden flex flex-col sm:flex-row transition-colors"
+            >
+              <div className="flex items-center flex-1 min-w-0 px-2 sm:px-3 py-1.5 sm:py-0">
+                <button
+                  type="button"
+                  onClick={urlInput ? () => { setUrlInput(''); setErrorMsg(''); } : handlePasteClipboard}
+                  title={urlInput ? (lang === 'bn' ? 'মুছে ফেলুন' : 'Clear') : (lang === 'bn' ? 'পেস্ট করুন' : 'Paste link')}
+                  className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                >
+                  {urlInput ? <Trash2 className="w-5 h-5" /> : <ClipboardPaste className="w-5 h-5" />}
+                </button>
+                <input
+                  type="url"
+                  inputMode="url"
+                  value={urlInput}
+                  onChange={(e) => {
+                    setUrlInput(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                    const auto = detectPlatformFromUrl(e.target.value);
+                    if (auto && auto !== platform && enabledPlatforms.includes(auto)) {
+                      setPlatform(auto);
+                    }
+                  }}
+                  placeholder={copy.placeholder}
+                  className="w-full min-w-0 px-2 py-3 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 bg-transparent focus:outline-none"
+                  aria-label={lang === 'bn' ? 'ভিডিও লিংক এখানে দিন' : 'Paste video link here'}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="min-h-[52px] sm:min-h-[56px] px-7 bg-[#0f172a] hover:bg-slate-800 disabled:bg-slate-500 text-white text-sm sm:text-base font-bold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{lang === 'bn' ? 'যাচাই হচ্ছে...' : 'Fetching...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownToLine className="w-4 h-4" />
+                    <span>{lang === 'bn' ? 'Download' : 'Download'}</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Quiet inline metadata row (zero pills) */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span>{lang === 'bn' ? 'ওয়াটারমার্ক ছাড়া TikTok' : 'No Watermark TikTok'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{lang === 'bn' ? 'HD MP4 সাপোর্ট' : 'HD MP4 Support'}</span>
+              <span aria-hidden="true">·</span>
+              <span>{lang === 'bn' ? 'লগইন ছাড়াই ফ্রি' : 'No Login Required'}</span>
+            </div>
+
+            {/* Inline error banner */}
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mt-5 max-w-2xl mx-auto rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-left text-sm text-rose-800 leading-relaxed"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            {/* Ad Slot 1 — Top Display Banner (Adsterra / Monetag) directly below search box */}
+            {config?.adsEnabled && config.topBannerHtml && (
+              <SafeAdSlot
+                htmlSnippet={config.topBannerHtml}
+                slotLabel="Sponsored"
+                minHeight={90}
+                className="mt-7"
+              />
+            )}
+          </div>
+        </section>
+
+        {/* Extracted Video Result Card */}
+        {result && (
+          <section className="max-w-3xl mx-auto px-4 sm:px-6 pt-8">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="p-5 sm:p-6 flex flex-col sm:flex-row gap-5">
+                <div className="w-full sm:w-52 aspect-video sm:aspect-[4/3] rounded-xl overflow-hidden bg-gradient-to-br from-slate-800 to-teal-900 shrink-0 relative flex items-center justify-center">
+                  {result.thumbnail && !thumbBroken ? (
+                    <img
+                      src={result.thumbnail}
+                      alt={result.title}
+                      referrerPolicy="no-referrer"
+                      onError={() => setThumbBroken(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-white/90 gap-2 p-4 text-center">
+                      <PlatformEmblem platform={result.platform} size="sm" />
+                      <span className="text-xs font-medium capitalize">{result.platform} video</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mb-1.5">
+                      <span className="font-semibold text-teal-700 capitalize">{result.platform}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate max-w-[200px]">{result.author}</span>
+                      {result.durationSec ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{formatDuration(result.durationSec)}</span>
+                        </>
+                      ) : null}
+                    </div>
+                    <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug line-clamp-2">
+                      {result.title}
+                    </h2>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {result.formats.map((fmt) => (
+                      <div
+                        key={fmt.id}
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
+                      >
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <span className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                            {fmt.ext === 'mp3' ? (
+                              <Music className="w-4 h-4" />
+                            ) : (
+                              <Film className="w-4 h-4" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-slate-900 truncate">
+                              {fmt.label}
+                            </div>
+                            <div className="text-xs text-slate-500 tabular-nums">
+                              {fmt.quality}
+                              {fmt.noWatermark ? ' · No Watermark' : ''}
+                              {formatBytes(fmt.sizeBytes) ? ` · ${formatBytes(fmt.sizeBytes)}` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyFormatUrl(fmt.id, fmt.directUrl)}
+                            title={lang === 'bn' ? 'ডাইরেক্ট লিংক কপি' : 'Copy direct link'}
+                            className="min-w-[40px] min-h-[40px] rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            {copiedId === fmt.id ? (
+                              <Check className="w-4 h-4 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                          </button>
+                          <a
+                            href={fmt.downloadUrl}
+                            download
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[40px] px-4 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            <ArrowDownToLine className="w-4 h-4" />
+                            <span>{lang === 'bn' ? 'সেভ করুন' : 'Save'}</span>
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <span>
+                  {lang === 'bn'
+                    ? 'ডাউনলোড শুরু না হলে কপি বাটন দিয়ে ব্রাউজারে খুলুন।'
+                    : 'If download does not start automatically, copy the link and open it.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResult(null);
+                    setUrlInput('');
+                  }}
+                  className="font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap cursor-pointer"
+                >
+                  {lang === 'bn' ? 'আরেকটি ভিডিও' : 'Download Another'}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Native Ad Slot 2 (Adsterra / Monetag) */}
+        {config?.adsEnabled && (config.nativeBannerHtml || config.bottomBannerHtml) && (
+          <section className="max-w-4xl mx-auto px-4 sm:px-6 pt-8">
+            <SafeAdSlot
+              htmlSnippet={config.nativeBannerHtml || config.bottomBannerHtml}
+              slotLabel="Recommended"
+              minHeight={100}
+            />
+          </section>
+        )}
+
+        {/* 3-Step Guide */}
+        <section id="how-to-use" className="max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="max-w-2xl mb-8">
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-2">
+              {lang === 'bn' ? '৩টি সহজ ধাপে ভিডিও ডাউনলোড করুন' : 'How to Download Videos in 3 Simple Steps'}
+            </h2>
+            <p className="text-sm text-slate-600">
+              {lang === 'bn'
+                ? 'কোনো অ্যাপ ইনস্টল ছাড়াই Android, iPhone ও কম্পিউটারের Chrome ব্রাউজারে কাজ করে।'
+                : 'Works on Android, iPhone, and desktop browsers with zero apps or browser extensions.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                num: '01.',
+                icon: Link2,
+                title: lang === 'bn' ? 'ভিডিও লিংক কপি করুন' : 'Copy the Video Link',
+                desc:
+                  lang === 'bn'
+                    ? 'Facebook, TikTok অথবা Instagram থেকে পছন্দের পাবলিক ভিডিওর Share বাটনে চেপে Copy Link নির্বাচন করুন।'
+                    : 'Open Facebook, TikTok, or Instagram, tap Share on any public video, and select Copy Link.',
+              },
+              {
+                num: '02.',
+                icon: ClipboardPaste,
+                title: lang === 'bn' ? 'এখানে পেস্ট করে Download চাপুন' : 'Paste and Tap Download',
+                desc:
+                  lang === 'bn'
+                    ? 'উপরের বক্সে লিংকটি পেস্ট করে Download বাটনে ক্লিক করলে কয়েক সেকেন্ডেই ফরম্যাটগুলো দেখাবে।'
+                    : 'Paste the copied link into the input bar above and press Download to fetch available formats.',
+              },
+              {
+                num: '03.',
+                icon: ArrowDownToLine,
+                title: lang === 'bn' ? 'HD কোয়ালিটিতে সেভ করুন' : 'Save in HD Quality',
+                desc:
+                  lang === 'bn'
+                    ? 'TikTok-এর ক্ষেত্রে ওয়াটারমার্ক ছাড়া MP4 অথবা MP3 বেছে নিয়ে সরাসরি ফোনের গ্যালারিতে সেভ করুন।'
+                    : 'Choose HD MP4, SD MP4, No Watermark TikTok video, or MP3 audio to save directly to your device.',
+              },
+            ].map((step) => (
+              <div
+                key={step.num}
+                className="pt-5 border-t border-slate-200 flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between text-slate-400">
+                  <span className="text-sm font-bold text-teal-700 tabular-nums">{step.num}</span>
+                  <step.icon className="w-4 h-4 text-slate-500" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900">{step.title}</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">{step.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Supported Platforms & Clean SEO Guide */}
+        <section className="bg-white border-y border-slate-200/80 py-12 px-4 sm:px-6">
+          <div className="max-w-5xl mx-auto">
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-6">
+              {lang === 'bn' ? 'সমর্থিত প্ল্যাটফর্মসমূহ' : 'Supported Platforms'}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[
+                {
+                  key: 'facebook' as DownloaderPlatform,
+                  title: lang === 'bn' ? 'Facebook ভিডিও ও Reels' : 'Facebook Videos & Reels',
+                  desc:
+                    lang === 'bn'
+                      ? 'পাবলিক পেজ ভিডিও, Facebook Watch ও Reels দ্রুত HD অথবা Normal (SD) MP4-এ ডাউনলোড করুন।'
+                      : 'Save public Facebook Watch clips, page videos, and Reels in HD or standard MP4.',
+                  cta: lang === 'bn' ? 'Facebook ডাউনলোডার' : 'Open Facebook Tool',
+                },
+                {
+                  key: 'tiktok' as DownloaderPlatform,
+                  title: lang === 'bn' ? 'TikTok ওয়াটারমার্ক ছাড়া' : 'TikTok No Watermark',
+                  desc:
+                    lang === 'bn'
+                      ? 'লোগো ও ওয়াটারমার্ক রিমুভ করে আসল HD কোয়ালিটি TikTok ভিডিও এবং আলাদা MP3 অডিও নামিয়ে নিন।'
+                      : 'Remove the TikTok watermark automatically and save crisp HD MP4 or original MP3 audio.',
+                  cta: lang === 'bn' ? 'TikTok ডাউনলোডার' : 'Open TikTok Tool',
+                },
+                {
+                  key: 'instagram' as DownloaderPlatform,
+                  title: lang === 'bn' ? 'Instagram Reels ও ভিডিও' : 'Instagram Reels & Posts',
+                  desc:
+                    lang === 'bn'
+                      ? 'পাবলিক Instagram Reels এবং ভিডিও পোস্ট সরাসরি মোবাইল গ্যালারি বা কম্পিউটারে সেভ করুন।'
+                      : 'Download public Instagram Reels and video posts cleanly with zero watermark.',
+                  cta: lang === 'bn' ? 'Instagram ডাউনলোডার' : 'Open Instagram Tool',
+                },
+              ]
+                .filter((item) => enabledPlatforms.includes(item.key))
+                .map((item) => (
+                  <div
+                    key={item.key}
+                    className="p-5 rounded-2xl bg-[#f8fafc] border border-slate-200/80 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2.5">
+                      <PlatformEmblem platform={item.key} size="sm" />
+                      <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
+                      <p className="text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPlatform(item.key)}
+                      className="text-sm font-bold text-teal-700 hover:text-teal-900 text-left cursor-pointer whitespace-nowrap"
+                    >
+                      {item.cta} →
+                    </button>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ Accordion */}
+        <section className="max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="flex items-center gap-2 mb-6">
+            <ShieldCheck className="w-5 h-5 text-teal-700" />
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+              {lang === 'bn' ? 'সচরাচর জিজ্ঞাসা (FAQ)' : 'Frequently Asked Questions'}
+            </h2>
+          </div>
+
+          <div className="divide-y divide-slate-200 border-y border-slate-200">
+            {faqItems.map((item, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div key={idx}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(isOpen ? null : idx)}
+                    className="w-full py-4 flex items-center justify-between gap-4 text-left text-sm sm:text-base font-semibold text-slate-900 hover:text-teal-800 cursor-pointer"
+                  >
+                    <span>{item.q}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <p className="pb-4 text-sm text-slate-600 leading-relaxed">{item.a}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+
+      {/* Clean Standalone Footer — ZERO links back to accounting app */}
+      <footer className="bg-[#0f172a] text-slate-300 py-8 px-4 sm:px-6">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
+          <div>
+            <span className="font-bold text-white">{config?.siteName || 'TwingSave'}</span>
+            <span className="mx-2 text-slate-600">·</span>
+            <span className="text-slate-400">
+              {lang === 'bn'
+                ? 'পাবলিক ভিডিও ডাউনলোডের ফ্রি ও নিরাপদ টুল।'
+                : 'Free utility for downloading publicly accessible videos.'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-4 text-slate-400">
+            <button
+              type="button"
+              onClick={() => setLegalModal('privacy')}
+              className="hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalModal('terms')}
+              className="hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalModal('dmca')}
+              className="hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              DMCA
+            </button>
+          </div>
+        </div>
+        <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 text-center sm:text-left text-xs text-slate-500">
+          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'}. All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
+        </div>
+      </footer>
+
+      {/* Clean Legal Info Modal */}
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLegalModal(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                {legalModal === 'privacy'
+                  ? 'Privacy Policy'
+                  : legalModal === 'terms'
+                  ? 'Terms of Service'
+                  : 'DMCA & Copyright Notice'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 text-sm text-slate-600 leading-relaxed space-y-3">
+              {legalModal === 'privacy' && (
+                <>
+                  <p>TwingSave does not require account registration and does not store downloaded videos or pasted URLs on our servers.</p>
+                  <p>Third-party display advertising partners may serve standard non-intrusive banner ads. No personal credentials or private social media cookies are ever collected.</p>
+                </>
+              )}
+              {legalModal === 'terms' && (
+                <>
+                  <p>By using TwingSave, you agree to download only content that you own or have explicit permission to save for personal offline viewing.</p>
+                  <p>Automated scraping, abuse, or redistribution of copyrighted material without permission is strictly prohibited.</p>
+                </>
+              )}
+              {legalModal === 'dmca' && (
+                <>
+                  <p>TwingSave does not host, store, or archive any copyrighted video or audio files on its servers. All downloads are streamed temporarily from publicly available CDN links.</p>
+                  <p>If you are a copyright owner and wish to request removal of a domain reference, please contact the site administrator with proof of ownership.</p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
