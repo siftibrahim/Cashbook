@@ -26,6 +26,11 @@ interface SeoMeta {
   description: string;
   keywords: string;
   canonicalPath: string;
+  h1: string;
+  leadBn: string;
+  leadEn: string;
+  steps: Array<{ name: string; text: string }>;
+  faqs: Array<{ q: string; a: string }>;
 }
 
 export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
@@ -33,50 +38,99 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('facebook') || clean === '/fb-downloader') {
     return {
-      title: 'TwingSave – Facebook Video Downloader (HD & SD Free)',
+      title: 'Facebook Video Downloader HD – ফেসবুক ভিডিও ডাউনলোড',
       description:
-        'Download Facebook videos, Reels, and Watch clips online in HD 1080p or SD MP4 for free. Fast Facebook video downloader with no login required.',
+        'Download Facebook videos, Watch clips, and Reels online in HD 1080p or SD MP4 free. দ্রুত ফেসবুক ভিডিও ডাউনলোড করুন কোনো লগইন ছাড়াই।',
       keywords:
-        'facebook video download, facebook video downloader, fb video download hd, facebook reels download, ফেসবুক ভিডিও ডাউনলোড, download facebook video online',
+        'facebook video download, facebook video downloader, fb video download hd, facebook reels download, ফেসবুক ভিডিও ডাউনলোড, ফেসবুক রিলস ডাউনলোড, download facebook video online',
       canonicalPath: '/facebook-video-downloader',
+      h1: 'Facebook Video Downloader HD (ফেসবুক ভিডিও ডাউনলোড)',
+      leadEn: 'Paste any public Facebook video, Watch, or Reel link to save it directly as HD or SD MP4.',
+      leadBn: 'যেকোনো পাবলিক Facebook ভিডিও, Watch বা Reels লিংক পেস্ট করে একদম ফ্রি HD বা SD কোয়ালিটিতে ডাউনলোড করুন।',
+      steps: [
+        { name: 'Copy Facebook Video Link', text: 'Open Facebook, tap Share on any public video or Reel, and choose Copy Link.' },
+        { name: 'Paste on TwingSave', text: 'Paste the copied link in the input bar on save.twinghisabi.site/facebook-video-downloader and press Download.' },
+        { name: 'Save HD or SD MP4', text: 'Select Download Video in HD or Normal Quality to save the MP4 file directly to your device.' },
+      ],
+      faqs: [
+        { q: 'How do I download Facebook videos in HD on mobile?', a: 'Copy the public Facebook video link, paste it into TwingSave, tap Download, and pick the HD MP4 option to save it to your gallery.' },
+        { q: 'ফেসবুক রিলস ও ভিডিও ডাউনলোড করতে কি অ্যাপ লাগে?', a: 'না, কোনো অ্যাপ বা লগইন ছাড়াই Android, iPhone ও কম্পিউটারের Chrome ব্রাউজার থেকে সরাসরি ডাউনলোড করা যায়।' },
+      ],
     };
   }
 
   if (clean.includes('tiktok') || clean === '/tt-downloader') {
     return {
-      title: 'TwingSave – TikTok Video Downloader No Watermark (HD MP4)',
+      title: 'TikTok Video Downloader No Watermark – টিকটক ডাউনলোড',
       description:
-        'Download TikTok videos without watermark in crisp HD MP4 and extract original MP3 audio free. Fast online TikTok video downloader no watermark.',
+        'Download TikTok videos without watermark in HD MP4 and MP3 audio free. ওয়াটারমার্ক ছাড়া টিকটক ভিডিও ডাউনলোড করুন দ্রুত ও নিরাপদে।',
       keywords:
-        'tiktok video download no watermark, tiktok downloader without watermark, save tiktok hd, tiktok mp3 download, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
+        'tiktok video download no watermark, tiktok downloader without watermark, save tiktok hd, tiktok mp3 download, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
       canonicalPath: '/tiktok-video-downloader',
+      h1: 'TikTok Video Downloader No Watermark (টিকটক ভিডিও ডাউনলোড)',
+      leadEn: 'Save TikTok videos without watermark in crisp HD MP4 and extract original MP3 sound free.',
+      leadBn: 'লোগো ও ওয়াটারমার্ক ছাড়াই যেকোনো পাবলিক TikTok ভিডিও HD MP4 এবং আলাদা MP3 অডিও ডাউনলোড করুন।',
+      steps: [
+        { name: 'Copy TikTok Link', text: 'Open TikTok, tap Share on any public video, and tap Copy Link.' },
+        { name: 'Paste in TwingSave', text: 'Paste the URL into TwingSave TikTok Downloader and tap Download.' },
+        { name: 'Download Without Watermark', text: 'Choose HD Video (No Watermark) MP4 or Original Audio MP3 to save immediately.' },
+      ],
+      faqs: [
+        { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok link, paste it into TwingSave, press Download, and select HD Video (No Watermark) MP4.' },
+        { q: 'টিকটক ভিডিওর শুধু অডিও (MP3) ডাউনলোড করা যাবে?', a: 'হ্যাঁ, ভিডিও লিংক পেস্ট করলে ওয়াটারমার্ক ছাড়া MP4-এর পাশাপাশি Original Audio MP3 অপশনও দেখাবে।' },
+      ],
     };
   }
 
   if (clean.includes('instagram') || clean === '/ig-downloader') {
     return {
-      title: 'TwingSave – Instagram Video & Reels Downloader Free HD',
+      title: 'Instagram Reels & Video Downloader – ইনস্টাগ্রাম ডাউনলোড',
       description:
-        'Save Instagram Reels, public videos, and clips directly to your phone or PC in HD MP4. Free Instagram video downloader with no app needed.',
+        'Download Instagram Reels and public videos in HD MP4 free with no watermark. ইনস্টাগ্রাম রিলস ও ভিডিও সরাসরি মোবাইলে সেভ করুন।',
       keywords:
-        'instagram video download, instagram reels download, ig video downloader, save instagram reels hd, ইনস্টাগ্রাম ভিডিও ডাউনলোড, reels downloader online',
+        'instagram video download, instagram reels download, ig video downloader, save instagram reels hd, ইনস্টাগ্রাম ভিডিও ডাউনলোড, ইনস্টাগ্রাম রিলস ডাউনলোড',
       canonicalPath: '/instagram-video-downloader',
+      h1: 'Instagram Reels & Video Downloader (ইনস্টাগ্রাম ভিডিও ডাউনলোড)',
+      leadEn: 'Save public Instagram Reels and video posts cleanly in HD MP4 from any browser.',
+      leadBn: 'পাবলিক Instagram Reels ও ভিডিও পোস্ট কোনো অ্যাপ ছাড়াই সরাসরি গ্যালারিতে HD MP4-এ সেভ করুন।',
+      steps: [
+        { name: 'Copy Instagram Reel Link', text: 'Tap the Share or three-dot icon on a public Instagram Reel or video and copy the link.' },
+        { name: 'Paste into TwingSave', text: 'Paste the Instagram link above and click Download.' },
+        { name: 'Save HD Video', text: 'Tap Save to download the Reel MP4 directly to your phone or computer.' },
+      ],
+      faqs: [
+        { q: 'Can I save Instagram Reels without watermark?', a: 'Yes, public Instagram Reels downloaded through TwingSave are saved directly as clean HD MP4 files.' },
+        { q: 'প্রাইভেট ইনস্টাগ্রাম অ্যাকাউন্টের ভিডিও কি নামানো যাবে?', a: 'না, প্রাইভেসি নীতিমালা মেনে শুধুমাত্র পাবলিক ভিডিও ও রিলস ডাউনলোড করা যায়।' },
+      ],
     };
   }
 
   return {
-    title: 'TwingSave – Free Online Video Downloader (FB, TikTok, IG)',
+    title: 'TwingSave – Free Video Downloader (FB, TikTok No Watermark)',
     description:
-      'Download Facebook videos, TikTok videos without watermark, and Instagram Reels online in HD MP4. Fast, clean, free browser downloader for mobile and PC.',
+      'Free online video downloader for Facebook HD videos, TikTok no watermark MP4/MP3, and Instagram Reels. ফেসবুক, টিকটক ও ইনস্টাগ্রাম ভিডিও ডাউনলোড।',
     keywords:
-      'video downloader, facebook video download, tiktok video download no watermark, instagram reels download, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
+      'video downloader, facebook video download, tiktok video download no watermark, instagram reels download, online video downloader free, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
     canonicalPath: '/',
+    h1: 'TwingSave – Online Video Downloader (Facebook, TikTok No Watermark, Instagram)',
+    leadEn: 'Download public Facebook HD videos, TikTok videos without watermark, and Instagram Reels directly in your browser.',
+    leadBn: 'Facebook HD ভিডিও, ওয়াটারমার্ক ছাড়া TikTok ভিডিও/MP3 এবং Instagram Reels ডাউনলোড করুন একদম ফ্রি ও দ্রুত।',
+    steps: [
+      { name: 'Copy Public Video Link', text: 'Copy the share URL from Facebook, TikTok, or Instagram.' },
+      { name: 'Paste & Analyze', text: 'Paste the link into TwingSave and tap Download.' },
+      { name: 'Save HD MP4 or MP3', text: 'Pick your preferred quality (HD, SD, No Watermark, or MP3) and save immediately.' },
+    ],
+    faqs: [
+      { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok video link, paste it into the TwingSave input box, press Download, and pick the HD No Watermark MP4 option to save it directly.' },
+      { q: 'Is TwingSave free for Facebook and Instagram video downloads?', a: 'Yes. TwingSave is completely free in any mobile or desktop browser with no account registration required for public videos.' },
+      { q: 'Can I download private videos or group-only posts?', a: 'No. TwingSave only supports publicly accessible video links in accordance with user privacy and platform guidelines.' },
+    ],
   };
 }
 
 /**
- * Rewrites built or dev HTML so save.twinghisabi.site NEVER loads Google AdSense
- * and ships tailored SEO meta, JSON-LD, and clean neutral splash styling.
+ * Rebuilds a clean standalone HTML document for save.twinghisabi.site while preserving
+ * Vite built JS/CSS assets and stripping all TwingHisabi / Google AdSense references.
  */
 export function transformHtmlForSaveSubdomain(html: string, pathname: string, hostHeader: string): string {
   const meta = getSaveSeoMetaForPath(pathname);
@@ -84,93 +138,162 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
   const origin = host.includes('localhost') || host.includes('127.0.0.1') ? `http://${host}` : `https://${SAVE_HOST_DEFAULT}`;
   const canonicalUrl = `${origin}${meta.canonicalPath}`;
 
+  const graph: any[] = [
+    {
+      '@type': 'WebSite',
+      '@id': `${origin}/#website`,
+      name: 'TwingSave',
+      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'TikTok No Watermark Downloader'],
+      url: `${origin}/`,
+      inLanguage: ['en', 'bn-BD'],
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${canonicalUrl}#app`,
+      name: meta.title,
+      url: canonicalUrl,
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'All',
+      browserRequirements: 'Requires JavaScript',
+      description: meta.description,
+      inLanguage: ['en', 'bn-BD'],
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+    },
+    {
+      '@type': 'HowTo',
+      name: meta.h1,
+      description: meta.description,
+      step: meta.steps.map((s, idx) => ({
+        '@type': 'HowToStep',
+        position: idx + 1,
+        name: s.name,
+        text: s.text,
+      })),
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: meta.faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: f.a,
+        },
+      })),
+    },
+  ];
+
+  if (meta.canonicalPath !== '/') {
+    graph.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+        { '@type': 'ListItem', position: 2, name: meta.h1, item: canonicalUrl },
+      ],
+    });
+  }
+
   const jsonLd = JSON.stringify({
     '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'WebApplication',
-        name: 'TwingSave Video Downloader',
-        url: canonicalUrl,
-        applicationCategory: 'MultimediaApplication',
-        operatingSystem: 'All',
-        description: meta.description,
-        inLanguage: ['en', 'bn-BD'],
-        offers: {
-          '@type': 'Offer',
-          price: '0',
-          priceCurrency: 'USD',
-        },
-      },
-      {
-        '@type': 'FAQPage',
-        mainEntity: [
-          {
-            '@type': 'Question',
-            name: 'How do I download TikTok videos without watermark?',
-            acceptedAnswer: {
-              '@type': 'Answer',
-              text: 'Copy the public TikTok video link, paste it into the TwingSave input box, press Download, and pick the HD No Watermark MP4 option to save it directly.',
-            },
-          },
-          {
-            '@type': 'Question',
-            name: 'Is TwingSave free for Facebook and Instagram video downloads?',
-            acceptedAnswer: {
-              '@type': 'Answer',
-              text: 'Yes. TwingSave is completely free in any mobile or desktop browser with no account registration required for public videos.',
-            },
-          },
-          {
-            '@type': 'Question',
-            name: 'Can I download private videos or group-only posts?',
-            acceptedAnswer: {
-              '@type': 'Answer',
-              text: 'No. TwingSave only supports publicly accessible video links in accordance with user privacy and platform guidelines.',
-            },
-          },
-        ],
-      },
-    ],
+    '@graph': graph,
   });
 
-  const cleanHead = `
+  // Extract ONLY Vite-generated / dev module script, modulepreload, and stylesheet tags
+  // (Never keep any TwingHisabi meta tags, Google AdSense scripts, manifest, or splash loader!)
+  const assetTags: string[] = [];
+  const headMatch = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
+  const searchSource = `${headMatch ? headMatch[1] : ''}\n${html}`;
+
+  const moduleScriptRegex = /<script\b[^>]*type=["']module["'][^>]*>[\s\S]*?<\/script>/gi;
+  const seenTags = new Set<string>();
+  let m: RegExpExecArray | null;
+  while ((m = moduleScriptRegex.exec(searchSource)) !== null) {
+    const tag = m[0].trim();
+    if (!seenTags.has(tag)) {
+      seenTags.add(tag);
+      assetTags.push(tag);
+    }
+  }
+
+  const assetLinkRegex = /<link\b[^>]*rel=["'](?:modulepreload|stylesheet)["'][^>]*>/gi;
+  while ((m = assetLinkRegex.exec(searchSource)) !== null) {
+    const tag = m[0].trim();
+    if (/fonts\.googleapis\.com/i.test(tag)) continue;
+    if (!seenTags.has(tag)) {
+      seenTags.add(tag);
+      assetTags.push(tag);
+    }
+  }
+
+  if (!assetTags.some((t) => /<script\b[^>]*type=["']module["']/i.test(t))) {
+    assetTags.push('<script type="module" src="/src/main.tsx"></script>');
+  }
+
+  const saveFavicon =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230f766e'/%3E%3Cstop offset='100%25' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 15v24m0 0l-10-10m10 10l10-10M18 47h28' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E";
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>${meta.title}</title>
     <meta name="description" content="${meta.description}" />
     <meta name="keywords" content="${meta.keywords}" />
     <link rel="canonical" href="${canonicalUrl}" />
-    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <link rel="alternate" hreflang="x-default" href="${canonicalUrl}" />
+    <link rel="alternate" hreflang="en" href="${canonicalUrl}" />
+    <link rel="alternate" hreflang="bn" href="${canonicalUrl}" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="TwingSave" />
     <meta property="og:url" content="${canonicalUrl}" />
     <meta property="og:title" content="${meta.title}" />
     <meta property="og:description" content="${meta.description}" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="bn_BD" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${meta.title}" />
     <meta name="twitter:description" content="${meta.description}" />
     <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" type="image/svg+xml" href="${saveFavicon}" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous" />
     <script type="application/ld+json">${jsonLd}</script>
     <style>
       html, body { margin: 0; padding: 0; background-color: #f8fafc; color: #0f172a; font-family: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif; }
-    </style>`;
-
-  // Replace entire <head>...</head> to strip Google AdSense & TwingHisabi tags completely
-  const withoutHead = html.replace(/<head[^>]*>[\s\S]*?<\/head>/i, `<head>${cleanHead}\n  </head>`);
-  // Strip TwingHisabi splash loader & noscript content so save subdomain has zero accounting references
-  let result = withoutHead.replace(
-    /<noscript>[\s\S]*?<\/noscript>/i,
-    `<noscript><div style="padding:24px;max-width:720px;margin:24px auto;font-family:system-ui,sans-serif;"><h1>${meta.title}</h1><p>${meta.description}</p></div></noscript>`
-  );
-  // Strip TwingHisabi splash loader block (works in both dev with comments and prod minified HTML)
-  result = result.replace(
-    /(?:<!--\s*Instant pre-loader[\s\S]*?)?<div\s+id="app-instant-loader"[\s\S]*?(?=<script\s+type="module")/i,
-    ''
-  );
-  return result;
+    </style>
+    ${assetTags.join('\n    ')}
+  </head>
+  <body style="margin:0;padding:0;background:#f8fafc;color:#0f172a;">
+    <div id="root"></div>
+    <noscript>
+      <main style="padding:24px;max-width:760px;margin:24px auto;font-family:system-ui,sans-serif;line-height:1.6;">
+        <h1>${meta.h1}</h1>
+        <p>${meta.leadEn}</p>
+        <p>${meta.leadBn}</p>
+        <h2>How to Download</h2>
+        <ol>
+          ${meta.steps.map((s) => `<li><strong>${s.name}:</strong> ${s.text}</li>`).join('')}
+        </ol>
+        <h2>Frequently Asked Questions</h2>
+        ${meta.faqs.map((f) => `<h3>${f.q}</h3><p>${f.a}</p>`).join('')}
+        <nav>
+          <a href="/">Home</a> |
+          <a href="/facebook-video-downloader">Facebook Video Downloader</a> |
+          <a href="/tiktok-video-downloader">TikTok Video Downloader No Watermark</a> |
+          <a href="/instagram-video-downloader">Instagram Reels Downloader</a>
+        </nav>
+      </main>
+    </noscript>
+  </body>
+</html>`;
 }
 
 export function buildSaveRobotsTxt(): string {
