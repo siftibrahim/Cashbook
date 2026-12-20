@@ -93,6 +93,55 @@ const DEFAULT_BOTTOM_BANNER_300X250 = `<script>
 </script>
 <script data-cfasync="false" src="https://bellnewyork.org/22/1b121eb2011df5ec4a116316f6931357"></script>`;
 
+// Dedicated Adsterra banner codes approved for clipsave.twinghisabi.site
+const CLIPSAVE_TOP_BANNER_320X50 = `<script>
+  atOptions = {
+    'key' : '4af4855cefc7ec691e63a2e3caae6ef9',
+    'format' : 'iframe',
+    'height' : 50,
+    'width' : 320,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bellnewyork.org/22/4af4855cefc7ec691e63a2e3caae6ef9"></script>`;
+
+const CLIPSAVE_NATIVE_BANNER = `<script async fetchpriority="high" data-cfasync="false" src="https://bellnewyork.org/21/27625cc9c5f059c125ce65716ca3e966"></script>
+<div id="container-27625cc9c5f059c125ce65716ca3e966"></div>`;
+
+const CLIPSAVE_BOTTOM_BANNER_300X250 = `<script>
+  atOptions = {
+    'key' : '2ca41cbf7f4c7e8189d3c6797e312b5b',
+    'format' : 'iframe',
+    'height' : 250,
+    'width' : 300,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bellnewyork.org/22/2ca41cbf7f4c7e8189d3c6797e312b5b"></script>`;
+
+function isClipSaveHost(rawHost: string): boolean {
+  const host = String(rawHost || '').split(',')[0].trim().toLowerCase().split(':')[0];
+  return host === 'clipsave.twinghisabi.site' || host.startsWith('clipsave.');
+}
+
+function resolveAdSnippetsForHost(rawHost: string, settings: DownloaderSettings) {
+  if (!settings.adsEnabled || settings.adNetwork === 'none') {
+    return { topBannerHtml: '', bottomBannerHtml: '', nativeBannerHtml: '' };
+  }
+  if (isClipSaveHost(rawHost)) {
+    return {
+      topBannerHtml: CLIPSAVE_TOP_BANNER_320X50,
+      bottomBannerHtml: CLIPSAVE_BOTTOM_BANNER_300X250,
+      nativeBannerHtml: CLIPSAVE_NATIVE_BANNER,
+    };
+  }
+  return {
+    topBannerHtml: settings.topBannerHtml || '',
+    bottomBannerHtml: settings.bottomBannerHtml || '',
+    nativeBannerHtml: settings.nativeBannerHtml || '',
+  };
+}
+
 export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
   siteName: 'ClipSave',
   taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
@@ -1289,8 +1338,12 @@ async function extractYouTubeDirect(
  * GET /api/downloader/config
  * Strictly returns ONLY public non-secret configuration for save.twinghisabi.site
  */
-router.get('/config', async (_req: Request, res: Response) => {
+router.get('/config', async (req: Request, res: Response) => {
   const settings = await loadDownloaderSettings();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+  const ads = resolveAdSnippetsForHost(host, settings);
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Vary', 'Host, X-Forwarded-Host');
   return res.json({
     siteName: settings.siteName,
     taglineEn: settings.taglineEn,
@@ -1299,9 +1352,9 @@ router.get('/config', async (_req: Request, res: Response) => {
     downloadInterstitialEnabled:
       settings.adsEnabled && settings.adNetwork !== 'none' && settings.downloadInterstitialEnabled !== false,
     adNetwork: settings.adNetwork,
-    topBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.topBannerHtml || '' : '',
-    bottomBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.bottomBannerHtml || '' : '',
-    nativeBannerHtml: settings.adsEnabled && settings.adNetwork !== 'none' ? settings.nativeBannerHtml || '' : '',
+    topBannerHtml: ads.topBannerHtml,
+    bottomBannerHtml: ads.bottomBannerHtml,
+    nativeBannerHtml: ads.nativeBannerHtml,
     platforms: {
       facebook: settings.facebookEnabled,
       tiktok: settings.tiktokEnabled,
@@ -1337,14 +1390,13 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
   }
 
   const settings = await loadDownloaderSettings();
+  const ads = resolveAdSnippetsForHost(host, settings);
   const snippet =
-    !settings.adsEnabled || settings.adNetwork === 'none'
-      ? ''
-      : slot === 'top' || slot === 'result'
-      ? settings.topBannerHtml || ''
+    slot === 'top' || slot === 'result'
+      ? ads.topBannerHtml
       : slot === 'bottom' || slot === 'popup'
-      ? settings.bottomBannerHtml || ''
-      : settings.nativeBannerHtml || '';
+      ? ads.bottomBannerHtml
+      : ads.nativeBannerHtml;
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, max-age=0');
