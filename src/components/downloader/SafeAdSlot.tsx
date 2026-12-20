@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-export type AdSlotKey = 'top' | 'result' | 'native' | 'bottom';
+export type AdSlotKey = 'top' | 'result' | 'native' | 'wide' | 'bottom';
 
 interface SafeAdSlotProps {
   slotKey: AdSlotKey;

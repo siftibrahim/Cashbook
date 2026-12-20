@@ -38,6 +38,7 @@ interface PublicDownloaderConfig {
   topBannerHtml: string;
   bottomBannerHtml: string;
   nativeBannerHtml: string;
+  wideBannerHtml?: string;
   platforms: {
     facebook: boolean;
     tiktok: boolean;
@@ -994,6 +995,22 @@ export const TwingSaveApp: React.FC = () => {
             })}
           </div>
         </section>
+
+        {/* Wide 468x60 Display Banner — shown on tablet/desktop only so mobile never overflows horizontally */}
+        {config?.adsEnabled && config.adNetwork !== 'none' && config.wideBannerHtml && (
+          <div className="hidden sm:block max-w-4xl mx-auto px-4 sm:px-6">
+            <SafeAdSlot
+              slotKey="wide"
+              htmlSnippet={config.wideBannerHtml}
+              slotLabel="Sponsored"
+              minHeight={64}
+              maxWidth={500}
+              isStandalone={isSubdomain}
+              renderMode="iframe"
+              className="pb-10"
+            />
+          </div>
+        )}
 
         {/* Ad Slot 3 — Bottom 300x250 Medium Rectangle above footer (auto-collapses to 0px when no ad loads) */}
         {config?.adsEnabled && config.adNetwork !== 'none' && config.bottomBannerHtml && (

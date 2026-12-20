@@ -119,6 +119,17 @@ const CLIPSAVE_BOTTOM_BANNER_300X250 = `<script>
 </script>
 <script data-cfasync="false" src="https://bellnewyork.org/22/2ca41cbf7f4c7e8189d3c6797e312b5b"></script>`;
 
+const CLIPSAVE_WIDE_BANNER_468X60 = `<script>
+  atOptions = {
+    'key' : '71002b7a82994a73deed8521b69c8c7d',
+    'format' : 'iframe',
+    'height' : 60,
+    'width' : 468,
+    'params' : {}
+  };
+</script>
+<script data-cfasync="false" src="https://bellnewyork.org/22/71002b7a82994a73deed8521b69c8c7d"></script>`;
+
 function isClipSaveHost(rawHost: string): boolean {
   const host = String(rawHost || '').split(',')[0].trim().toLowerCase().split(':')[0];
   return host === 'clipsave.twinghisabi.site' || host.startsWith('clipsave.');
@@ -126,19 +137,21 @@ function isClipSaveHost(rawHost: string): boolean {
 
 function resolveAdSnippetsForHost(rawHost: string, settings: DownloaderSettings) {
   if (!settings.adsEnabled || settings.adNetwork === 'none') {
-    return { topBannerHtml: '', bottomBannerHtml: '', nativeBannerHtml: '' };
+    return { topBannerHtml: '', bottomBannerHtml: '', nativeBannerHtml: '', wideBannerHtml: '' };
   }
   if (isClipSaveHost(rawHost)) {
     return {
       topBannerHtml: CLIPSAVE_TOP_BANNER_320X50,
       bottomBannerHtml: CLIPSAVE_BOTTOM_BANNER_300X250,
       nativeBannerHtml: CLIPSAVE_NATIVE_BANNER,
+      wideBannerHtml: CLIPSAVE_WIDE_BANNER_468X60,
     };
   }
   return {
     topBannerHtml: settings.topBannerHtml || '',
     bottomBannerHtml: settings.bottomBannerHtml || '',
     nativeBannerHtml: settings.nativeBannerHtml || '',
+    wideBannerHtml: '',
   };
 }
 
@@ -1355,6 +1368,7 @@ router.get('/config', async (req: Request, res: Response) => {
     topBannerHtml: ads.topBannerHtml,
     bottomBannerHtml: ads.bottomBannerHtml,
     nativeBannerHtml: ads.nativeBannerHtml,
+    wideBannerHtml: ads.wideBannerHtml,
     platforms: {
       facebook: settings.facebookEnabled,
       tiktok: settings.tiktokEnabled,
@@ -1385,7 +1399,7 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
   }
 
   const slot = String(req.query.slot || '').toLowerCase();
-  if (!['top', 'result', 'popup', 'bottom', 'native'].includes(slot)) {
+  if (!['top', 'result', 'popup', 'bottom', 'native', 'wide'].includes(slot)) {
     return res.status(400).send('Invalid slot');
   }
 
@@ -1394,6 +1408,8 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
   const snippet =
     slot === 'top' || slot === 'result'
       ? ads.topBannerHtml
+      : slot === 'wide'
+      ? ads.wideBannerHtml
       : slot === 'bottom' || slot === 'popup'
       ? ads.bottomBannerHtml
       : ads.nativeBannerHtml;
@@ -1408,7 +1424,8 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
     return res.send('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
   }
 
-  const expectedMinH = slot === 'top' || slot === 'result' ? 50 : slot === 'bottom' || slot === 'popup' ? 250 : 120;
+  const expectedMinH =
+    slot === 'top' || slot === 'result' ? 50 : slot === 'wide' ? 60 : slot === 'bottom' || slot === 'popup' ? 250 : 120;
   const safeSlotJson = JSON.stringify(slot);
 
   return res.send(`<!doctype html>
