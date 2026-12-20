@@ -63,6 +63,7 @@ import { LiveDbViewerTab } from './LiveDbViewerTab';
 import { DashboardBannersTab } from './DashboardBannersTab';
 import { PlatformControlTab } from './PlatformControlTab';
 import { AdminUserHistoryTab } from './AdminUserHistoryTab';
+import { VisitorAnalyticsTab } from './VisitorAnalyticsTab';
 import {
   LayoutDashboard,
   Users,
@@ -85,6 +86,7 @@ import {
   MessageSquare,
   MessageCircle,
   Sliders,
+  Globe,
 } from 'lucide-react';
 
 interface AdminPanelProps {
@@ -227,6 +229,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       icon: Sliders,
       badge: 'সুপার',
       badgeColor: 'bg-amber-500 text-slate-950 font-black',
+      isAllowed: isSuperAdmin,
+      isSuperOnly: true,
+    },
+    {
+      id: 'visitor_analytics',
+      label: 'ভিজিটর ও দেশ ট্র্যাকিং',
+      icon: Globe,
+      badge: 'সুপার',
+      badgeColor: 'bg-teal-400 text-slate-950 font-black',
       isAllowed: isSuperAdmin,
       isSuperOnly: true,
     },
@@ -527,6 +538,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               onShowToast={showToast}
               onImpersonateSuccess={onImpersonateSuccess}
             />
+          )}
+
+          {activeTab === 'visitor_analytics' && isSuperAdmin && (
+            <VisitorAnalyticsTab onShowToast={showToast} />
           )}
 
           {activeTab === 'users' && (

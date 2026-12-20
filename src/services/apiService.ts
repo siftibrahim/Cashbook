@@ -1894,6 +1894,33 @@ export const adminApi = {
     if (params.userId) qs.set('userId', params.userId);
     return await apiRequest(`/admin/user-history/by-phone?${qs.toString()}`);
   },
+
+  async getVisitorAnalytics(params?: {
+    app?: 'all' | 'twinghisabi' | 'twingsave';
+    range?: 'today' | '7d' | '30d' | '3m';
+    search?: string;
+    limit?: number;
+  }): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params?.app) qs.set('app', params.app);
+    if (params?.range) qs.set('range', params.range);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    return await apiRequest(`/admin/visitor-analytics?${qs.toString()}`);
+  },
+
+  async cleanupVisitorAnalytics(): Promise<{
+    ok: boolean;
+    oldestKeptMonth: string;
+    keptMonths: string[];
+    deletedStatsCount: number;
+    deletedLogsCount: number;
+    cleanedAt: number;
+  }> {
+    return await apiRequest('/admin/visitor-analytics/cleanup', {
+      method: 'POST',
+    });
+  },
 };
 
 // ---------------- USER SMS API ----------------

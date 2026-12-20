@@ -82,6 +82,8 @@ export const COLLECTIONS = {
   TRUSTED_DEVICES: 'trusted_devices',
   MEDIA_STORAGE: 'media_storage',
   FIELD_OFFICERS: 'field_officers',
+  VISITOR_DAILY_STATS: 'visitor_daily_stats',
+  VISITOR_LOGS: 'visitor_logs',
 } as const;
 
 export const ALL_COLLECTION_NAMES: string[] = Object.values(COLLECTIONS);

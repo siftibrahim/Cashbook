@@ -237,6 +237,14 @@ service cloud.firestore {
       allow delete: if isValidId(officerId) && (isAdmin() || (isSignedIn() && resource.data.ownerUserId == request.auth.uid));
     }
 
+    match /visitor_daily_stats/{statId} {
+      allow read, write: if isValidId(statId) && isAdmin();
+    }
+
+    match /visitor_logs/{logId} {
+      allow read, write: if isValidId(logId) && isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -55,6 +55,10 @@ import {
   isSandboxAccountId,
   isSandboxAccountRecord,
 } from '../services/superAdminSandboxService';
+import {
+  getVisitorAnalyticsReport,
+  cleanupOldVisitorData,
+} from '../services/visitorAnalyticsService';
 
 const router = Router();
 
@@ -3758,6 +3762,55 @@ router.get('/user-history/by-phone', async (req: AuthenticatedRequest, res: Resp
   } catch (err: any) {
     console.error('Admin user-history by-phone error:', err);
     return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/admin/visitor-analytics (Super Admin ONLY)
+ * Returns daily visitor counts, unique visitors, country breakdown, device split,
+ * 3-month rolling window summary, and recent visitor IP logs for both TwingHisabi and TwingSave.
+ */
+router.get('/visitor-analytics', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const appParam = String(req.query.app || 'all').toLowerCase();
+    const rangeParam = String(req.query.range || '7d').toLowerCase();
+    const search = String(req.query.search || '').slice(0, 80);
+    const limit = Number(req.query.limit || 120);
+
+    const report = await getVisitorAnalyticsReport({
+      app: appParam === 'twinghisabi' || appParam === 'twingsave' ? appParam : 'all',
+      range: rangeParam === 'today' || rangeParam === '7d' || rangeParam === '30d' || rangeParam === '3m' ? rangeParam : '7d',
+      search,
+      limit,
+    });
+    return res.json(report);
+  } catch (err: any) {
+    console.error('Admin visitor-analytics error:', err);
+    return res.status(500).json({ error: err?.message || 'ভিজিটর ডাটা লোড করতে সমস্যা হয়েছে।' });
+  }
+});
+
+/**
+ * POST /api/admin/visitor-analytics/cleanup (Super Admin ONLY)
+ * Manually triggers rolling 3-month retention cleanup (drops oldest month(s) outside latest 3).
+ */
+router.post('/visitor-analytics/cleanup', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await cleanupOldVisitorData();
+    await recordAdminAuditLog({
+      action: 'VISITOR_ANALYTICS_CLEANUP',
+      adminEmail: req.user?.email || 'super_admin',
+      targetEntity: 'system',
+      targetId: 'visitor_analytics',
+      details: `Kept months: ${result.keptMonths.join(', ')} | Deleted stats: ${result.deletedStatsCount}, logs: ${result.deletedLogsCount}`,
+    }).catch(() => {});
+    return res.json({
+      ok: true,
+      ...result,
+    });
+  } catch (err: any) {
+    console.error('Admin visitor-analytics cleanup error:', err);
+    return res.status(500).json({ error: err?.message || 'পুরোনো ডাটা পরিষ্কার করতে সমস্যা হয়েছে।' });
   }
 });
 

@@ -3,8 +3,11 @@ import {createRoot} from 'react-dom/client';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import './index.css';
 import { isSaveDownloaderRuntime } from './utils/saveSubdomain';
+import { trackPageVisit } from './utils/visitorTracker';
 
 const isSaveMode = isSaveDownloaderRuntime();
+// Record daily visit asynchronously (never blocks initial render)
+trackPageVisit(isSaveMode ? 'twingsave' : 'twinghisabi');
 
 function dismissInstantLoader() {
   try {

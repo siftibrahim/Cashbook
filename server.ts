@@ -25,6 +25,8 @@ import smsRoutes from './server/routes/smsRoutes';
 import mediaRoutes from './server/routes/mediaRoutes';
 import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import downloaderRoutes from './server/routes/downloaderRoutes';
+import visitorRoutes from './server/routes/visitorRoutes';
+import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
   transformHtmlForSaveSubdomain,
@@ -168,6 +170,17 @@ async function startServer() {
     .catch((err) => console.error('⚠️ Firestore bootstrap warning:', err))
     .finally(() => {
       SubscriptionEngine.start();
+      // Rolling 3-month visitor analytics retention cleanup (drops oldest month automatically)
+      setTimeout(() => {
+        cleanupOldVisitorData().catch((err) =>
+          console.warn('⚠️ Initial visitor cleanup warning:', err?.message || err)
+        );
+      }, 15000).unref?.();
+      setInterval(() => {
+        cleanupOldVisitorData().catch((err) =>
+          console.warn('⚠️ Scheduled visitor cleanup warning:', err?.message || err)
+        );
+      }, 6 * 60 * 60 * 1000).unref?.();
     });
 
   // Real-time Server-Sent Events (SSE) endpoint (Strictly authenticated)
@@ -228,6 +241,7 @@ async function startServer() {
   app.use('/api/media', mediaRoutes);
   app.use('/api/field-officers', fieldOfficerRoutes);
   app.use('/api/downloader', downloaderRoutes);
+  app.use('/api/analytics', visitorRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {

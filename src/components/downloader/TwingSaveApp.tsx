@@ -23,6 +23,7 @@ import {
   isSaveDownloaderHostname,
 } from '../../utils/saveSubdomain';
 import { SafeAdSlot } from './SafeAdSlot';
+import { trackPageVisit } from '../../utils/visitorTracker';
 
 type Lang = 'bn' | 'en';
 type LegalModalType = 'privacy' | 'terms' | 'dmca' | null;
@@ -188,12 +189,13 @@ export const TwingSaveApp: React.FC = () => {
   const handleSelectPlatform = (next: DownloaderPlatform) => {
     setPlatform(next);
     setErrorMsg('');
+    const targetPath = getPathForPlatform(next, isSubdomain);
     if (typeof window !== 'undefined' && window.history?.pushState) {
-      const targetPath = getPathForPlatform(next, isSubdomain);
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
     }
+    trackPageVisit('twingsave', targetPath);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 

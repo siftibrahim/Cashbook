@@ -377,6 +377,47 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["id", "ownerUserId", "name", "phone", "status"]
+    },
+    "VisitorDailyStat": {
+      "title": "VisitorDailyStat",
+      "description": "Aggregated daily visit, unique visitor, country, device, and page counters per app (3-month rolling window)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "monthKey": { "type": "string", "maxLength": 7 },
+        "app": { "type": "string", "enum": ["twinghisabi", "twingsave"] },
+        "totalVisits": { "type": "number" },
+        "uniqueVisitors": { "type": "number" },
+        "countries": { "type": "object" },
+        "countryVisits": { "type": "object" },
+        "devices": { "type": "object" },
+        "pages": { "type": "object" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "dateKey", "monthKey", "app", "totalVisits", "uniqueVisitors"]
+    },
+    "VisitorLog": {
+      "title": "VisitorLog",
+      "description": "Daily deduplicated visitor record per app with IP, country, device, and click count (3-month rolling window)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "monthKey": { "type": "string", "maxLength": 7 },
+        "app": { "type": "string", "enum": ["twinghisabi", "twingsave"] },
+        "ip": { "type": "string", "maxLength": 64 },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "countryName": { "type": "string", "maxLength": 80 },
+        "deviceType": { "type": "string", "enum": ["mobile", "desktop", "tablet"] },
+        "browser": { "type": "string", "maxLength": 40 },
+        "os": { "type": "string", "maxLength": 40 },
+        "lastPath": { "type": "string", "maxLength": 140 },
+        "visitCount": { "type": "number" },
+        "firstVisitAt": { "type": "number" },
+        "lastVisitAt": { "type": "number" }
+      },
+      "required": ["id", "dateKey", "monthKey", "app", "ip", "countryCode", "visitCount", "lastVisitAt"]
     }
   },
   "firestore": {
@@ -400,6 +441,8 @@
     "/admin_activity_logs/{logId}": { "schema": { "$ref": "#/entities/AdminActivityLog" }, "description": "Admin audit logs" },
     "/password_reset_otps/{otpId}": { "schema": { "$ref": "#/entities/PasswordResetOtp" }, "description": "OTP verification codes" },
     "/trusted_devices/{deviceId}": { "schema": { "$ref": "#/entities/TrustedDevice" }, "description": "Trusted admin/staff devices" },
-    "/media_storage/{mediaId}": { "schema": { "$ref": "#/entities/MediaItem" }, "description": "Uploaded shop/profile media" }
+    "/media_storage/{mediaId}": { "schema": { "$ref": "#/entities/MediaItem" }, "description": "Uploaded shop/profile media" },
+    "/visitor_daily_stats/{statId}": { "schema": { "$ref": "#/entities/VisitorDailyStat" }, "description": "Daily aggregated visitor stats for TwingHisabi and TwingSave" },
+    "/visitor_logs/{logId}": { "schema": { "$ref": "#/entities/VisitorLog" }, "description": "Daily deduplicated visitor IP & country logs (3-month rolling window)" }
   }
 }

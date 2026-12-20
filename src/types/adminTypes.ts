@@ -550,7 +550,8 @@ export type AdminTab =
   | 'app_update'
   | 'live_db_viewer'
   | 'data_management'
-  | 'activity_logs';
+  | 'activity_logs'
+  | 'visitor_analytics';
 
 export interface AdminHistoryTransactionItem {
   id: string;
@@ -691,6 +692,84 @@ export interface SystemDiagnosticsReport {
   };
   issues: SystemDiagnosticIssue[];
 }
+
+export interface VisitorAnalyticsDailyPoint {
+  dateKey: string;
+  twinghisabiVisits: number;
+  twinghisabiUnique: number;
+  twingsaveVisits: number;
+  twingsaveUnique: number;
+  totalVisits: number;
+  totalUnique: number;
+}
+
+export interface VisitorAnalyticsMonthTotal {
+  monthKey: string;
+  twinghisabiVisits: number;
+  twinghisabiUnique: number;
+  twingsaveVisits: number;
+  twingsaveUnique: number;
+  totalVisits: number;
+  totalUnique: number;
+}
+
+export interface VisitorAnalyticsCountryItem {
+  countryCode: string;
+  countryName: string;
+  unique: number;
+  visits: number;
+}
+
+export interface VisitorAnalyticsLogItem {
+  id: string;
+  dateKey: string;
+  monthKey: string;
+  app: 'twinghisabi' | 'twingsave';
+  ip: string;
+  countryCode: string;
+  countryName: string;
+  deviceType: 'mobile' | 'desktop' | 'tablet';
+  browser: string;
+  os: string;
+  lastPath: string;
+  visitCount: number;
+  firstVisitAt: number;
+  lastVisitAt: number;
+}
+
+export interface VisitorAnalyticsReport {
+  retention: {
+    currentMonth: string;
+    oldestKeptMonth: string;
+    keptMonths: string[];
+    retainedMonthsCount: number;
+    lastCleanupAt: number;
+  };
+  summary: {
+    todayKey: string;
+    todayVisits: number;
+    todayUnique: number;
+    todayTwingHisabiVisits: number;
+    todayTwingHisabiUnique: number;
+    todayTwingSaveVisits: number;
+    todayTwingSaveUnique: number;
+    rangeVisits: number;
+    rangeUnique: number;
+    rangeTwingHisabiVisits: number;
+    rangeTwingHisabiUnique: number;
+    rangeTwingSaveVisits: number;
+    rangeTwingSaveUnique: number;
+    countryCount: number;
+    totalCountriesIncludingUnknown: number;
+  };
+  monthTotals: VisitorAnalyticsMonthTotal[];
+  dailySeries: VisitorAnalyticsDailyPoint[];
+  countries: VisitorAnalyticsCountryItem[];
+  devices: { mobile: number; desktop: number; tablet: number };
+  topPaths: Array<{ pathKey: string; label: string; count: number }>;
+  recentVisitors: VisitorAnalyticsLogItem[];
+}
+
 
 
 
