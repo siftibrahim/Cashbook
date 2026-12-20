@@ -110,7 +110,7 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
     description:
       'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
     keywords:
-      'fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, ig video download, save.twinghisabi, save.twinghisabi.site, twingsave, online video downloader, free video downloader hd, mp4 video download, reels downloader, video saver online, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
+      'twingsave, savetwing, save twing, save.twinghisabi, save.twinghisabi.site, fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, ig video download, online video downloader, free video downloader hd, mp4 video download, reels downloader, video saver online, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
     canonicalPath: '/',
     h1: 'TwingSave – Free FB, TikTok & Instagram Video Download Online',
     leadEn: 'save.twinghisabi.site (TwingSave) is a free online video downloader for FB download, Facebook video download in HD, TikTok download without watermark (MP4 & MP3), and Instagram video download for public Reels.',
@@ -146,13 +146,13 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       '@type': 'Organization',
       '@id': `${origin}/#organization`,
       name: 'TwingSave',
-      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi'],
+      alternateName: ['SaveTwing', 'TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi'],
       url: `${origin}/`,
       logo: {
         '@type': 'ImageObject',
-        url: ogImageUrl,
-        width: 1200,
-        height: 675,
+        url: `${origin}/twingsave-icon-512.png`,
+        width: 512,
+        height: 512,
         caption: 'TwingSave – Free Online Video Downloader',
       },
     },
@@ -160,7 +160,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: 'TwingSave',
-      alternateName: ['TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi', 'TikTok No Watermark Downloader'],
+      alternateName: ['SaveTwing', 'TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi', 'TikTok No Watermark Downloader'],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
       publisher: { '@id': `${origin}/#organization` },
@@ -266,9 +266,6 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     assetTags.push('<script type="module" src="/src/main.tsx"></script>');
   }
 
-  const saveFavicon =
-    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230f766e'/%3E%3Cstop offset='100%25' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M32 15v24m0 0l-10-10m10 10l10-10M18 47h28' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E";
-
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -307,7 +304,12 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     <meta name="twitter:image" content="${ogImageUrl}" />
     <meta name="twitter:image:alt" content="${meta.title}" />
     <meta name="theme-color" content="#0f172a" />
-    <link rel="icon" type="image/svg+xml" href="${saveFavicon}" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/twingsave-icon-48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/twingsave-icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/twingsave-icon-512.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/twingsave-icon-192.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous" />
@@ -347,10 +349,17 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
 export function buildSaveRobotsTxt(): string {
   return `User-agent: Googlebot
 Allow: /
+Allow: /favicon.ico
+Allow: /twingsave-icon-48.png
+Allow: /twingsave-icon-192.png
+Allow: /twingsave-icon-512.png
 Allow: /twingsave-og.jpg
 Disallow: /api/
 
 User-agent: Googlebot-Image
+Allow: /twingsave-icon-48.png
+Allow: /twingsave-icon-192.png
+Allow: /twingsave-icon-512.png
 Allow: /twingsave-og.jpg
 Disallow: /api/
 

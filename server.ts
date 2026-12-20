@@ -90,6 +90,21 @@ async function startServer() {
     return next();
   });
 
+  // Serve dedicated TwingSave favicons on save.twinghisabi.site (so Google Search shows TwingSave's own icon)
+  app.get(['/favicon.ico', '/apple-touch-icon.png'], (req, res, next) => {
+    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
+      const iconFile = req.path === '/favicon.ico' ? 'twingsave-favicon.ico' : 'twingsave-icon-192.png';
+      const candidateProd = path.join(process.cwd(), 'dist', iconFile);
+      const candidatePub = path.join(process.cwd(), 'public', iconFile);
+      const fullPath = fs.existsSync(candidateProd) ? candidateProd : candidatePub;
+      if (fs.existsSync(fullPath)) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.status(200).sendFile(fullPath);
+      }
+    }
+    return next();
+  });
+
   app.get(['/ads.txt', '/app-ads.txt'], async (req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('X-Content-Type-Options', 'nosniff');
