@@ -1732,15 +1732,17 @@ router.put('/ad-settings', async (req: AuthenticatedRequest, res: Response) => {
 });
 
 /**
- * 15b. Standalone TwingSave (save.twinghisabi.site) Adsterra/Monetag & Downloader Settings (Admin)
+ * 15b. Standalone ClipSave (clipsave.twinghisabi.site) Adsterra/Monetag & Downloader Settings (Admin)
  */
 router.get('/downloader-settings', async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const stored = await getSystemConfig<any>('system_downloader_settings');
     const rawKey = String(stored?.rapidApiKey || '').trim();
+    const rawSiteName = String(stored?.siteName || '').trim();
+    const siteName = !rawSiteName || rawSiteName.toLowerCase() === 'twingsave' ? 'ClipSave' : rawSiteName;
     return res.json({
       settings: {
-        siteName: String(stored?.siteName || 'TwingSave'),
+        siteName,
         taglineEn: String(stored?.taglineEn || 'Free HD video downloader — fast, clean, and no watermark.'),
         taglineBn: String(stored?.taglineBn || 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।'),
         adsEnabled: stored?.adsEnabled !== false,
@@ -1796,7 +1798,7 @@ router.put('/downloader-settings', async (req: AuthenticatedRequest, res: Respon
     const finalRapidApiKey = incomingKey || String(existing.rapidApiKey || '').trim();
 
     const saved = {
-      siteName: String(raw.siteName || 'TwingSave').trim().slice(0, 60),
+      siteName: String(raw.siteName || 'ClipSave').trim().slice(0, 60),
       taglineEn: String(raw.taglineEn || '').trim().slice(0, 220),
       taglineBn: String(raw.taglineBn || '').trim().slice(0, 260),
       adsEnabled: raw.adsEnabled !== false,
@@ -1824,12 +1826,12 @@ router.put('/downloader-settings', async (req: AuthenticatedRequest, res: Respon
       action: 'UPDATE_DOWNLOADER_SETTINGS',
       targetEntity: 'DownloaderSettings',
       targetId: 'system_downloader_settings',
-      targetName: 'TwingSave (save.twinghisabi.site)',
+      targetName: 'ClipSave (clipsave.twinghisabi.site)',
       details: `সাবডোমেন সেটিংস আপডেট (নেটওয়ার্ক: ${saved.adNetwork}, অ্যাড: ${saved.adsEnabled ? 'চালু' : 'বন্ধ'}, YouTube: ${saved.youtubeEnabled ? 'চালু' : 'বন্ধ'})`,
     });
 
     return res.json({
-      message: '✅ TwingSave সেটিংস সংরক্ষিত হয়েছে!',
+      message: '✅ ClipSave সেটিংস সংরক্ষিত হয়েছে!',
       settings: {
         ...saved,
         rapidApiKey: undefined,

@@ -33,6 +33,7 @@ export const RESERVED_SUBDOMAINS = new Set([
   'centralmarketplace',
   'marketplace',
   'save',
+  'clipsave',
   'dl',
 ]);
 

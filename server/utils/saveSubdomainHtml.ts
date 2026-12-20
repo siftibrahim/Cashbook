@@ -1,9 +1,10 @@
 /**
- * Standalone HTML / SEO Head / Robots / Sitemap helpers for save.twinghisabi.site
+ * Standalone HTML / SEO Head / Robots / Sitemap helpers for clipsave.twinghisabi.site
+ * (Also continues serving legacy save.twinghisabi.site with canonical pointing to clipsave.twinghisabi.site)
  * Ensures complete separation from TwingHisabi accounting software and Google AdSense.
  */
 
-export const SAVE_HOST_DEFAULT = (process.env.SAVE_SUBDOMAIN_HOST || 'save.twinghisabi.site').toLowerCase().trim();
+export const SAVE_HOST_DEFAULT = (process.env.SAVE_SUBDOMAIN_HOST || 'clipsave.twinghisabi.site').toLowerCase().trim();
 
 export function isSaveDownloaderRequestHost(rawHost: string): boolean {
   const host = String(rawHost || '')
@@ -14,14 +15,17 @@ export function isSaveDownloaderRequestHost(rawHost: string): boolean {
   if (!host) return false;
   return (
     host === SAVE_HOST_DEFAULT ||
+    host === 'clipsave.twinghisabi.site' ||
     host === 'save.twinghisabi.site' ||
     host === 'dl.twinghisabi.site' ||
+    host.startsWith('clipsave.') ||
     host.startsWith('save.') ||
     host.startsWith('dl.')
   );
 }
 
 interface SeoMeta {
+  siteName: string;
   title: string;
   description: string;
   keywords: string;
@@ -38,22 +42,23 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('facebook') || clean === '/fb-downloader') {
     return {
-      title: 'FB Video Download – Facebook Video Downloader HD',
+      siteName: 'Video Downloader',
+      title: 'Facebook Video Downloader Online - Download Facebook Videos',
       description:
-        'Fast FB download & Facebook video download online in HD/SD MP4. Save Facebook Reels, Watch & fb.watch clips free with no login.',
+        'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free.',
       keywords:
-        'fb download, fb video download, facebook video download, facebook video downloader, fb reels download, facebook reels download, download facebook video hd, fb watch download, fdown, fb mp4 download, ফেসবুক ভিডিও ডাউনলোড, ফেসবুক রিলস ডাউনলোড',
+        'clipsave, clipsave.twinghisabi.site, fb download, fb video download, facebook video download, facebook video downloader, fb reels download, facebook reels download, download facebook video hd, fb watch download, fdown, fb mp4 download, ফেসবুক ভিডিও ডাউনলোড, ফেসবুক রিলস ডাউনলোড',
       canonicalPath: '/facebook-video-downloader',
-      h1: 'Facebook Video Downloader – Free FB Video Download HD',
-      leadEn: 'Use TwingSave for fast FB download and Facebook video download from any public post, Watch clip, fb.watch link, or Facebook Reel in HD or SD MP4.',
+      h1: 'Facebook Video Downloader Online - Download Facebook Videos',
+      leadEn: 'Use ClipSave for fast FB download and Facebook video download from any public post, Watch clip, fb.watch link, or Facebook Reel in HD or SD MP4.',
       leadBn: 'যেকোনো পাবলিক Facebook ভিডিও, Watch, fb.watch বা Reels লিংক পেস্ট করে একদম ফ্রি HD বা SD কোয়ালিটিতে FB video download করুন।',
       steps: [
         { name: 'Copy Facebook Video Link', text: 'Open Facebook, tap Share on any public video or Reel, and choose Copy Link.' },
-        { name: 'Paste on TwingSave', text: 'Paste the copied link in the input bar on save.twinghisabi.site/facebook-video-downloader and press Download.' },
+        { name: 'Paste on ClipSave', text: `Paste the copied link in the input bar on ${SAVE_HOST_DEFAULT}/facebook-video-downloader and press Download.` },
         { name: 'Save HD or SD MP4', text: 'Select Download Video in HD or Normal Quality to save the MP4 file directly to your device.' },
       ],
       faqs: [
-        { q: 'How do I do FB video download in HD on mobile?', a: 'Copy the public Facebook video or Reel link, paste it into TwingSave, tap Download, and pick the HD MP4 option to save it directly to your phone gallery.' },
+        { q: 'How do I do FB video download in HD on mobile?', a: 'Copy the public Facebook video or Reel link, paste it into ClipSave, tap Download, and pick the HD MP4 option to save it directly to your phone gallery.' },
         { q: 'ফেসবুক রিলস ও ভিডিও ডাউনলোড করতে কি অ্যাপ লাগে?', a: 'না, কোনো অ্যাপ বা লগইন ছাড়াই Android, iPhone ও কম্পিউটারের Chrome ব্রাউজার থেকে সরাসরি ডাউনলোড করা যায়।' },
       ],
     };
@@ -61,22 +66,23 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('tiktok') || clean === '/tt-downloader') {
     return {
-      title: 'TikTok Video Download – No Watermark HD & MP3',
+      siteName: 'Video Downloader',
+      title: 'TikTok Video Downloader Online - No Watermark HD & MP3',
       description:
-        'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast, clean, works on mobile & PC.',
+        'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC.',
       keywords:
-        'tiktok download, tiktok video download, tiktok video downloader, tiktok download without watermark, tiktok no watermark, save tiktok hd, tiktok mp3 download, ssstik, snaptik, tt video download, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
+        'clipsave, clipsave.twinghisabi.site, tiktok download, tiktok video download, tiktok video downloader, tiktok download without watermark, tiktok no watermark, save tiktok hd, tiktok mp3 download, ssstik, snaptik, tt video download, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
       canonicalPath: '/tiktok-video-downloader',
-      h1: 'TikTok Video Download Without Watermark (HD MP4 & MP3)',
-      leadEn: 'Fast TikTok download and TikTok video download without watermark in crisp HD MP4 and original MP3 audio free online.',
+      h1: 'TikTok Video Downloader Online - No Watermark HD & MP3',
+      leadEn: 'Fast TikTok download and TikTok video download without watermark in crisp HD MP4 and original MP3 audio free online on ClipSave.',
       leadBn: 'লোগো ও ওয়াটারমার্ক ছাড়াই যেকোনো পাবলিক TikTok ভিডিও HD MP4 এবং আলাদা MP3 অডিও ডাউনলোড করুন।',
       steps: [
         { name: 'Copy TikTok Link', text: 'Open TikTok, tap Share on any public video, and tap Copy Link.' },
-        { name: 'Paste in TwingSave', text: 'Paste the URL into TwingSave TikTok Downloader and tap Download.' },
+        { name: 'Paste in ClipSave', text: 'Paste the URL into ClipSave TikTok Downloader and tap Download.' },
         { name: 'Download Without Watermark', text: 'Choose HD Video (No Watermark) MP4 or Original Audio MP3 to save immediately.' },
       ],
       faqs: [
-        { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok link, paste it into TwingSave, press Download, and select HD Video (No Watermark) MP4.' },
+        { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok link, paste it into ClipSave, press Download, and select HD Video (No Watermark) MP4.' },
         { q: 'টিকটক ভিডিওর শুধু অডিও (MP3) ডাউনলোড করা যাবে?', a: 'হ্যাঁ, ভিডিও লিংক পেস্ট করলে ওয়াটারমার্ক ছাড়া MP4-এর পাশাপাশি Original Audio MP3 অপশনও দেখাবে।' },
       ],
     };
@@ -84,52 +90,54 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('instagram') || clean === '/ig-downloader') {
     return {
-      title: 'Instagram Video Download – IG Reels Downloader HD',
+      siteName: 'Video Downloader',
+      title: 'Instagram Video Downloader Online - Download IG Reels HD',
       description:
         'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login.',
       keywords:
-        'instagram video download, instagram download, instagram reels download, ig video download, ig reels downloader, save instagram video hd, insta video download, insta reels download, ইনস্টাগ্রাম ভিডিও ডাউনলোড, ইনস্টাগ্রাম রিলস ডাউনলোড',
+        'clipsave, clipsave.twinghisabi.site, instagram video download, instagram download, instagram reels download, ig video download, ig reels downloader, save instagram video hd, insta video download, insta reels download, ইনস্টাগ্রাম ভিডিও ডাউনলোড, ইনস্টাগ্রাম রিলস ডাউনলোড',
       canonicalPath: '/instagram-video-downloader',
-      h1: 'Instagram Video Download & Reels Downloader HD',
-      leadEn: 'Fast Instagram video download to save public Instagram Reels and video posts cleanly in HD MP4 from any browser.',
+      h1: 'Instagram Video Downloader Online - Download IG Reels HD',
+      leadEn: 'Fast Instagram video download on ClipSave to save public Instagram Reels and video posts cleanly in HD MP4 from any browser.',
       leadBn: 'পাবলিক Instagram Reels ও ভিডিও পোস্ট কোনো অ্যাপ ছাড়াই সরাসরি গ্যালারিতে HD MP4-এ সেভ করুন।',
       steps: [
         { name: 'Copy Instagram Reel Link', text: 'Tap the Share or three-dot icon on a public Instagram Reel or video and copy the link.' },
-        { name: 'Paste into TwingSave', text: 'Paste the Instagram link above and click Download.' },
+        { name: 'Paste into ClipSave', text: 'Paste the Instagram link above and click Download.' },
         { name: 'Save HD Video', text: 'Tap Save to download the Reel MP4 directly to your phone or computer.' },
       ],
       faqs: [
-        { q: 'Can I save Instagram Reels without watermark?', a: 'Yes, public Instagram Reels downloaded through TwingSave are saved directly as clean HD MP4 files.' },
+        { q: 'Can I save Instagram Reels without watermark?', a: 'Yes, public Instagram Reels downloaded through ClipSave are saved directly as clean HD MP4 files.' },
         { q: 'প্রাইভেট ইনস্টাগ্রাম অ্যাকাউন্টের ভিডিও কি নামানো যাবে?', a: 'না, প্রাইভেসি নীতিমালা মেনে শুধুমাত্র পাবলিক ভিডিও ও রিলস ডাউনলোড করা যায়।' },
       ],
     };
   }
 
   return {
-    title: 'TwingSave – FB, TikTok & Instagram Video Download',
+    siteName: 'Video Downloader',
+    title: 'ClipSave: Free Online Video Downloader',
     description:
-      'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
+      'ClipSave is an all-in-one online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels. Free, fast, HD MP4.',
     keywords:
-      'twingsave, savetwing, save twing, save.twinghisabi, save.twinghisabi.site, fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, ig video download, online video downloader, free video downloader hd, mp4 video download, reels downloader, video saver online, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
+      'video downloader, online video downloader, free online video downloader, clipsave, clip save, clipsave.twinghisabi.site, fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, ig video download, mp4 video download, reels downloader, video saver online, ভিডিও ডাউনলোডার, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
     canonicalPath: '/',
-    h1: 'TwingSave – Free FB, TikTok & Instagram Video Download Online',
-    leadEn: 'save.twinghisabi.site (TwingSave) is a free online video downloader for FB download, Facebook video download in HD, TikTok download without watermark (MP4 & MP3), and Instagram video download for public Reels.',
+    h1: 'ClipSave: Free Online Video Downloader',
+    leadEn: 'ClipSave is an all-in-one online video downloader for FB download, Facebook video download in HD, TikTok download without watermark (MP4 & MP3), and Instagram video download for public Reels.',
     leadBn: 'Facebook ভিডিও ও Reels ডাউনলোড (FB video download), ওয়াটারমার্ক ছাড়া TikTok ভিডিও/MP3 এবং Instagram Reels ডাউনলোড করুন একদম ফ্রি ও দ্রুত।',
     steps: [
       { name: 'Copy Public Video Link', text: 'Copy the share URL from Facebook, TikTok, or Instagram.' },
-      { name: 'Paste & Analyze', text: 'Paste the link into TwingSave and tap Download.' },
+      { name: 'Paste & Analyze', text: 'Paste the link into ClipSave and tap Download.' },
       { name: 'Save HD MP4 or MP3', text: 'Pick your preferred quality (HD, SD, No Watermark, or MP3) and save immediately.' },
     ],
     faqs: [
-      { q: 'How do I do FB video download or TikTok download free?', a: 'Copy any public Facebook, TikTok, or Instagram video link, paste it into the TwingSave input box, press Download, and save in HD MP4 or MP3.' },
-      { q: 'Is TwingSave free for Facebook, TikTok and Instagram video downloads?', a: 'Yes. TwingSave works free in any mobile or desktop browser with no app install or login required for public videos.' },
-      { q: 'Can I download private videos or group-only posts?', a: 'No. TwingSave only supports publicly accessible video links in accordance with user privacy and platform guidelines.' },
+      { q: 'How do I do FB video download or TikTok download free?', a: 'Copy any public Facebook, TikTok, or Instagram video link, paste it into the ClipSave input box, press Download, and save in HD MP4 or MP3.' },
+      { q: 'Is ClipSave free for Facebook, TikTok and Instagram video downloads?', a: 'Yes. ClipSave works free in any mobile or desktop browser with no app install or login required for public videos.' },
+      { q: 'Can I download private videos or group-only posts?', a: 'No. ClipSave only supports publicly accessible video links in accordance with user privacy and platform guidelines.' },
     ],
   };
 }
 
 /**
- * Rebuilds a clean standalone HTML document for save.twinghisabi.site while preserving
+ * Rebuilds a clean standalone HTML document for clipsave.twinghisabi.site while preserving
  * Vite built JS/CSS assets and stripping all TwingHisabi / Google AdSense references.
  */
 export function transformHtmlForSaveSubdomain(html: string, pathname: string, hostHeader: string): string {
@@ -145,22 +153,22 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     {
       '@type': 'Organization',
       '@id': `${origin}/#organization`,
-      name: 'TwingSave',
-      alternateName: ['SaveTwing', 'TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi'],
+      name: 'Video Downloader',
+      alternateName: ['ClipSave', 'ClipSave Video Downloader', SAVE_HOST_DEFAULT],
       url: `${origin}/`,
       logo: {
         '@type': 'ImageObject',
         url: `${origin}/twingsave-icon-512.png`,
         width: 512,
         height: 512,
-        caption: 'TwingSave – Free Online Video Downloader',
+        caption: 'ClipSave: Free Online Video Downloader',
       },
     },
     {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
-      name: 'TwingSave',
-      alternateName: ['SaveTwing', 'TwingSave Video Downloader', 'save.twinghisabi.site', 'save.twinghisabi', 'TikTok No Watermark Downloader'],
+      name: 'Video Downloader',
+      alternateName: ['ClipSave', 'ClipSave: Free Online Video Downloader', SAVE_HOST_DEFAULT, 'Free Online Video Downloader'],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
       publisher: { '@id': `${origin}/#organization` },
@@ -224,7 +232,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     graph.push({
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+        { '@type': 'ListItem', position: 1, name: 'Video Downloader', item: `${origin}/` },
         { '@type': 'ListItem', position: 2, name: meta.h1, item: canonicalUrl },
       ],
     });
@@ -274,7 +282,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     <title>${meta.title}</title>
     <meta name="description" content="${meta.description}" />
     <meta name="keywords" content="${meta.keywords}" />
-    <meta name="author" content="TwingSave" />
+    <meta name="author" content="ClipSave" />
     <link rel="canonical" href="${canonicalUrl}" />
     <link rel="alternate" hreflang="x-default" href="${canonicalUrl}" />
     <link rel="alternate" hreflang="en" href="${canonicalUrl}" />
@@ -282,10 +290,10 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="bingbot" content="index, follow" />
-    <meta name="application-name" content="TwingSave" />
-    <meta name="apple-mobile-web-app-title" content="TwingSave" />
+    <meta name="application-name" content="${meta.siteName}" />
+    <meta name="apple-mobile-web-app-title" content="ClipSave" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="TwingSave" />
+    <meta property="og:site_name" content="${meta.siteName}" />
     <meta property="og:url" content="${canonicalUrl}" />
     <meta property="og:title" content="${meta.title}" />
     <meta property="og:description" content="${meta.description}" />
@@ -333,12 +341,12 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
         <h2>Frequently Asked Questions</h2>
         ${meta.faqs.map((f) => `<h3>${f.q}</h3><p>${f.a}</p>`).join('')}
         <h2>Supported Video Download Tools</h2>
-        <p>Use save.twinghisabi.site for fast FB download, FB video download HD, Facebook Reels download, TikTok download, TikTok video download without watermark (MP4 &amp; MP3), and Instagram video download for public Reels.</p>
+        <p>Use ${SAVE_HOST_DEFAULT} (ClipSave) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), and Instagram video download for public Reels.</p>
         <nav>
-          <a href="/">Home – Online Video Downloader</a> |
-          <a href="/facebook-video-downloader">FB Video Download &amp; Facebook Reels</a> |
-          <a href="/tiktok-video-downloader">TikTok Video Download No Watermark</a> |
-          <a href="/instagram-video-downloader">Instagram Video Download &amp; Reels</a>
+          <a href="/">ClipSave: Free Online Video Downloader</a> |
+          <a href="/facebook-video-downloader">Facebook Video Downloader Online</a> |
+          <a href="/tiktok-video-downloader">TikTok Video Downloader Online</a> |
+          <a href="/instagram-video-downloader">Instagram Video Downloader Online</a>
         </nav>
       </main>
     </noscript>
@@ -375,10 +383,10 @@ export function buildSaveSitemapXml(): string {
   const today = new Date().toISOString().slice(0, 10);
   const ogImg = `https://${SAVE_HOST_DEFAULT}/twingsave-og.jpg`;
   const pages = [
-    { path: '/', priority: '1.0', changefreq: 'daily', title: 'TwingSave – Free Online Video Downloader (FB, TikTok, IG)' },
-    { path: '/facebook-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Facebook Video Downloader HD & Reels – TwingSave' },
-    { path: '/tiktok-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'TikTok Video Downloader No Watermark – TwingSave' },
-    { path: '/instagram-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Instagram Reels & Video Downloader HD – TwingSave' },
+    { path: '/', priority: '1.0', changefreq: 'daily', title: 'ClipSave: Free Online Video Downloader' },
+    { path: '/facebook-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Facebook Video Downloader Online - Download Facebook Videos' },
+    { path: '/tiktok-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'TikTok Video Downloader Online - No Watermark HD & MP3' },
+    { path: '/instagram-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Instagram Video Downloader Online - Download IG Reels HD' },
   ];
 
   const escXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

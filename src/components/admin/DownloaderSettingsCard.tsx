@@ -31,7 +31,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
   const [saving, setSaving] = useState(false);
   const [rapidApiKeyInput, setRapidApiKeyInput] = useState('');
   const [settings, setSettings] = useState<DownloaderAdminSettings>({
-    siteName: 'TwingSave',
+    siteName: 'ClipSave',
     taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
     taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
     adsEnabled: true,
@@ -92,7 +92,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
         setSettings((prev) => ({ ...prev, ...data.settings }));
       }
       setRapidApiKeyInput('');
-      onShowToast?.('TwingSave (save.twinghisabi.site) সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
+      onShowToast?.('ClipSave (clipsave.twinghisabi.site) সেটিংস সফলভাবে সেভ হয়েছে!', 'success');
     } catch {
       onShowToast?.('নেটওয়ার্ক সমস্যা হয়েছে', 'error');
     } finally {
@@ -104,7 +104,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
     return (
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex items-center gap-2 text-xs text-slate-400">
         <Loader2 className="w-4 h-4 animate-spin" />
-        <span>TwingSave (save.twinghisabi.site) সেটিংস লোড হচ্ছে...</span>
+        <span>ClipSave (clipsave.twinghisabi.site) সেটিংস লোড হচ্ছে...</span>
       </div>
     );
   }
@@ -118,7 +118,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
           </div>
           <div>
             <h3 className="text-sm font-black text-white">
-              TwingSave ভিডিও ডাউনলোডার (save.twinghisabi.site)
+              ClipSave ভিডিও ডাউনলোডার (clipsave.twinghisabi.site)
             </h3>
             <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
               TwingHisabi থেকে সম্পূর্ণ আলাদা সাবডোমেন · এখানে Google AdSense বন্ধ থাকে, শুধু Adsterra / Monetag ব্যানার চলে
@@ -324,7 +324,7 @@ export const DownloaderSettingsCard: React.FC<DownloaderSettingsCardProps> = ({ 
           className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:bg-slate-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          <span>TwingSave সেটিংস সেভ করুন</span>
+          <span>ClipSave সেটিংস সেভ করুন</span>
         </button>
       </div>
     </div>

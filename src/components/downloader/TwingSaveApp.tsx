@@ -155,22 +155,22 @@ export const TwingSaveApp: React.FC = () => {
   // Keep browser title, meta description, canonical & OpenGraph tags synced when switching SEO platform tabs
   useEffect(() => {
     const titles: Record<DownloaderPlatform, string> = {
-      all: 'TwingSave – FB, TikTok & Instagram Video Download',
-      youtube: 'TwingSave – FB, TikTok & Instagram Video Download',
-      facebook: 'FB Video Download – Facebook Video Downloader HD',
-      tiktok: 'TikTok Video Download – No Watermark HD & MP3',
-      instagram: 'Instagram Video Download – IG Reels Downloader HD',
+      all: 'ClipSave: Free Online Video Downloader',
+      youtube: 'ClipSave: Free Online Video Downloader',
+      facebook: 'Facebook Video Downloader Online - Download Facebook Videos',
+      tiktok: 'TikTok Video Downloader Online - No Watermark HD & MP3',
+      instagram: 'Instagram Video Downloader Online - Download IG Reels HD',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
-      youtube: 'save.twinghisabi.site (TwingSave) – Free FB download, Facebook video download HD, TikTok no watermark & Instagram Reels.',
-      facebook: 'Fast FB download & Facebook video download online in HD/SD MP4. Save Facebook Reels, Watch & fb.watch clips free.',
-      tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast on mobile & PC.',
-      instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app.',
+      all: 'ClipSave is an all-in-one online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels. Free, fast, HD MP4.',
+      youtube: 'ClipSave is an all-in-one online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels. Free, fast, HD MP4.',
+      facebook: 'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free.',
+      tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC.',
+      instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login.',
     };
     const targetPath = getPathForPlatform(platform, isSubdomain);
     const fullUrl =
-      typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://save.twinghisabi.site${targetPath}`;
+      typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://clipsave.twinghisabi.site${targetPath}`;
 
     document.title = titles[platform];
     const setMeta = (selector: string, attr: string, value: string) => {
@@ -447,7 +447,7 @@ export const TwingSaveApp: React.FC = () => {
           },
           {
             q: 'এই ওয়েবসাইটটি কি সম্পূর্ণ ফ্রি এবং অ্যাকাউন্ট লাগে?',
-            a: 'হ্যাঁ, TwingSave একদম ফ্রি। কোনো লগইন, পাসওয়ার্ড বা অ্যাপ ইনস্টল করতে হয় না—মোবাইল ও কম্পিউটারের ব্রাউজার থেকেই ব্যবহার করা যায়।',
+            a: 'হ্যাঁ, ClipSave একদম ফ্রি। কোনো লগইন, পাসওয়ার্ড বা অ্যাপ ইনস্টল করতে হয় না—মোবাইল ও কম্পিউটারের ব্রাউজার থেকেই ব্যবহার করা যায়।',
           },
           {
             q: 'কোনো প্রাইভেট বা গ্রুপ ভিডিও ডাউনলোড করা যাবে কি?',
@@ -464,12 +464,12 @@ export const TwingSaveApp: React.FC = () => {
             a: 'Yes. Paste any public Facebook video, Watch, Reel, or Instagram Reel link to fetch available HD and SD MP4 download links directly.',
           },
           {
-            q: 'Is TwingSave free and safe to use on mobile?',
+            q: 'Is ClipSave free and safe to use on mobile?',
             a: 'Yes. No sign-up, password, or APK install is required. Everything runs directly in Chrome, Safari, or any modern browser.',
           },
           {
             q: 'Why can I not download private or closed-group videos?',
-            a: 'To respect creator privacy and platform policies, TwingSave only processes publicly accessible video links.',
+            a: 'To respect creator privacy and platform policies, ClipSave only processes publicly accessible video links.',
           },
         ];
 
@@ -497,7 +497,7 @@ export const TwingSaveApp: React.FC = () => {
             <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-400 to-sky-500 text-slate-950 flex items-center justify-center shrink-0">
               <ArrowDownToLine className="w-4 h-4" strokeWidth={2.8} />
             </span>
-            <span>{config?.siteName || 'TwingSave'}</span>
+            <span>{config?.siteName || 'ClipSave'}</span>
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-200">
@@ -1016,7 +1016,7 @@ export const TwingSaveApp: React.FC = () => {
       <footer className="bg-[#0f172a] text-slate-300 py-8 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
           <div>
-            <span className="font-bold text-white">{config?.siteName || 'TwingSave'}</span>
+            <span className="font-bold text-white">{config?.siteName || 'ClipSave'}</span>
             <span className="mx-2 text-slate-600">·</span>
             <span className="text-slate-400">
               {lang === 'bn'
@@ -1049,7 +1049,7 @@ export const TwingSaveApp: React.FC = () => {
           </div>
         </div>
         <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 text-center sm:text-left text-xs text-slate-500">
-          © {new Date().getFullYear()} {config?.siteName || 'TwingSave'} ({isSubdomain ? 'save.twinghisabi.site' : 'TwingSave'}). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
+          © {new Date().getFullYear()} {config?.siteName || 'ClipSave'} ({isSubdomain ? 'clipsave.twinghisabi.site' : 'ClipSave'}). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
         </div>
       </footer>
 
@@ -1190,19 +1190,19 @@ export const TwingSaveApp: React.FC = () => {
             <div className="p-5 text-sm text-slate-600 leading-relaxed space-y-3">
               {legalModal === 'privacy' && (
                 <>
-                  <p>TwingSave does not require account registration and does not store downloaded videos or pasted URLs on our servers.</p>
+                  <p>ClipSave does not require account registration and does not store downloaded videos or pasted URLs on our servers.</p>
                   <p>Third-party display advertising partners may serve standard non-intrusive banner ads. No personal credentials or private social media cookies are ever collected.</p>
                 </>
               )}
               {legalModal === 'terms' && (
                 <>
-                  <p>By using TwingSave, you agree to download only content that you own or have explicit permission to save for personal offline viewing.</p>
+                  <p>By using ClipSave, you agree to download only content that you own or have explicit permission to save for personal offline viewing.</p>
                   <p>Automated scraping, abuse, or redistribution of copyrighted material without permission is strictly prohibited.</p>
                 </>
               )}
               {legalModal === 'dmca' && (
                 <>
-                  <p>TwingSave does not host, store, or archive any copyrighted video or audio files on its servers. All downloads are streamed temporarily from publicly available CDN links.</p>
+                  <p>ClipSave does not host, store, or archive any copyrighted video or audio files on its servers. All downloads are streamed temporarily from publicly available CDN links.</p>
                   <p>If you are a copyright owner and wish to request removal of a domain reference, please contact the site administrator with proof of ownership.</p>
                 </>
               )}

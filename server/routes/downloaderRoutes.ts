@@ -94,7 +94,7 @@ const DEFAULT_BOTTOM_BANNER_300X250 = `<script>
 <script data-cfasync="false" src="https://bellnewyork.org/22/1b121eb2011df5ec4a116316f6931357"></script>`;
 
 export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
-  siteName: 'TwingSave',
+  siteName: 'ClipSave',
   taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
   taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
   adsEnabled: true,
@@ -121,9 +121,13 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
     const storedTop = typeof stored.topBannerHtml === 'string' ? stored.topBannerHtml.trim() : '';
     const storedBottom = typeof stored.bottomBannerHtml === 'string' ? stored.bottomBannerHtml.trim() : '';
     const storedNative = typeof stored.nativeBannerHtml === 'string' ? stored.nativeBannerHtml.trim() : '';
+    const rawSiteName = typeof stored.siteName === 'string' ? stored.siteName.trim() : '';
+    const resolvedSiteName =
+      !rawSiteName || rawSiteName.toLowerCase() === 'twingsave' ? 'ClipSave' : rawSiteName;
     return {
       ...DEFAULT_DOWNLOADER_SETTINGS,
       ...stored,
+      siteName: resolvedSiteName,
       topBannerHtml: storedTop || DEFAULT_DOWNLOADER_SETTINGS.topBannerHtml,
       bottomBannerHtml: storedBottom || DEFAULT_DOWNLOADER_SETTINGS.bottomBannerHtml,
       nativeBannerHtml: storedNative || DEFAULT_DOWNLOADER_SETTINGS.nativeBannerHtml,
