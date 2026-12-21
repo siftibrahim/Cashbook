@@ -287,20 +287,18 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
   const renderAppCard = (app: StoreAppItem) => (
     <article
       key={app.id}
-      className="bg-white rounded-2xl border border-slate-200/90 hover:border-teal-600/50 hover:shadow-md transition-all p-4 flex flex-col justify-between gap-4"
+      role="button"
+      tabIndex={0}
+      onClick={() => openAppDetails(app)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openAppDetails(app);
+        }
+      }}
+      className="bg-white rounded-2xl border border-slate-200/90 hover:border-teal-600/60 hover:shadow-md transition-all p-4 flex flex-col justify-between gap-4 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-teal-600/40"
     >
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => openAppDetails(app)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            openAppDetails(app);
-          }
-        }}
-        className="flex items-start gap-3.5 cursor-pointer min-w-0 text-left"
-      >
+      <div className="flex items-start gap-3.5 min-w-0">
         <AppIcon app={app} size="md" />
         <div className="min-w-0 flex-1">
           <h3 className="text-[15px] font-bold text-slate-900 truncate leading-snug">
@@ -330,10 +328,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       </div>
 
       {app.shortDescription && (
-        <p
-          onClick={() => openAppDetails(app)}
-          className="text-xs text-slate-600 leading-relaxed line-clamp-2 cursor-pointer"
-        >
+        <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
           {app.shortDescription}
         </p>
       )}
@@ -343,19 +338,9 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
           <span className="font-semibold text-slate-700">{app.linkSource}</span>
           <span> · {formatDownloads(app.downloadsCount)} DL</span>
         </div>
-        <button
-          type="button"
-          disabled={downloadingAppId === app.id}
-          onClick={() => handleDownloadTrigger(app)}
-          className="h-9 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-        >
-          {downloadingAppId === app.id ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <ArrowDownToLine className="w-3.5 h-3.5" />
-          )}
-          <span>{lang === 'bn' ? 'ডাউনলোড' : 'Install'}</span>
-        </button>
+        <span className="text-xs font-bold text-teal-700 whitespace-nowrap shrink-0">
+          {lang === 'bn' ? 'বিস্তারিত →' : 'Details →'}
+        </span>
       </div>
     </article>
   );
@@ -592,22 +577,9 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                     <button
                       type="button"
                       onClick={() => openAppDetails(featuredApp)}
-                      className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
+                      className="h-11 px-5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
                     >
-                      {lang === 'bn' ? 'বিস্তারিত' : 'Details'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={downloadingAppId === featuredApp.id}
-                      onClick={() => handleDownloadTrigger(featuredApp)}
-                      className="h-11 px-5 rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-60 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-                    >
-                      {downloadingAppId === featuredApp.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <ArrowDownToLine className="w-4 h-4" />
-                      )}
-                      <span>{lang === 'bn' ? 'ডাউনলোড করুন' : 'Download'}</span>
+                      <span>{lang === 'bn' ? 'বিস্তারিত দেখুন →' : 'View Details →'}</span>
                     </button>
                   </div>
                 </div>
@@ -819,6 +791,20 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 )}
                 <span>{lang === 'bn' ? 'ডাউনলোড করুন' : 'Download Now'}</span>
               </button>
+
+              {/* Non-intrusive Sponsor Banner inside App Rating/Details Modal */}
+              {adConfig?.adsEnabled && adConfig.adNetwork !== 'none' && adConfig.topBannerHtml && (
+                <SafeAdSlot
+                  slotKey="result"
+                  htmlSnippet={adConfig.topBannerHtml}
+                  slotLabel="Sponsored"
+                  minHeight={54}
+                  maxWidth={340}
+                  eager
+                  isStandalone={isStandalone}
+                  renderMode="iframe"
+                />
+              )}
 
               {/* Screenshots Gallery */}
               {selectedApp.screenshotUrls && selectedApp.screenshotUrls.length > 0 && (

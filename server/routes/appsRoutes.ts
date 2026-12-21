@@ -22,6 +22,7 @@ export const VALID_LINK_SOURCES = [
 
 export const DEFAULT_APP_CATEGORIES: string[] = [
   'Tools & Utilities',
+  'Video Editing',
   'Video & Media',
   'Social & Messaging',
   'Games',
