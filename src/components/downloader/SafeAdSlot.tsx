@@ -205,7 +205,8 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
 
   return (
     <div
-      className={`w-full flex flex-col items-center transition-all duration-300 ${
+      translate="no"
+      className={`notranslate w-full flex flex-col items-center transition-all duration-300 ${
         adReady ? className : 'm-0 p-0 h-0 overflow-hidden opacity-0 pointer-events-none'
       }`}
       aria-hidden={!adReady}
