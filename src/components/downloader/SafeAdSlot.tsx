@@ -13,6 +13,7 @@ interface SafeAdSlotProps {
   isStandalone?: boolean;
   renderMode?: 'iframe' | 'inline-native';
   useUrlFrameOpaque?: boolean;
+  frameBaseUrl?: string;
 }
 
 /**
@@ -36,6 +37,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
   isStandalone = false,
   renderMode = 'iframe',
   useUrlFrameOpaque = false,
+  frameBaseUrl = '',
 }) => {
   const trimmed = String(htmlSnippet || '').trim();
   const [adReady, setAdReady] = useState(false);
@@ -43,14 +45,18 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
   const nativeContainerRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
-  const useInlineNative = isStandalone && renderMode === 'inline-native';
-  const useSameOriginFrame = isStandalone && renderMode === 'iframe';
-  const useOpaqueUrlFrame = !isStandalone && !useInlineNative && useUrlFrameOpaque;
+  const useCrossOriginAdHost = Boolean(frameBaseUrl);
+  const useInlineNative = !useCrossOriginAdHost && isStandalone && renderMode === 'inline-native';
+  const useSameOriginFrame = !useCrossOriginAdHost && isStandalone && renderMode === 'iframe';
+  const useOpaqueUrlFrame = !useCrossOriginAdHost && !isStandalone && !useInlineNative && useUrlFrameOpaque;
+  const frameSrc = `${frameBaseUrl ? frameBaseUrl.replace(/\/+$/, '') : ''}/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`;
 
   // Listen for live visibility & height messages from /api/downloader/ad-frame
   useEffect(() => {
     if (!trimmed || useInlineNative) return;
+    const expectedOrigin = frameBaseUrl ? frameBaseUrl.replace(/\/+$/, '') : '';
     const handleMessage = (event: MessageEvent) => {
+      if (expectedOrigin && event.origin !== expectedOrigin) return;
       const data = event.data;
       if (!data || data.type !== 'twingsave-ad-state' || data.slot !== slotKey) return;
       if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return;
@@ -63,7 +69,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [trimmed, useInlineNative, slotKey, minHeight]);
+  }, [trimmed, useInlineNative, slotKey, minHeight, frameBaseUrl]);
 
   // Mount Adsterra Native Banner directly on standalone save.twinghisabi.site (zero auth/cookies)
   // and reveal the wrapper card ONLY once visible ad content appears.
@@ -229,12 +235,12 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
             ref={nativeContainerRef}
             className="w-full min-h-[1px] p-2"
           />
-        ) : useSameOriginFrame ? (
+        ) : useCrossOriginAdHost || useSameOriginFrame ? (
           <div className={adReady ? 'py-1.5 flex items-center justify-center' : ''}>
             <iframe
               ref={iframeRef}
               title={`Ad slot ${slotLabel}`}
-              src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
+              src={frameSrc}
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
               referrerPolicy="strict-origin-when-cross-origin"
               loading={eager ? 'eager' : 'lazy'}
@@ -246,7 +252,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
             <iframe
               ref={iframeRef}
               title={`Ad slot ${slotLabel}`}
-              src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
+              src={frameSrc}
               sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
               referrerPolicy="strict-origin-when-cross-origin"
               loading={eager ? 'eager' : 'lazy'}

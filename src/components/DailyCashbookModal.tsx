@@ -8,6 +8,7 @@ import {
   formatBanglaDate,
 } from '../utils/storage';
 import { getBusinessProfile } from '../utils/businessProfile';
+import { AdBanner } from './ads/AdBanner';
 import {
   X,
   PlusCircle,
@@ -456,6 +457,7 @@ export const DailyCashbookModal: React.FC<DailyCashbookModalProps> = ({
               )}
             </div>
           </div>
+          <AdBanner placement="above_services" className="pt-1" />
         </div>
 
         {/* Footer */}

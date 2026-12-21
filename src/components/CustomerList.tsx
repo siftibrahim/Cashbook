@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Customer, CustomerFilter, CustomerCategory, StoreProfile } from '../types';
 import { formatMoney, getCategoryLabel, getTodayDateString } from '../utils/storage';
 import { getBusinessProfile } from '../utils/businessProfile';
+import { AdBanner } from './ads/AdBanner';
 import {
   Search,
   UserPlus,
@@ -484,6 +485,7 @@ export const CustomerList: React.FC<CustomerListProps> = ({
                     )}
                   </div>
                   <p className="text-[11px] sm:text-xs text-slate-400 font-medium">তালিকা শেষ হয়েছে</p>
+                  <AdBanner placement="above_services" className="pt-2" />
                 </div>
               );
             })()}

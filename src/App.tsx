@@ -16,6 +16,7 @@ import {
   CategoryCustomOption,
   PlatformControlConfig,
 } from './types';
+import { AdBanner } from './components/ads/AdBanner';
 import {
   loadCustomers,
   saveCustomers,
@@ -3221,6 +3222,9 @@ export const App: React.FC = () => {
                                 onShowToast={showToast}
                               />
                             ))}
+                          {(activeTab === 'pos' || activeTab === 'inventory') && (
+                            <AdBanner placement="above_services" className="mt-3 mb-2" />
+                          )}
                         </>
                       )}
                     </motion.div>

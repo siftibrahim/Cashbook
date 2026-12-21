@@ -1431,7 +1431,10 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, max-age=0');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader(
+    'Content-Security-Policy',
+    "frame-ancestors 'self' https://twinghisabi.site https://*.twinghisabi.site https://*.run.app http://localhost:* http://127.0.0.1:*"
+  );
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -1476,6 +1479,30 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
       var lastReady = false;
       var lastHeight = 0;
 
+      function iframeHasRealCreative(el) {
+        try {
+          var doc = el.contentDocument || (el.contentWindow && el.contentWindow.document);
+          if (!doc || !doc.body) return false;
+          // If same-origin/about:blank, require actual visible media or text inside the frame
+          var imgs = doc.body.querySelectorAll('img');
+          for (var j = 0; j < imgs.length; j++) {
+            if (imgs[j].complete && imgs[j].naturalWidth >= 40) return true;
+          }
+          if (doc.body.querySelector('video, canvas, svg')) return true;
+          var nested = doc.body.querySelectorAll('iframe');
+          for (var k = 0; k < nested.length; k++) {
+            var nr = nested[k].getBoundingClientRect();
+            if (nr.height >= 36 && nr.width >= 100 && iframeHasRealCreative(nested[k])) return true;
+          }
+          var txt = (doc.body.innerText || doc.body.textContent || '').trim();
+          if (txt.length >= 6) return true;
+          return false;
+        } catch (err) {
+          // SecurityError means the inner iframe loaded a real cross-origin ad server page
+          return true;
+        }
+      }
+
       function measure() {
         if (!root) return;
         var hasVisibleAd = false;
@@ -1486,7 +1513,7 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
           if (el.id === 'ad-root') continue;
           var tag = el.tagName;
           var r = el.getBoundingClientRect();
-          if (tag === 'IFRAME' && r.height >= 40 && r.width >= 100) {
+          if (tag === 'IFRAME' && r.height >= 40 && r.width >= 100 && iframeHasRealCreative(el)) {
             hasVisibleAd = true;
             if (r.height > bestH) bestH = r.height;
           } else if (tag === 'IMG' && el.complete && el.naturalWidth >= 40 && r.height >= 36) {
@@ -1511,15 +1538,15 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
       }
 
       if (typeof MutationObserver !== 'undefined' && root) {
-        new MutationObserver(function() { setTimeout(measure, 120); }).observe(root, { childList: true, subtree: true, attributes: true });
+        new MutationObserver(function() { setTimeout(measure, 180); }).observe(root, { childList: true, subtree: true, attributes: true });
       }
-      window.addEventListener('load', function() { setTimeout(measure, 250); setTimeout(measure, 1000); });
+      window.addEventListener('load', function() { setTimeout(measure, 350); setTimeout(measure, 1200); setTimeout(measure, 2500); });
       var checks = 0;
       var timer = setInterval(function() {
         measure();
         checks++;
         if (checks >= 40) clearInterval(timer);
-      }, 400);
+      }, 450);
     })();
   </script>
 </body>

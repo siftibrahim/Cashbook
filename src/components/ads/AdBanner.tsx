@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { publicAdApi } from '../../services/apiService';
 import { SystemAdSettings } from '../../types/adminTypes';
 import {
@@ -57,11 +57,12 @@ function fetchSharedNetworkAdConfig(): Promise<NetworkAdConfig | null> {
 
 /**
  * Unified Display Ad Banner across TwingHisabi:
- * - On standard Web Browsers (Chrome, Edge, Safari, Firefox): renders ClipSave's safe Adsterra
- *   display banner network inside a strictly sandboxed opaque iframe (no allow-same-origin,
- *   no accounting cookies/token access, auto-collapses to 0px when unfilled).
- * - Google AdSense has been completely removed.
- * - Inside native Android Play Store app WebView: preserves optional native AdMob hook.
+ * - On production twinghisabi.site: embeds the approved Adsterra display banner frame from the
+ *   SEPARATE origin (https://clipsave.twinghisabi.site) so Adsterra receives a real non-opaque
+ *   origin and fills real ads while the browser's Same-Origin Policy keeps all TwingHisabi
+ *   accounting cookies, sessions, and localStorage 100% isolated and unreachable.
+ * - On preview/local hosts: falls back to local opaque iframe so preview never leaks storage.
+ * - Auto-collapses to 0px whenever unfilled or blocked (zero empty white boxes).
  */
 export const AdBanner: React.FC<AdBannerProps> = ({
   placement = 'below_banner',
@@ -77,6 +78,16 @@ export const AdBanner: React.FC<AdBannerProps> = ({
 
   const isTvBlocked = isTvBrowserDevice();
   const isPlayApp = !isTvBlocked && isPlayStoreAndroidAppRuntime();
+
+  // Production main domain embeds the separate ad-safe clipsave origin for real Adsterra fills + strict isolation
+  const adFrameBaseUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const h = window.location.hostname.toLowerCase();
+    if (h === 'twinghisabi.site' || h === 'www.twinghisabi.site') {
+      return 'https://clipsave.twinghisabi.site';
+    }
+    return '';
+  }, []);
 
   useEffect(() => {
     if (isTvBlocked) return;
@@ -131,7 +142,6 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     Boolean(admobUnitId) &&
     (Boolean(settings?.admobTestMode) || isValidAdMobUnitId(admobUnitId));
 
-  // Optional Google AdMob native hook inside Android Play Store WebView only
   useEffect(() => {
     if (!isAdMobReady || !admobUnitId) return;
     let cancelled = false;
@@ -182,63 +192,88 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     );
   }
 
-  // Standard Web: ClipSave's safe Adsterra display banner network (isolated opaque sandbox)
   if (!netConfig?.adsEnabled || netConfig.adNetwork === 'none') {
     return null;
   }
 
+  const useCrossOrigin = Boolean(adFrameBaseUrl);
+  const mobileSlotKey = placement === 'above_services' || placement === 'footer' ? 'result' : 'top';
+  const showBottomRect = placement === 'dashboard_bottom' && Boolean(netConfig.bottomBannerHtml);
   const useCompactWide = Boolean(netConfig.wideBannerHtml);
   const hasTop = Boolean(netConfig.topBannerHtml);
-  if (!hasTop && !useCompactWide) {
+
+  if (!hasTop && !useCompactWide && !showBottomRect) {
     return null;
   }
 
   return (
-    <div className={`w-full ${className}`} data-ad-network="adsterra" data-ad-placement={placement}>
-      {/* Mobile slim banner (320x50) */}
-      {hasTop && (
-        <div className="sm:hidden">
-          <SafeAdSlot
-            slotKey="top"
-            htmlSnippet={netConfig.topBannerHtml}
-            slotLabel="Sponsored"
-            minHeight={54}
-            maxWidth={340}
-            isStandalone={false}
-            useUrlFrameOpaque
-            renderMode="iframe"
-          />
-        </div>
-      )}
-      {/* Tablet/Desktop slim wide banner (468x60) */}
-      {useCompactWide ? (
-        <div className="hidden sm:block">
-          <SafeAdSlot
-            slotKey="wide"
-            htmlSnippet={netConfig.wideBannerHtml}
-            slotLabel="Sponsored"
-            minHeight={64}
-            maxWidth={490}
-            isStandalone={false}
-            useUrlFrameOpaque
-            renderMode="iframe"
-          />
-        </div>
+    <div
+      translate="no"
+      className={`notranslate w-full ${className}`}
+      data-ad-network="adsterra"
+      data-ad-placement={placement}
+    >
+      {showBottomRect ? (
+        <SafeAdSlot
+          slotKey="bottom"
+          htmlSnippet={netConfig.bottomBannerHtml}
+          slotLabel="Sponsored"
+          minHeight={254}
+          maxWidth={332}
+          isStandalone={false}
+          useUrlFrameOpaque={!useCrossOrigin}
+          frameBaseUrl={adFrameBaseUrl}
+          renderMode="iframe"
+        />
       ) : (
-        hasTop && (
-          <div className="hidden sm:block">
-            <SafeAdSlot
-              slotKey="top"
-              htmlSnippet={netConfig.topBannerHtml}
-              slotLabel="Sponsored"
-              minHeight={54}
-              maxWidth={340}
-              isStandalone={false}
-              useUrlFrameOpaque
-              renderMode="iframe"
-            />
-          </div>
-        )
+        <>
+          {hasTop && (
+            <div className="sm:hidden">
+              <SafeAdSlot
+                slotKey={mobileSlotKey}
+                htmlSnippet={netConfig.topBannerHtml}
+                slotLabel="Sponsored"
+                minHeight={54}
+                maxWidth={340}
+                isStandalone={false}
+                useUrlFrameOpaque={!useCrossOrigin}
+                frameBaseUrl={adFrameBaseUrl}
+                renderMode="iframe"
+              />
+            </div>
+          )}
+          {useCompactWide ? (
+            <div className="hidden sm:block">
+              <SafeAdSlot
+                slotKey="wide"
+                htmlSnippet={netConfig.wideBannerHtml}
+                slotLabel="Sponsored"
+                minHeight={64}
+                maxWidth={490}
+                isStandalone={false}
+                useUrlFrameOpaque={!useCrossOrigin}
+                frameBaseUrl={adFrameBaseUrl}
+                renderMode="iframe"
+              />
+            </div>
+          ) : (
+            hasTop && (
+              <div className="hidden sm:block">
+                <SafeAdSlot
+                  slotKey={mobileSlotKey}
+                  htmlSnippet={netConfig.topBannerHtml}
+                  slotLabel="Sponsored"
+                  minHeight={54}
+                  maxWidth={340}
+                  isStandalone={false}
+                  useUrlFrameOpaque={!useCrossOrigin}
+                  frameBaseUrl={adFrameBaseUrl}
+                  renderMode="iframe"
+                />
+              </div>
+            )
+          )}
+        </>
       )}
     </div>
   );
