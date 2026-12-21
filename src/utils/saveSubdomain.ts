@@ -23,11 +23,7 @@ export function isSaveDownloaderHostname(rawHostname: string): boolean {
   if (!host) return false;
   return (
     host === 'clipsave.twinghisabi.site' ||
-    host === 'save.twinghisabi.site' ||
-    host === 'dl.twinghisabi.site' ||
-    host.startsWith('clipsave.') ||
-    host.startsWith('save.') ||
-    host.startsWith('dl.')
+    host.startsWith('clipsave.')
   );
 }
 

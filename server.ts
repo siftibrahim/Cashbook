@@ -30,6 +30,8 @@ import appsRoutes, { findPublishedAppBySlug, getCachedPublishedAppsForSeo } from
 import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
+  isSaveDownloaderPath,
+  buildClipSaveManifest,
   transformHtmlForSaveSubdomain,
   buildSaveRobotsTxt,
   buildSaveSitemapXml,
@@ -67,6 +69,35 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
+  // Canonical subdomain lockdown: keep ONLY clipsave.twinghisabi.site (plus root twinghisabi.site).
+  // Consolidates vendor/save/dl onto clipsave.twinghisabi.site and kills all other wildcard subdomains with 410 Gone.
+  app.use((req, res, next) => {
+    const cleanHost = getCleanHost(req);
+    if (!cleanHost.endsWith('.twinghisabi.site') || req.path.startsWith('/api/')) {
+      return next();
+    }
+    if (cleanHost === 'clipsave.twinghisabi.site') {
+      return next();
+    }
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'no-store');
+    const targetPath = req.originalUrl && req.originalUrl.startsWith('/') ? req.originalUrl : '/';
+    if (
+      cleanHost === 'vendor.twinghisabi.site' ||
+      cleanHost === 'save.twinghisabi.site' ||
+      cleanHost === 'dl.twinghisabi.site'
+    ) {
+      return res.redirect(301, `https://clipsave.twinghisabi.site${targetPath}`);
+    }
+    if (cleanHost === 'www.twinghisabi.site') {
+      return res.redirect(301, `https://twinghisabi.site${targetPath}`);
+    }
+    return res
+      .status(410)
+      .type('text/plain; charset=utf-8')
+      .send('This subdomain has been removed.');
+  });
+
   // Serve ads.txt & app-ads.txt cleanly (Google AdSense removed globally; keep optional AdMob app-ads.txt only)
   let cachedAppAdsTxtBody = '# Managed third-party display advertising network (no Google AdSense)\n';
   let cachedAdsTxtAt = 0;
@@ -100,20 +131,67 @@ async function startServer() {
     return next();
   });
 
-  // Serve dedicated TwingSave favicons on save.twinghisabi.site (so Google Search shows TwingSave's own icon)
-  app.get(['/favicon.ico', '/apple-touch-icon.png'], (req, res, next) => {
+  // Serve standalone ClipSave manifest.json so browsers never show TwingHisabi's PWA splash screen or logo
+  app.get('/manifest.json', (req, res, next) => {
     if (isSaveDownloaderRequestHost(getCleanHost(req))) {
-      const iconFile = req.path === '/favicon.ico' ? 'twingsave-favicon.ico' : 'twingsave-icon-192.png';
-      const candidateProd = path.join(process.cwd(), 'dist', iconFile);
-      const candidatePub = path.join(process.cwd(), 'public', iconFile);
-      const fullPath = fs.existsSync(candidateProd) ? candidateProd : candidatePub;
-      if (fs.existsSync(fullPath)) {
-        res.setHeader('Cache-Control', 'public, max-age=86400');
-        return res.status(200).sendFile(fullPath);
-      }
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.status(200).send(JSON.stringify(buildClipSaveManifest()));
     }
     return next();
   });
+
+  // Self-unregistering service worker on ClipSave host to wipe any stale TwingHisabi caches/splash screens
+  app.get('/service-worker.js', (req, res, next) => {
+    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).send(`
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then(() => self.registration.unregister())
+      .then(() => self.clients.claim())
+  );
+});
+`);
+    }
+    return next();
+  });
+
+  // Serve strictly ClipSave's own icons on clipsave.twinghisabi.site for every standard icon path
+  // (prevents Google Search or browsers from ever showing TwingHisabi's logo on ClipSave)
+  app.get(
+    [
+      '/favicon.ico',
+      '/apple-touch-icon.png',
+      '/icon-192.png',
+      '/icon-512.png',
+      '/pwa-192x192.png',
+      '/pwa-512x512.png',
+      '/icon.svg',
+    ],
+    (req, res, next) => {
+      if (isSaveDownloaderRequestHost(getCleanHost(req))) {
+        let iconFile = 'twingsave-icon-192.png';
+        if (req.path === '/favicon.ico') {
+          iconFile = 'twingsave-favicon.ico';
+        } else if (req.path.includes('512')) {
+          iconFile = 'twingsave-icon-512.png';
+        }
+        const candidateProd = path.join(process.cwd(), 'dist', iconFile);
+        const candidatePub = path.join(process.cwd(), 'public', iconFile);
+        const fullPath = fs.existsSync(candidateProd) ? candidateProd : candidatePub;
+        if (fs.existsSync(fullPath)) {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          return res.status(200).sendFile(fullPath);
+        }
+      }
+      return next();
+    }
+  );
 
   app.get(['/ads.txt', '/app-ads.txt'], async (req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -276,11 +354,12 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    // Intercept HTML requests on save.twinghisabi.site before Vite SPA fallback to strip Google AdSense
+    // Intercept HTML requests on ClipSave host or downloader/apps paths before Vite SPA fallback
     app.use(async (req, res, next) => {
       const accept = String(req.headers.accept || '');
       const isHtmlNav = req.method === 'GET' && !req.path.startsWith('/api/') && accept.includes('text/html');
-      if (isHtmlNav && isSaveDownloaderRequestHost(getCleanHost(req))) {
+      const isClipSaveReq = isSaveDownloaderRequestHost(getCleanHost(req)) || isSaveDownloaderPath(req.path);
+      if (isHtmlNav && isClipSaveReq) {
         try {
           const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
           const appDetail = slugMatch ? await findPublishedAppBySlug(decodeURIComponent(slugMatch[1])) : null;
@@ -302,7 +381,8 @@ async function startServer() {
       : '';
     app.use(express.static(distPath, { index: false }));
     app.get('*', async (req, res) => {
-      if (isSaveDownloaderRequestHost(getCleanHost(req)) && cachedProdHtml) {
+      const isClipSaveReq = isSaveDownloaderRequestHost(getCleanHost(req)) || isSaveDownloaderPath(req.path);
+      if (isClipSaveReq && cachedProdHtml) {
         const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
         const appDetail = slugMatch ? await findPublishedAppBySlug(decodeURIComponent(slugMatch[1])).catch(() => null) : null;
         const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req), appDetail);

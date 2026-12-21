@@ -506,6 +506,33 @@
         </div>
       </div>
     </div>
+    <script>
+      (function skipTwingSplashForClipSave() {
+        try {
+          var h = (window.location.hostname || '').toLowerCase();
+          var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+          var isClipSave =
+            h.indexOf('clipsave.') === 0 ||
+            p === '/save' ||
+            p === '/downloader' ||
+            p === '/apps' ||
+            p.indexOf('/apps/') === 0 ||
+            p.indexOf('video-downloader') !== -1 ||
+            p === '/fb-downloader' ||
+            p === '/tt-downloader' ||
+            p === '/ig-downloader';
+          if (isClipSave) {
+            var el = document.getElementById('app-instant-loader');
+            if (el) {
+              el.style.display = 'none';
+              el.remove();
+            }
+            document.documentElement.style.backgroundColor = '#f8fafc';
+            document.body.style.backgroundColor = '#f8fafc';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <style>
       @keyframes twing-spin {
         to { transform: rotate(360deg); }

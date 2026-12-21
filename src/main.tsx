@@ -31,6 +31,22 @@ function dismissInstantLoader() {
 const rootElement = document.getElementById('root');
 
 if (rootElement && isSaveMode) {
+  if (typeof window !== 'undefined') {
+    try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          for (const reg of regs) reg.unregister();
+        }).catch(() => {});
+      }
+      if ('caches' in window) {
+        caches.keys().then((keys) => {
+          for (const key of keys) {
+            if (key.toLowerCase().includes('twing')) caches.delete(key);
+          }
+        }).catch(() => {});
+      }
+    } catch {}
+  }
   import('./components/downloader/TwingSaveApp').then(({ TwingSaveApp }) => {
     createRoot(rootElement).render(
       <StrictMode>

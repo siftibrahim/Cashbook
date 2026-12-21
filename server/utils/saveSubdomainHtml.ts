@@ -1,10 +1,24 @@
 /**
- * Standalone HTML / SEO Head / Robots / Sitemap helpers for clipsave.twinghisabi.site
- * (Also continues serving legacy save.twinghisabi.site with canonical pointing to clipsave.twinghisabi.site)
- * Ensures complete separation from TwingHisabi accounting software and Google AdSense.
+ * Standalone HTML / SEO Head / Robots / Sitemap / Manifest helpers for clipsave.twinghisabi.site
+ * Strictly isolates ClipSave from TwingHisabi accounting software, splash screens, logos, and Google AdSense.
  */
 
 export const SAVE_HOST_DEFAULT = (process.env.SAVE_SUBDOMAIN_HOST || 'clipsave.twinghisabi.site').toLowerCase().trim();
+
+const SAVE_ROUTE_PATHS = new Set([
+  '/save',
+  '/downloader',
+  '/apps',
+  '/facebook-video-downloader',
+  '/tiktok-video-downloader',
+  '/instagram-video-downloader',
+  '/youtube-video-downloader',
+  '/fb-downloader',
+  '/tt-downloader',
+  '/ig-downloader',
+  '/yt-downloader',
+  '/youtube-shorts-downloader',
+]);
 
 export function isSaveDownloaderRequestHost(rawHost: string): boolean {
   const host = String(rawHost || '')
@@ -16,12 +30,46 @@ export function isSaveDownloaderRequestHost(rawHost: string): boolean {
   return (
     host === SAVE_HOST_DEFAULT ||
     host === 'clipsave.twinghisabi.site' ||
-    host === 'save.twinghisabi.site' ||
-    host === 'dl.twinghisabi.site' ||
-    host.startsWith('clipsave.') ||
-    host.startsWith('save.') ||
-    host.startsWith('dl.')
+    host.startsWith('clipsave.')
   );
+}
+
+export function isSaveDownloaderPath(pathname: string): boolean {
+  const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
+  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/');
+}
+
+export function buildClipSaveManifest() {
+  return {
+    id: '/',
+    name: 'ClipSave: Free Online Video Downloader',
+    short_name: 'ClipSave',
+    description:
+      'ClipSave is a fast, free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus a curated App Store.',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    orientation: 'portrait',
+    background_color: '#f8fafc',
+    theme_color: '#0f172a',
+    lang: 'en',
+    dir: 'ltr',
+    categories: ['utilities', 'multimedia', 'entertainment'],
+    icons: [
+      {
+        src: '/twingsave-icon-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any maskable',
+      },
+      {
+        src: '/twingsave-icon-512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any maskable',
+      },
+    ],
+  };
 }
 
 interface SeoMeta {
@@ -456,6 +504,7 @@ export function transformHtmlForSaveSubdomain(
     <link rel="icon" type="image/png" sizes="192x192" href="/twingsave-icon-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/twingsave-icon-512.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/twingsave-icon-192.png" />
+    <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous" />
