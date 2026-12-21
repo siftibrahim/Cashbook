@@ -418,6 +418,34 @@
         "lastVisitAt": { "type": "number" }
       },
       "required": ["id", "dateKey", "monthKey", "app", "ip", "countryCode", "visitCount", "lastVisitAt"]
+    },
+    "StoreApp": {
+      "title": "StoreApp",
+      "description": "Published Android/PC/Mac/Web app metadata linking to an external download source (managed by Super Admin)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "slug": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 120 },
+        "developer": { "type": "string", "maxLength": 100 },
+        "platform": { "type": "string", "enum": ["android", "windows", "mac", "linux", "web"] },
+        "category": { "type": "string", "maxLength": 60 },
+        "version": { "type": "string", "maxLength": 40 },
+        "fileSize": { "type": "string", "maxLength": 40 },
+        "shortDescription": { "type": "string", "maxLength": 240 },
+        "fullDescription": { "type": "string", "maxLength": 4000 },
+        "iconUrl": { "type": "string", "maxLength": 600 },
+        "screenshotUrls": { "type": "array" },
+        "downloadUrl": { "type": "string", "maxLength": 1200 },
+        "linkSource": { "type": "string", "maxLength": 60 },
+        "rating": { "type": "number" },
+        "downloadsCount": { "type": "number" },
+        "isFeatured": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "slug", "name", "platform", "category", "downloadUrl", "isPublished"]
     }
   },
   "firestore": {
@@ -443,6 +471,7 @@
     "/trusted_devices/{deviceId}": { "schema": { "$ref": "#/entities/TrustedDevice" }, "description": "Trusted admin/staff devices" },
     "/media_storage/{mediaId}": { "schema": { "$ref": "#/entities/MediaItem" }, "description": "Uploaded shop/profile media" },
     "/visitor_daily_stats/{statId}": { "schema": { "$ref": "#/entities/VisitorDailyStat" }, "description": "Daily aggregated visitor stats for TwingHisabi and TwingSave" },
-    "/visitor_logs/{logId}": { "schema": { "$ref": "#/entities/VisitorLog" }, "description": "Daily deduplicated visitor IP & country logs (3-month rolling window)" }
+    "/visitor_logs/{logId}": { "schema": { "$ref": "#/entities/VisitorLog" }, "description": "Daily deduplicated visitor IP & country logs (3-month rolling window)" },
+    "/store_apps/{appId}": { "schema": { "$ref": "#/entities/StoreApp" }, "description": "ClipSave external-link App & Software Store catalog" }
   }
 }

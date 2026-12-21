@@ -59,6 +59,13 @@ import {
   getVisitorAnalyticsReport,
   cleanupOldVisitorData,
 } from '../services/visitorAnalyticsService';
+import {
+  VALID_APP_PLATFORMS,
+  detectLinkSource,
+  sanitizeAppCategories,
+  slugifyAppName,
+  validateSafeExternalUrl,
+} from './appsRoutes';
 
 const router = Router();
 
@@ -1747,6 +1754,7 @@ router.get('/downloader-settings', async (_req: AuthenticatedRequest, res: Respo
         taglineBn: String(stored?.taglineBn || 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।'),
         adsEnabled: stored?.adsEnabled !== false,
         downloadInterstitialEnabled: stored?.downloadInterstitialEnabled !== false,
+        appDownloadCountdownSec: Math.min(15, Math.max(5, Number(stored?.appDownloadCountdownSec) || 10)),
         adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(stored?.adNetwork)
           ? stored.adNetwork
           : 'adsterra',
@@ -1803,6 +1811,7 @@ router.put('/downloader-settings', async (req: AuthenticatedRequest, res: Respon
       taglineBn: String(raw.taglineBn || '').trim().slice(0, 260),
       adsEnabled: raw.adsEnabled !== false,
       downloadInterstitialEnabled: raw.downloadInterstitialEnabled !== false,
+      appDownloadCountdownSec: Math.min(15, Math.max(5, Number(raw.appDownloadCountdownSec ?? existing.appDownloadCountdownSec) || 10)),
       adNetwork: ['adsterra', 'monetag', 'custom', 'none'].includes(raw.adNetwork)
         ? raw.adNetwork
         : 'adsterra',
@@ -3813,6 +3822,231 @@ router.post('/visitor-analytics/cleanup', requireSuperAdmin, async (req: Authent
   } catch (err: any) {
     console.error('Admin visitor-analytics cleanup error:', err);
     return res.status(500).json({ error: err?.message || 'পুরোনো ডাটা পরিষ্কার করতে সমস্যা হয়েছে।' });
+  }
+});
+
+/**
+ * Super Admin App & Software Store Management (ClipSave /apps)
+ * Stores ONLY metadata + validated external download URLs (zero heavy file hosting).
+ */
+router.get('/apps', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const [snap, dlSettings] = await Promise.all([
+      col(COLLECTIONS.STORE_APPS).get(),
+      getSystemConfig<any>('system_downloader_settings'),
+    ]);
+    const apps = snap.docs
+      .map((d) => docToObject<any>(d))
+      .filter((a): a is Record<string, any> => Boolean(a))
+      .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
+
+    const countdownSec = Math.min(15, Math.max(5, Number(dlSettings?.appDownloadCountdownSec) || 10));
+    const categories = sanitizeAppCategories(dlSettings?.appCategories);
+    return res.json({ apps, categories, countdownSec });
+  } catch (err: any) {
+    console.error('Admin GET /apps error:', err);
+    return res.status(500).json({ error: err?.message || 'অ্যাপ তালিকা লোড করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/apps/categories', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawList = req.body?.categories;
+    if (!Array.isArray(rawList)) {
+      return res.status(400).json({ error: 'ক্যাটাগরি তালিকা সঠিক নয়।' });
+    }
+    const cleaned = sanitizeAppCategories(rawList);
+    const existing = (await getSystemConfig<any>('system_downloader_settings')) || {};
+    await setSystemConfig(
+      'system_downloader_settings',
+      { ...existing, appCategories: cleaned, updatedAt: Date.now() },
+      req.user?.email || 'super_admin'
+    );
+    return res.json({
+      ok: true,
+      categories: cleaned,
+      message: `✅ ক্যাটাগরি তালিকা সংরক্ষণ করা হয়েছে (${cleaned.length}টি)!`,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'ক্যাটাগরি সেভ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/apps/countdown', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const sec = Math.min(15, Math.max(5, Math.round(Number(req.body?.countdownSec) || 10)));
+    const existing = (await getSystemConfig<any>('system_downloader_settings')) || {};
+    await setSystemConfig(
+      'system_downloader_settings',
+      { ...existing, appDownloadCountdownSec: sec, updatedAt: Date.now() },
+      req.user?.email || 'super_admin'
+    );
+    return res.json({ ok: true, countdownSec: sec, message: `✅ অ্যাড কাউন্টডাউন ${sec} সেকেন্ড সেট করা হয়েছে!` });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'কাউন্টডাউন সেভ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.post('/apps', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const raw = req.body && typeof req.body === 'object' ? req.body : {};
+    const name = String(raw.name || '').trim().slice(0, 120);
+    if (!name) return res.status(400).json({ error: 'অ্যাপের নাম দিন।' });
+
+    const dlCheck = validateSafeExternalUrl(raw.downloadUrl);
+    if (!dlCheck.valid) return res.status(400).json({ error: dlCheck.error || 'সঠিক ডাউনলোড লিংক দিন।' });
+
+    const iconCheck = validateSafeExternalUrl(raw.iconUrl, true);
+    if (!iconCheck.valid) return res.status(400).json({ error: `আইকন লিংক: ${iconCheck.error}` });
+
+    const screenshotUrls = (Array.isArray(raw.screenshotUrls) ? raw.screenshotUrls : [])
+      .map((u: unknown) => validateSafeExternalUrl(u, true))
+      .filter((r: { valid: boolean; url: string }) => r.valid && r.url)
+      .map((r: { valid: boolean; url: string }) => r.url)
+      .slice(0, 6);
+
+    const platform = VALID_APP_PLATFORMS.includes(raw.platform) ? raw.platform : 'android';
+    const now = Date.now();
+    const id = `app_${now}_${Math.random().toString(36).slice(2, 7)}`;
+    const slug = `${slugifyAppName(name)}-${id.slice(-5)}`;
+
+    const docData = {
+      id,
+      slug,
+      name,
+      developer: String(raw.developer || 'Verified Publisher').trim().slice(0, 100),
+      platform,
+      category: String(raw.category || 'Tools').trim().slice(0, 60),
+      version: String(raw.version || '1.0').trim().slice(0, 40),
+      fileSize: String(raw.fileSize || '').trim().slice(0, 40),
+      shortDescription: String(raw.shortDescription || '').trim().slice(0, 240),
+      fullDescription: String(raw.fullDescription || '').trim().slice(0, 4000),
+      iconUrl: iconCheck.url,
+      screenshotUrls,
+      downloadUrl: dlCheck.url,
+      linkSource: String(raw.linkSource || '').trim().slice(0, 60) || detectLinkSource(dlCheck.url),
+      rating: Math.min(5, Math.max(1, Number(raw.rating) || 4.8)),
+      downloadsCount: 0,
+      isFeatured: Boolean(raw.isFeatured),
+      isPublished: raw.isPublished !== false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await col(COLLECTIONS.STORE_APPS).doc(id).set(docData);
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'CREATE_STORE_APP',
+      targetEntity: 'StoreApp',
+      targetId: id,
+      targetName: name,
+      details: `নতুন অ্যাপ যোগ (${platform}, ${docData.isPublished ? 'Published' : 'Draft'})`,
+    }).catch(() => {});
+
+    return res.status(201).json({ app: docData, message: '✅ অ্যাপটি সফলভাবে যুক্ত হয়েছে!' });
+  } catch (err: any) {
+    console.error('Admin POST /apps error:', err);
+    return res.status(500).json({ error: err?.message || 'অ্যাপ যোগ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/apps/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.includes('/')) return res.status(400).json({ error: 'অবৈধ অ্যাপ আইডি।' });
+    const ref = col(COLLECTIONS.STORE_APPS).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'অ্যাপটি পাওয়া যায়নি।' });
+
+    const existing = snap.data() || {};
+    const raw = req.body && typeof req.body === 'object' ? req.body : {};
+    const name = String(raw.name ?? existing.name ?? '').trim().slice(0, 120);
+    if (!name) return res.status(400).json({ error: 'অ্যাপের নাম দিন।' });
+
+    const dlCheck = validateSafeExternalUrl(raw.downloadUrl ?? existing.downloadUrl);
+    if (!dlCheck.valid) return res.status(400).json({ error: dlCheck.error || 'সঠিক ডাউনলোড লিংক দিন।' });
+
+    const iconCheck = validateSafeExternalUrl(raw.iconUrl ?? existing.iconUrl, true);
+    if (!iconCheck.valid) return res.status(400).json({ error: `আইকন লিংক: ${iconCheck.error}` });
+
+    const screenshotUrls = (Array.isArray(raw.screenshotUrls) ? raw.screenshotUrls : existing.screenshotUrls || [])
+      .map((u: unknown) => validateSafeExternalUrl(u, true))
+      .filter((r: { valid: boolean; url: string }) => r.valid && r.url)
+      .map((r: { valid: boolean; url: string }) => r.url)
+      .slice(0, 6);
+
+    const platform = VALID_APP_PLATFORMS.includes(raw.platform)
+      ? raw.platform
+      : VALID_APP_PLATFORMS.includes(existing.platform)
+        ? existing.platform
+        : 'android';
+
+    const updated = {
+      ...existing,
+      id,
+      name,
+      developer: String(raw.developer ?? existing.developer ?? 'Verified Publisher').trim().slice(0, 100),
+      platform,
+      category: String(raw.category ?? existing.category ?? 'Tools').trim().slice(0, 60),
+      version: String(raw.version ?? existing.version ?? '1.0').trim().slice(0, 40),
+      fileSize: String(raw.fileSize ?? existing.fileSize ?? '').trim().slice(0, 40),
+      shortDescription: String(raw.shortDescription ?? existing.shortDescription ?? '').trim().slice(0, 240),
+      fullDescription: String(raw.fullDescription ?? existing.fullDescription ?? '').trim().slice(0, 4000),
+      iconUrl: iconCheck.url,
+      screenshotUrls,
+      downloadUrl: dlCheck.url,
+      linkSource: String(raw.linkSource ?? existing.linkSource ?? '').trim().slice(0, 60) || detectLinkSource(dlCheck.url),
+      rating: Math.min(5, Math.max(1, Number(raw.rating ?? existing.rating) || 4.8)),
+      isFeatured: typeof raw.isFeatured === 'boolean' ? raw.isFeatured : Boolean(existing.isFeatured),
+      isPublished: typeof raw.isPublished === 'boolean' ? raw.isPublished : existing.isPublished !== false,
+      updatedAt: Date.now(),
+    };
+
+    await ref.set(updated, { merge: true });
+    return res.json({ app: updated, message: '✅ অ্যাপ আপডেট করা হয়েছে!' });
+  } catch (err: any) {
+    console.error('Admin PUT /apps/:id error:', err);
+    return res.status(500).json({ error: err?.message || 'অ্যাপ আপডেট করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.patch('/apps/:id/toggle', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.includes('/')) return res.status(400).json({ error: 'অবৈধ অ্যাপ আইডি।' });
+    const ref = col(COLLECTIONS.STORE_APPS).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'অ্যাপটি পাওয়া যায়নি।' });
+
+    const nextPublished = !Boolean(snap.data()?.isPublished);
+    await ref.set({ isPublished: nextPublished, updatedAt: Date.now() }, { merge: true });
+    return res.json({ ok: true, id, isPublished: nextPublished });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'স্ট্যাটাস পরিবর্তন করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.delete('/apps/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.includes('/')) return res.status(400).json({ error: 'অবৈধ অ্যাপ আইডি।' });
+    const ref = col(COLLECTIONS.STORE_APPS).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'অ্যাপটি পাওয়া যায়নি।' });
+
+    const appName = String(snap.data()?.name || id);
+    await ref.delete();
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'DELETE_STORE_APP',
+      targetEntity: 'StoreApp',
+      targetId: id,
+      targetName: appName,
+      details: `অ্যাপ মুছে ফেলা হয়েছে: ${appName}`,
+    }).catch(() => {});
+    return res.json({ ok: true, id, message: '✅ অ্যাপটি মুছে ফেলা হয়েছে।' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'অ্যাপ মুছতে সমস্যা হয়েছে।' });
   }
 });
 

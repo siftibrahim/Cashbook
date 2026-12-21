@@ -12,6 +12,7 @@ import {
   Music,
   Play,
   ShieldCheck,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -23,6 +24,8 @@ import {
   isSaveDownloaderHostname,
 } from '../../utils/saveSubdomain';
 import { SafeAdSlot } from './SafeAdSlot';
+import { AppsStoreView } from './AppsStoreView';
+import type { StoreAppItem } from '../../types/adminTypes';
 import { trackPageVisit } from '../../utils/visitorTracker';
 
 type Lang = 'bn' | 'en';
@@ -34,6 +37,7 @@ interface PublicDownloaderConfig {
   taglineBn: string;
   adsEnabled: boolean;
   downloadInterstitialEnabled?: boolean;
+  appDownloadCountdownSec?: number;
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -126,10 +130,16 @@ export const TwingSaveApp: React.FC = () => {
   );
 
   const [lang, setLang] = useState<Lang>('bn');
+  const [viewMode, setViewMode] = useState<'downloader' | 'apps'>(() =>
+    typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/apps')
+      ? 'apps'
+      : 'downloader'
+  );
   const [platform, setPlatform] = useState<DownloaderPlatform>(() =>
     typeof window !== 'undefined' ? getInitialPlatformFromPath(window.location.pathname) : 'all'
   );
   const [config, setConfig] = useState<PublicDownloaderConfig | null>(null);
+  const [appCountdownOverride, setAppCountdownOverride] = useState<number | null>(null);
   const [urlInput, setUrlInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -141,7 +151,14 @@ export const TwingSaveApp: React.FC = () => {
   const [popupAdReady, setPopupAdReady] = useState(false);
   const [popupAdHeight, setPopupAdHeight] = useState(254);
   const [popupNonce, setPopupNonce] = useState(0);
-  const [pendingDownload, setPendingDownload] = useState<{ format: VideoFormatOption; started: boolean } | null>(null);
+  const [downloadingAppId, setDownloadingAppId] = useState<string | null>(null);
+  const [pendingDownload, setPendingDownload] = useState<{
+    kind: 'video' | 'app';
+    label: string;
+    downloadUrl: string;
+    durationSec: number;
+    started: boolean;
+  } | null>(null);
   const [countdown, setCountdown] = useState(5);
 
   useEffect(() => {
@@ -169,25 +186,44 @@ export const TwingSaveApp: React.FC = () => {
       tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC.',
       instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login.',
     };
-    const targetPath = getPathForPlatform(platform, isSubdomain);
+    const targetPath = viewMode === 'apps' ? '/apps' : getPathForPlatform(platform, isSubdomain);
     const fullUrl =
       typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://clipsave.twinghisabi.site${targetPath}`;
+    const nextTitle =
+      viewMode === 'apps' ? 'ClipSave Apps: Free Android & PC Software Store' : titles[platform];
+    const nextDesc =
+      viewMode === 'apps'
+        ? 'Browse and download verified Android APKs, Windows software, Mac tools, and web apps via direct external links on ClipSave.'
+        : descriptions[platform];
 
-    document.title = titles[platform];
+    document.title = nextTitle;
     const setMeta = (selector: string, attr: string, value: string) => {
       const el = document.querySelector(selector);
       if (el) el.setAttribute(attr, value);
     };
-    setMeta('meta[name="description"]', 'content', descriptions[platform]);
-    setMeta('meta[property="og:title"]', 'content', titles[platform]);
-    setMeta('meta[property="og:description"]', 'content', descriptions[platform]);
+    setMeta('meta[name="description"]', 'content', nextDesc);
+    setMeta('meta[property="og:title"]', 'content', nextTitle);
+    setMeta('meta[property="og:description"]', 'content', nextDesc);
     setMeta('meta[property="og:url"]', 'content', fullUrl);
-    setMeta('meta[name="twitter:title"]', 'content', titles[platform]);
-    setMeta('meta[name="twitter:description"]', 'content', descriptions[platform]);
+    setMeta('meta[name="twitter:title"]', 'content', nextTitle);
+    setMeta('meta[name="twitter:description"]', 'content', nextDesc);
     setMeta('link[rel="canonical"]', 'href', fullUrl);
-  }, [platform, isSubdomain]);
+  }, [platform, viewMode, isSubdomain]);
+
+  const handleOpenAppsStore = () => {
+    setViewMode('apps');
+    setErrorMsg('');
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      if (window.location.pathname !== '/apps') {
+        window.history.pushState({}, '', '/apps');
+      }
+    }
+    trackPageVisit('twingsave', '/apps');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleSelectPlatform = (next: DownloaderPlatform) => {
+    setViewMode('downloader');
     setPlatform(next);
     setErrorMsg('');
     const targetPath = getPathForPlatform(next, isSubdomain);
@@ -202,7 +238,13 @@ export const TwingSaveApp: React.FC = () => {
 
   useEffect(() => {
     const onPop = () => {
-      setPlatform(getInitialPlatformFromPath(window.location.pathname));
+      const p = window.location.pathname.toLowerCase();
+      if (p.startsWith('/apps')) {
+        setViewMode('apps');
+      } else {
+        setViewMode('downloader');
+        setPlatform(getInitialPlatformFromPath(window.location.pathname));
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -344,9 +386,14 @@ export const TwingSaveApp: React.FC = () => {
     }
   };
 
+  const appCountdownSec = Math.min(
+    15,
+    Math.max(5, Number(appCountdownOverride ?? config?.appDownloadCountdownSec) || 10)
+  );
+
   const canUsePopupAd = Boolean(
     isSubdomain &&
-      result &&
+      (result || viewMode === 'apps') &&
       config?.adsEnabled &&
       config.adNetwork !== 'none' &&
       config.downloadInterstitialEnabled !== false &&
@@ -373,19 +420,19 @@ export const TwingSaveApp: React.FC = () => {
     return () => window.removeEventListener('message', onMsg);
   }, [canUsePopupAd, popupNonce]);
 
-  // Reset popup readiness whenever a new video result loads
+  // Reset popup readiness whenever switching view or loading a new video result
   useEffect(() => {
     setPopupAdReady(false);
     setPendingDownload(null);
-    if (result) {
+    if (result || viewMode === 'apps') {
       setPopupNonce((n) => n + 1);
     }
-  }, [result?.sourceUrl]);
+  }, [result?.sourceUrl, viewMode]);
 
-  const triggerFileDownload = (fmt: VideoFormatOption) => {
+  const triggerUrlDownload = (targetUrl: string) => {
     try {
       const a = document.createElement('a');
-      a.href = fmt.downloadUrl;
+      a.href = targetUrl;
       a.setAttribute('download', '');
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
@@ -393,15 +440,15 @@ export const TwingSaveApp: React.FC = () => {
       a.click();
       document.body.removeChild(a);
     } catch {
-      window.location.href = fmt.downloadUrl;
+      window.location.href = targetUrl;
     }
   };
 
-  // 5-second countdown inside the skippable popup ad
+  // Countdown inside the download popup (5s for video, configurable 10s default for Apps)
   useEffect(() => {
     if (!pendingDownload || pendingDownload.started) return;
     if (countdown <= 0) {
-      triggerFileDownload(pendingDownload.format);
+      triggerUrlDownload(pendingDownload.downloadUrl);
       setPendingDownload((prev) => (prev ? { ...prev, started: true } : null));
       return;
     }
@@ -416,17 +463,63 @@ export const TwingSaveApp: React.FC = () => {
     if (canUsePopupAd && popupAdReady) {
       e.preventDefault();
       setCountdown(5);
-      setPendingDownload({ format: fmt, started: false });
+      setPendingDownload({
+        kind: 'video',
+        label: fmt.label,
+        downloadUrl: fmt.downloadUrl,
+        durationSec: 5,
+        started: false,
+      });
+    }
+  };
+
+  const handleAppDownloadRequest = async (app: StoreAppItem) => {
+    let finalUrl = app.downloadUrl;
+    setDownloadingAppId(app.id);
+    try {
+      const res = await fetch(`/api/apps/${encodeURIComponent(app.id)}/download`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.downloadUrl) {
+        finalUrl = String(data.downloadUrl);
+      }
+    } catch {
+      // Fallback to already-validated public URL
+    } finally {
+      setDownloadingAppId(null);
+    }
+
+    if (!finalUrl || (!finalUrl.startsWith('https://') && !finalUrl.startsWith('http://'))) {
+      return;
+    }
+
+    // If ad is loaded & ready, show the 10-second ad countdown popup before downloading.
+    // If ad is unfilled/blocked, start the download immediately with zero wait!
+    if (canUsePopupAd && popupAdReady) {
+      setCountdown(appCountdownSec);
+      setPendingDownload({
+        kind: 'app',
+        label: app.name,
+        downloadUrl: finalUrl,
+        durationSec: appCountdownSec,
+        started: false,
+      });
+    } else {
+      triggerUrlDownload(finalUrl);
     }
   };
 
   const handleSkipPopupAndDownload = () => {
     if (!pendingDownload) return;
-    const target = pendingDownload.format;
+    if (pendingDownload.kind === 'app' && !pendingDownload.started && countdown > 0) {
+      return;
+    }
+    const targetUrl = pendingDownload.downloadUrl;
     setPendingDownload(null);
     setPopupAdReady(false);
     setPopupNonce((n) => n + 1);
-    triggerFileDownload(target);
+    triggerUrlDownload(targetUrl);
   };
 
   const handleClosePopup = () => {
@@ -547,26 +640,72 @@ export const TwingSaveApp: React.FC = () => {
               </a>
             )}
             <a
+              href="/apps"
+              onClick={(e) => { e.preventDefault(); handleOpenAppsStore(); }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
+                viewMode === 'apps' ? 'text-amber-300 font-bold underline underline-offset-4' : 'text-teal-200 font-semibold'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'অ্যাপ স্টোর' : 'Apps'}</span>
+            </a>
+            <a
               href="#how-to-use"
+              onClick={() => {
+                if (viewMode === 'apps') handleSelectPlatform('all');
+              }}
               className="whitespace-nowrap shrink-0 transition-colors hover:text-white"
             >
               {lang === 'bn' ? 'নিয়মাবলী' : 'How to Use'}
             </a>
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setLang((prev) => (prev === 'bn' ? 'en' : 'bn'))}
-            className="px-3.5 py-2 min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/80 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            aria-label="Switch language"
-          >
-            <Globe className="w-3.5 h-3.5 text-teal-300" />
-            <span>{lang === 'bn' ? 'English' : 'বাংলা'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={viewMode === 'apps' ? () => handleSelectPlatform('all') : handleOpenAppsStore}
+              className={`md:hidden px-3 py-2 min-h-[38px] rounded-lg border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                viewMode === 'apps'
+                  ? 'bg-teal-500 text-slate-950 border-teal-400'
+                  : 'bg-slate-800 hover:bg-slate-700 text-teal-200 border-slate-600/80'
+              }`}
+            >
+              {viewMode === 'apps' ? (
+                <>
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'ভিডিও' : 'Video'}</span>
+                </>
+              ) : (
+                <>
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{lang === 'bn' ? 'অ্যাপস' : 'Apps'}</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+              className="px-3.5 py-2 min-h-[38px] rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/80 text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              aria-label="Switch language"
+            >
+              <Globe className="w-3.5 h-3.5 text-teal-300" />
+              <span>{lang === 'bn' ? 'English' : 'বাংলা'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="flex-1">
+        {viewMode === 'apps' ? (
+          <AppsStoreView
+            lang={lang}
+            countdownSec={appCountdownSec}
+            onCountdownLoaded={(sec) => setAppCountdownOverride(sec)}
+            onRequestDownload={handleAppDownloadRequest}
+            downloadingAppId={downloadingAppId}
+          />
+        ) : (
+          <>
         {/* Hero Downloader Section — clean FDown-style focal anchor */}
         <section className="bg-white border-b border-slate-200/80 py-10 sm:py-14 px-4 sm:px-6">
           <div className="max-w-3xl mx-auto text-center">
@@ -995,6 +1134,8 @@ export const TwingSaveApp: React.FC = () => {
             })}
           </div>
         </section>
+          </>
+        )}
 
         {/* Wide 468x60 Display Banner — shown on tablet/desktop only so mobile never overflows horizontally */}
         {config?.adsEnabled && config.adNetwork !== 'none' && config.wideBannerHtml && (
@@ -1093,6 +1234,10 @@ export const TwingSaveApp: React.FC = () => {
                       ? lang === 'bn'
                         ? 'ডাউনলোড শুরু হয়েছে!'
                         : 'Download Started!'
+                      : pendingDownload.kind === 'app'
+                      ? lang === 'bn'
+                        ? `অ্যাপ প্রস্তুত হচ্ছে (${countdown}s)`
+                        : `Preparing App (${countdown}s)`
                       : lang === 'bn'
                       ? `ভিডিও প্রস্তুত হচ্ছে (${countdown}s)`
                       : `Preparing Video (${countdown}s)`}
@@ -1100,10 +1245,22 @@ export const TwingSaveApp: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={pendingDownload.started ? handleClosePopup : handleSkipPopupAndDownload}
+                  onClick={
+                    pendingDownload.started || pendingDownload.kind === 'app'
+                      ? handleClosePopup
+                      : handleSkipPopupAndDownload
+                  }
                   className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span>{pendingDownload.started ? (lang === 'bn' ? 'বন্ধ করুন' : 'Close') : (lang === 'bn' ? 'Skip' : 'Skip')}</span>
+                  <span>
+                    {pendingDownload.started || pendingDownload.kind === 'app'
+                      ? lang === 'bn'
+                        ? 'বন্ধ করুন'
+                        : 'Close'
+                      : lang === 'bn'
+                      ? 'Skip'
+                      : 'Skip'}
+                  </span>
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -1133,7 +1290,15 @@ export const TwingSaveApp: React.FC = () => {
                   <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-teal-600 transition-all duration-1000 ease-linear"
-                      style={{ width: `${Math.min(100, Math.max(0, ((5 - countdown) / 5) * 100))}%` }}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(
+                            0,
+                            ((pendingDownload.durationSec - countdown) / pendingDownload.durationSec) * 100
+                          )
+                        )}%`,
+                      }}
                     />
                   </div>
                 )}
@@ -1141,7 +1306,7 @@ export const TwingSaveApp: React.FC = () => {
                   {pendingDownload.started ? (
                     <>
                       <a
-                        href={pendingDownload.format.downloadUrl}
+                        href={pendingDownload.downloadUrl}
                         download
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1161,12 +1326,19 @@ export const TwingSaveApp: React.FC = () => {
                   ) : (
                     <button
                       type="button"
+                      disabled={pendingDownload.kind === 'app' && countdown > 0}
                       onClick={handleSkipPopupAndDownload}
-                      className="w-full h-10 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="w-full h-10 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <ArrowDownToLine className="w-4 h-4" />
                       <span>
-                        {lang === 'bn' ? 'Skip ও এখনই ডাউনলোড করুন' : 'Skip & Download Now'}
+                        {pendingDownload.kind === 'app' && countdown > 0
+                          ? lang === 'bn'
+                            ? `${countdown} সেকেন্ড অপেক্ষা করুন...`
+                            : `Please wait ${countdown}s...`
+                          : lang === 'bn'
+                          ? 'Skip ও এখনই ডাউনলোড করুন'
+                          : 'Skip & Download Now'}
                       </span>
                     </button>
                   )}

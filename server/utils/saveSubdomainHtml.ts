@@ -40,6 +40,30 @@ interface SeoMeta {
 export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
   const clean = String(pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
 
+  if (clean === '/apps' || clean.startsWith('/apps/')) {
+    return {
+      siteName: 'Video Downloader',
+      title: 'ClipSave Apps: Free Android & PC Software Store',
+      description:
+        'Browse and download verified Android APKs, Windows software, Mac tools, and web apps with direct external download links on ClipSave.',
+      keywords:
+        'clipsave apps, free software download, android apk download, windows software download, mac apps, web apps, সফটওয়্যার ডাউনলোড, অ্যাপ ডাউনলোড',
+      canonicalPath: '/apps',
+      h1: 'ClipSave Apps: Free Android & PC Software Store',
+      leadEn: 'Browse Android APKs, Windows desktop software, Mac tools, Linux packages, and web apps with direct verified external download links.',
+      leadBn: 'Android, Windows, Mac ও প্রয়োজনীয় সফটওয়্যার এক জায়গায় — সরাসরি ভেরিফায়েড ও অফিসিয়াল লিংক থেকে ডাউনলোড করুন।',
+      steps: [
+        { name: 'Browse or Search', text: 'Filter by Android, Windows, Mac, Linux, or Web, or search for any software by name.' },
+        { name: 'Open App Details', text: 'Review version, file size, screenshots, rating, and verified external download source.' },
+        { name: 'Download Directly', text: 'Click Download to get the app straight from its official or public cloud source.' },
+      ],
+      faqs: [
+        { q: 'Does ClipSave host APK or EXE files on its servers?', a: 'No. Every app links directly to its official website or public cloud share link such as GitHub, Google Drive, or MediaFire.' },
+        { q: 'অ্যাপগুলো কি মোবাইল ও কম্পিউটার উভয়ের জন্য?', a: 'হ্যাঁ, Android, Windows, Mac, Linux এবং Web App ক্যাটাগরি অনুযায়ী প্রয়োজনীয় সফটওয়্যার খুঁজে পাওয়া যায়।' },
+      ],
+    };
+  }
+
   if (clean.includes('facebook') || clean === '/fb-downloader') {
     return {
       siteName: 'Video Downloader',
@@ -346,7 +370,8 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
           <a href="/">ClipSave: Free Online Video Downloader</a> |
           <a href="/facebook-video-downloader">Facebook Video Downloader Online</a> |
           <a href="/tiktok-video-downloader">TikTok Video Downloader Online</a> |
-          <a href="/instagram-video-downloader">Instagram Video Downloader Online</a>
+          <a href="/instagram-video-downloader">Instagram Video Downloader Online</a> |
+          <a href="/apps">ClipSave Apps: Free Android &amp; PC Software Store</a>
         </nav>
       </main>
     </noscript>
@@ -387,6 +412,7 @@ export function buildSaveSitemapXml(): string {
     { path: '/facebook-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Facebook Video Downloader Online - Download Facebook Videos' },
     { path: '/tiktok-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'TikTok Video Downloader Online - No Watermark HD & MP3' },
     { path: '/instagram-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Instagram Video Downloader Online - Download IG Reels HD' },
+    { path: '/apps', priority: '0.90', changefreq: 'daily', title: 'ClipSave Apps: Free Android & PC Software Store' },
   ];
 
   const escXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

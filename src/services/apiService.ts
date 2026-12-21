@@ -1921,6 +1921,50 @@ export const adminApi = {
       method: 'POST',
     });
   },
+
+  async getStoreApps(): Promise<{ apps: any[]; categories?: string[]; countdownSec: number }> {
+    return await apiRequest('/admin/apps');
+  },
+
+  async saveStoreAppCategories(categories: string[]): Promise<{ ok: boolean; categories: string[]; message: string }> {
+    return await apiRequest('/admin/apps/categories', {
+      method: 'PUT',
+      body: JSON.stringify({ categories }),
+    });
+  },
+
+  async saveStoreAppCountdown(countdownSec: number): Promise<{ ok: boolean; countdownSec: number; message: string }> {
+    return await apiRequest('/admin/apps/countdown', {
+      method: 'PUT',
+      body: JSON.stringify({ countdownSec }),
+    });
+  },
+
+  async createStoreApp(payload: Record<string, any>): Promise<{ app: any; message: string }> {
+    return await apiRequest('/admin/apps', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateStoreApp(id: string, payload: Record<string, any>): Promise<{ app: any; message: string }> {
+    return await apiRequest(`/admin/apps/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async toggleStoreApp(id: string): Promise<{ ok: boolean; id: string; isPublished: boolean }> {
+    return await apiRequest(`/admin/apps/${encodeURIComponent(id)}/toggle`, {
+      method: 'PATCH',
+    });
+  },
+
+  async deleteStoreApp(id: string): Promise<{ ok: boolean; id: string; message: string }> {
+    return await apiRequest(`/admin/apps/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 // ---------------- USER SMS API ----------------

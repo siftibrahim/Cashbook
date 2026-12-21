@@ -54,6 +54,8 @@ export interface DownloaderSettings {
   taglineBn: string;
   adsEnabled: boolean;
   downloadInterstitialEnabled: boolean;
+  appDownloadCountdownSec: number;
+  appCategories?: string[];
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -161,6 +163,7 @@ export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
   taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
   adsEnabled: true,
   downloadInterstitialEnabled: true,
+  appDownloadCountdownSec: 10,
   adNetwork: 'adsterra',
   topBannerHtml: DEFAULT_TOP_BANNER_320X50,
   bottomBannerHtml: DEFAULT_BOTTOM_BANNER_300X250,
@@ -199,6 +202,8 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
       youtubeEnabled: Boolean(stored.youtubeEnabled),
       adsEnabled: stored.adsEnabled !== false,
       downloadInterstitialEnabled: stored.downloadInterstitialEnabled !== false,
+      appDownloadCountdownSec: Math.min(15, Math.max(5, Number(stored.appDownloadCountdownSec) || 10)),
+      appCategories: Array.isArray(stored.appCategories) ? stored.appCategories : undefined,
     };
   } catch {
     return { ...DEFAULT_DOWNLOADER_SETTINGS };
@@ -1364,6 +1369,7 @@ router.get('/config', async (req: Request, res: Response) => {
     adsEnabled: settings.adsEnabled && settings.adNetwork !== 'none',
     downloadInterstitialEnabled:
       settings.adsEnabled && settings.adNetwork !== 'none' && settings.downloadInterstitialEnabled !== false,
+    appDownloadCountdownSec: Math.min(15, Math.max(5, Number(settings.appDownloadCountdownSec) || 10)),
     adNetwork: settings.adNetwork,
     topBannerHtml: ads.topBannerHtml,
     bottomBannerHtml: ads.bottomBannerHtml,

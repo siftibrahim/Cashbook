@@ -3,6 +3,7 @@ export type DownloaderPlatform = 'all' | 'facebook' | 'tiktok' | 'instagram' | '
 const SAVE_ROUTE_PATHS = new Set([
   '/save',
   '/downloader',
+  '/apps',
   '/facebook-video-downloader',
   '/tiktok-video-downloader',
   '/instagram-video-downloader',
@@ -31,8 +32,8 @@ export function isSaveDownloaderHostname(rawHostname: string): boolean {
 }
 
 export function isSaveDownloaderPath(pathname: string): boolean {
-  const clean = String(pathname || '/').replace(/\/+$/, '') || '/';
-  return SAVE_ROUTE_PATHS.has(clean.toLowerCase());
+  const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
+  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/');
 }
 
 export function isSaveDownloaderRuntime(): boolean {

@@ -245,6 +245,11 @@ service cloud.firestore {
       allow read, write: if isValidId(logId) && isAdmin();
     }
 
+    match /store_apps/{appId} {
+      allow read: if isValidId(appId) && (isAdmin() || resource.data.isPublished == true);
+      allow write: if isValidId(appId) && isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

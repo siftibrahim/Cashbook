@@ -551,7 +551,8 @@ export type AdminTab =
   | 'live_db_viewer'
   | 'data_management'
   | 'activity_logs'
-  | 'visitor_analytics';
+  | 'visitor_analytics'
+  | 'apps_management';
 
 export interface AdminHistoryTransactionItem {
   id: string;
@@ -768,6 +769,35 @@ export interface VisitorAnalyticsReport {
   devices: { mobile: number; desktop: number; tablet: number };
   topPaths: Array<{ pathKey: string; label: string; count: number }>;
   recentVisitors: VisitorAnalyticsLogItem[];
+}
+
+export type StoreAppPlatform = 'android' | 'windows' | 'mac' | 'linux' | 'web';
+
+export interface StoreAppItem {
+  id: string;
+  slug: string;
+  name: string;
+  developer: string;
+  platform: StoreAppPlatform;
+  category: string;
+  version: string;
+  fileSize: string;
+  shortDescription: string;
+  fullDescription: string;
+  iconUrl: string;
+  screenshotUrls: string[];
+  downloadUrl: string;
+  originalUrl?: string;
+  linkSource: string;
+  rating: number;
+  downloadsCount: number;
+  isFeatured: boolean;
+  updatedAt: number;
+}
+
+export interface StoreAppAdminItem extends StoreAppItem {
+  isPublished: boolean;
+  createdAt: number;
 }
 
 

@@ -64,6 +64,7 @@ import { DashboardBannersTab } from './DashboardBannersTab';
 import { PlatformControlTab } from './PlatformControlTab';
 import { AdminUserHistoryTab } from './AdminUserHistoryTab';
 import { VisitorAnalyticsTab } from './VisitorAnalyticsTab';
+import { AppsManagementTab } from './AppsManagementTab';
 import {
   LayoutDashboard,
   Users,
@@ -238,6 +239,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       icon: Globe,
       badge: 'সুপার',
       badgeColor: 'bg-teal-400 text-slate-950 font-black',
+      isAllowed: isSuperAdmin,
+      isSuperOnly: true,
+    },
+    {
+      id: 'apps_management',
+      label: 'অ্যাপ ও সফটওয়্যার স্টোর',
+      icon: Smartphone,
+      badge: 'নতুন',
+      badgeColor: 'bg-emerald-400 text-slate-950 font-black',
       isAllowed: isSuperAdmin,
       isSuperOnly: true,
     },
@@ -542,6 +552,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {activeTab === 'visitor_analytics' && isSuperAdmin && (
             <VisitorAnalyticsTab onShowToast={showToast} />
+          )}
+
+          {activeTab === 'apps_management' && isSuperAdmin && (
+            <AppsManagementTab onShowToast={showToast} />
           )}
 
           {activeTab === 'users' && (

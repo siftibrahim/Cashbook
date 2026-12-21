@@ -26,6 +26,7 @@ import mediaRoutes from './server/routes/mediaRoutes';
 import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import downloaderRoutes from './server/routes/downloaderRoutes';
 import visitorRoutes from './server/routes/visitorRoutes';
+import appsRoutes from './server/routes/appsRoutes';
 import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
@@ -242,6 +243,7 @@ async function startServer() {
   app.use('/api/field-officers', fieldOfficerRoutes);
   app.use('/api/downloader', downloaderRoutes);
   app.use('/api/analytics', visitorRoutes);
+  app.use('/api/apps', appsRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {
