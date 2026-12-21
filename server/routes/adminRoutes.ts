@@ -62,9 +62,11 @@ import {
 import {
   VALID_APP_PLATFORMS,
   detectLinkSource,
+  invalidateStoreAppsSeoCache,
   sanitizeAppCategories,
   slugifyAppName,
   validateSafeExternalUrl,
+  validateSafeImageUrl,
 } from './appsRoutes';
 
 const router = Router();
@@ -3893,14 +3895,14 @@ router.post('/apps', requireSuperAdmin, async (req: AuthenticatedRequest, res: R
     const name = String(raw.name || '').trim().slice(0, 120);
     if (!name) return res.status(400).json({ error: 'অ্যাপের নাম দিন।' });
 
-    const dlCheck = validateSafeExternalUrl(raw.downloadUrl);
-    if (!dlCheck.valid) return res.status(400).json({ error: dlCheck.error || 'সঠিক ডাউনলোড লিংক দিন।' });
+    const dlCheck = validateSafeExternalUrl(raw.downloadUrl, false, { requireHttps: true });
+    if (!dlCheck.valid) return res.status(400).json({ error: dlCheck.error || 'সঠিক https:// ডাউনলোড লিংক দিন।' });
 
-    const iconCheck = validateSafeExternalUrl(raw.iconUrl, true);
-    if (!iconCheck.valid) return res.status(400).json({ error: `আইকন লিংক: ${iconCheck.error}` });
+    const iconCheck = validateSafeImageUrl(raw.iconUrl, { allowEmpty: true, maxDataBytes: 95 * 1024 });
+    if (!iconCheck.valid) return res.status(400).json({ error: `আইকন ছবি: ${iconCheck.error}` });
 
     const screenshotUrls = (Array.isArray(raw.screenshotUrls) ? raw.screenshotUrls : [])
-      .map((u: unknown) => validateSafeExternalUrl(u, true))
+      .map((u: unknown) => validateSafeImageUrl(u, { allowEmpty: true, maxDataBytes: 220 * 1024 }))
       .filter((r: { valid: boolean; url: string }) => r.valid && r.url)
       .map((r: { valid: boolean; url: string }) => r.url)
       .slice(0, 6);
@@ -3934,6 +3936,7 @@ router.post('/apps', requireSuperAdmin, async (req: AuthenticatedRequest, res: R
     };
 
     await col(COLLECTIONS.STORE_APPS).doc(id).set(docData);
+    invalidateStoreAppsSeoCache();
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'super_admin',
       action: 'CREATE_STORE_APP',
@@ -3963,14 +3966,14 @@ router.put('/apps/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res
     const name = String(raw.name ?? existing.name ?? '').trim().slice(0, 120);
     if (!name) return res.status(400).json({ error: 'অ্যাপের নাম দিন।' });
 
-    const dlCheck = validateSafeExternalUrl(raw.downloadUrl ?? existing.downloadUrl);
-    if (!dlCheck.valid) return res.status(400).json({ error: dlCheck.error || 'সঠিক ডাউনলোড লিংক দিন।' });
+    const dlCheck = validateSafeExternalUrl(raw.downloadUrl ?? existing.downloadUrl, false, { requireHttps: true });
+    if (!dlCheck.valid) return res.status(400).json({ error: dlCheck.error || 'সঠিক https:// ডাউনলোড লিংক দিন।' });
 
-    const iconCheck = validateSafeExternalUrl(raw.iconUrl ?? existing.iconUrl, true);
-    if (!iconCheck.valid) return res.status(400).json({ error: `আইকন লিংক: ${iconCheck.error}` });
+    const iconCheck = validateSafeImageUrl(raw.iconUrl ?? existing.iconUrl, { allowEmpty: true, maxDataBytes: 95 * 1024 });
+    if (!iconCheck.valid) return res.status(400).json({ error: `আইকন ছবি: ${iconCheck.error}` });
 
     const screenshotUrls = (Array.isArray(raw.screenshotUrls) ? raw.screenshotUrls : existing.screenshotUrls || [])
-      .map((u: unknown) => validateSafeExternalUrl(u, true))
+      .map((u: unknown) => validateSafeImageUrl(u, { allowEmpty: true, maxDataBytes: 220 * 1024 }))
       .filter((r: { valid: boolean; url: string }) => r.valid && r.url)
       .map((r: { valid: boolean; url: string }) => r.url)
       .slice(0, 6);
@@ -4003,6 +4006,7 @@ router.put('/apps/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res
     };
 
     await ref.set(updated, { merge: true });
+    invalidateStoreAppsSeoCache();
     return res.json({ app: updated, message: '✅ অ্যাপ আপডেট করা হয়েছে!' });
   } catch (err: any) {
     console.error('Admin PUT /apps/:id error:', err);
@@ -4020,6 +4024,7 @@ router.patch('/apps/:id/toggle', requireSuperAdmin, async (req: AuthenticatedReq
 
     const nextPublished = !Boolean(snap.data()?.isPublished);
     await ref.set({ isPublished: nextPublished, updatedAt: Date.now() }, { merge: true });
+    invalidateStoreAppsSeoCache();
     return res.json({ ok: true, id, isPublished: nextPublished });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'স্ট্যাটাস পরিবর্তন করতে সমস্যা হয়েছে।' });
@@ -4036,6 +4041,7 @@ router.delete('/apps/:id', requireSuperAdmin, async (req: AuthenticatedRequest, 
 
     const appName = String(snap.data()?.name || id);
     await ref.delete();
+    invalidateStoreAppsSeoCache();
     await recordAdminAuditLog({
       adminEmail: req.user?.email || 'super_admin',
       action: 'DELETE_STORE_APP',

@@ -17,6 +17,14 @@ import {
   X,
 } from 'lucide-react';
 import type { StoreAppItem, StoreAppPlatform } from '../../types/adminTypes';
+import { SafeAdSlot } from './SafeAdSlot';
+
+export interface AppsStoreAdConfig {
+  adsEnabled: boolean;
+  adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
+  topBannerHtml: string;
+  nativeBannerHtml: string;
+}
 
 interface AppsStoreViewProps {
   lang: 'bn' | 'en';
@@ -24,6 +32,8 @@ interface AppsStoreViewProps {
   onCountdownLoaded?: (sec: number) => void;
   onRequestDownload: (app: StoreAppItem) => void;
   downloadingAppId?: string | null;
+  adConfig?: AppsStoreAdConfig | null;
+  isStandalone?: boolean;
 }
 
 const PLATFORM_META: Array<{
@@ -56,13 +66,25 @@ const ICON_GRADIENTS: Record<StoreAppPlatform, string> = {
   web: 'from-indigo-500 to-violet-700',
 };
 
-function isSafeHttpUrl(raw?: string): boolean {
+function isSafeImageUrl(raw?: string): boolean {
   if (!raw) return false;
+  const trimmed = raw.trim();
+  if (/^data:image\/(webp|png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return true;
   try {
-    const u = new URL(raw);
+    const u = new URL(trimmed);
     return u.protocol === 'https:' || u.protocol === 'http:';
   } catch {
     return false;
+  }
+}
+
+function getSafeHostname(raw?: string): string {
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' ? u.hostname.replace(/^www\./i, '') : '';
+  } catch {
+    return '';
   }
 }
 
@@ -73,8 +95,26 @@ function formatDownloads(count: number): string {
   return String(count);
 }
 
+const SafeScreenshotImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+  const [hidden, setHidden] = useState(false);
+  if (hidden || !isSafeImageUrl(src)) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setHidden(true)}
+      className="h-44 w-auto rounded-xl border border-slate-200 object-cover shrink-0 bg-slate-100"
+    />
+  );
+};
+
 const AppIcon: React.FC<{ app: StoreAppItem; size?: 'sm' | 'md' | 'lg' }> = ({ app, size = 'md' }) => {
   const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [app.iconUrl]);
+
   const dim =
     size === 'lg'
       ? 'w-20 h-20 rounded-2xl text-3xl'
@@ -82,7 +122,7 @@ const AppIcon: React.FC<{ app: StoreAppItem; size?: 'sm' | 'md' | 'lg' }> = ({ a
       ? 'w-12 h-12 rounded-xl text-lg'
       : 'w-14 h-14 rounded-2xl text-xl';
 
-  if (app.iconUrl && isSafeHttpUrl(app.iconUrl) && !broken) {
+  if (app.iconUrl && isSafeImageUrl(app.iconUrl) && !broken) {
     return (
       <img
         src={app.iconUrl}
@@ -110,6 +150,8 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
   onCountdownLoaded,
   onRequestDownload,
   downloadingAppId,
+  adConfig,
+  isStandalone = false,
 }) => {
   const [apps, setApps] = useState<StoreAppItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -134,11 +176,25 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       })
       .then((data) => {
         if (!active) return;
-        const list = Array.isArray(data?.apps) ? data.apps : [];
+        const list: StoreAppItem[] = Array.isArray(data?.apps) ? data.apps : [];
         setApps(list);
         setCategories(Array.isArray(data?.categories) ? data.categories : []);
         if (typeof data?.countdownSec === 'number' && onCountdownLoaded) {
           onCountdownLoaded(data.countdownSec);
+        }
+        // Auto-open app detail modal when user lands directly on /apps/:slug from Google Search
+        if (typeof window !== 'undefined') {
+          const m = /^\/apps\/([^/]+)\/?$/i.exec(window.location.pathname);
+          if (m && m[1]) {
+            const targetKey = decodeURIComponent(m[1]).toLowerCase();
+            const found = list.find(
+              (a) => a.slug.toLowerCase() === targetKey || a.id.toLowerCase() === targetKey
+            );
+            if (found) {
+              setSelectedApp(found);
+              document.title = `${found.name} - Free Download | ClipSave Apps`;
+            }
+          }
         }
       })
       .catch(() => {
@@ -207,6 +263,27 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
 
   const shouldGroupView = category === 'all' && !search.trim() && groupedSections.length > 0;
 
+  const openAppDetails = (app: StoreAppItem) => {
+    setSelectedApp(app);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      const target = `/apps/${encodeURIComponent(app.slug || app.id)}`;
+      if (window.location.pathname !== target) {
+        window.history.pushState({}, '', target);
+      }
+      document.title = `${app.name} - Free Download | ClipSave Apps`;
+    }
+  };
+
+  const closeAppDetails = () => {
+    setSelectedApp(null);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      if (window.location.pathname !== '/apps') {
+        window.history.pushState({}, '', '/apps');
+      }
+      document.title = 'ClipSave Apps: Free Android & PC Software Store';
+    }
+  };
+
   const renderAppCard = (app: StoreAppItem) => (
     <article
       key={app.id}
@@ -215,11 +292,11 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       <div
         role="button"
         tabIndex={0}
-        onClick={() => setSelectedApp(app)}
+        onClick={() => openAppDetails(app)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            setSelectedApp(app);
+            openAppDetails(app);
           }
         }}
         className="flex items-start gap-3.5 cursor-pointer min-w-0 text-left"
@@ -254,7 +331,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
 
       {app.shortDescription && (
         <p
-          onClick={() => setSelectedApp(app)}
+          onClick={() => openAppDetails(app)}
           className="text-xs text-slate-600 leading-relaxed line-clamp-2 cursor-pointer"
         >
           {app.shortDescription}
@@ -399,6 +476,22 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
         </div>
       </section>
 
+      {/* Non-intrusive Top Compact Display Banner (320x50, auto-collapses when unfilled) */}
+      {adConfig?.adsEnabled && adConfig.adNetwork !== 'none' && adConfig.topBannerHtml && (
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5">
+          <SafeAdSlot
+            slotKey="top"
+            htmlSnippet={adConfig.topBannerHtml}
+            slotLabel="Sponsored"
+            minHeight={54}
+            maxWidth={340}
+            eager
+            isStandalone={isStandalone}
+            renderMode="iframe"
+          />
+        </div>
+      )}
+
       {/* Main Catalog Area */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         {loading ? (
@@ -498,7 +591,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                   <div className="flex items-center gap-2.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setSelectedApp(featuredApp)}
+                      onClick={() => openAppDetails(featuredApp)}
                       className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
                     >
                       {lang === 'bn' ? 'বিস্তারিত' : 'Details'}
@@ -524,62 +617,119 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
             {/* App Catalog — Grouped by Category Sections (Play Store style) or Filtered Grid */}
             {shouldGroupView ? (
               <div className="space-y-9">
-                {groupedSections.map((section) => (
-                  <div key={section.label}>
-                    <div className="flex items-center justify-between gap-3 mb-4 pb-2 border-b border-slate-200/80">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
-                          {section.label}
-                        </h2>
-                        <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold tabular-nums shrink-0">
-                          {section.items.length}
-                        </span>
+                {groupedSections.map((section, idx) => (
+                  <React.Fragment key={section.label}>
+                    <div>
+                      <div className="flex items-center justify-between gap-3 mb-4 pb-2 border-b border-slate-200/80">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+                            {section.label}
+                          </h2>
+                          <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold tabular-nums shrink-0">
+                            {section.items.length}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCategory(section.label)}
+                          className="text-xs sm:text-sm font-bold text-teal-700 hover:text-teal-900 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'সব দেখুন →' : 'See all →'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setCategory(section.label)}
-                        className="text-xs sm:text-sm font-bold text-teal-700 hover:text-teal-900 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        {lang === 'bn' ? 'সব দেখুন →' : 'See all →'}
-                      </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {section.items.map(renderAppCard)}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {section.items.map(renderAppCard)}
-                    </div>
-                  </div>
+
+                    {/* Single clean In-Feed Native Banner after the first category section */}
+                    {idx === 0 &&
+                      adConfig?.adsEnabled &&
+                      adConfig.adNetwork !== 'none' &&
+                      adConfig.nativeBannerHtml && (
+                        <SafeAdSlot
+                          slotKey="native"
+                          htmlSnippet={adConfig.nativeBannerHtml}
+                          slotLabel="Sponsored"
+                          minHeight={110}
+                          maxWidth={960}
+                          isStandalone={isStandalone}
+                          renderMode={isStandalone ? 'inline-native' : 'iframe'}
+                          className="pt-2"
+                        />
+                      )}
+                  </React.Fragment>
                 ))}
               </div>
             ) : (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                    {category !== 'all'
-                      ? `${category} (${filteredApps.length})`
-                      : lang === 'bn'
-                      ? `পাওয়া গেছে (${filteredApps.length})`
-                      : `Results (${filteredApps.length})`}
-                  </h2>
-                  <span className="text-xs text-slate-500">
-                    {lang === 'bn'
-                      ? `সুরক্ষিত ডাউনলোড · ${countdownSec} সেকেন্ড অ্যাড`
-                      : `Direct links · ${countdownSec}s sponsor`}
-                  </span>
+              <div className="space-y-8">
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                      {category !== 'all'
+                        ? `${category} (${filteredApps.length})`
+                        : lang === 'bn'
+                        ? `পাওয়া গেছে (${filteredApps.length})`
+                        : `Results (${filteredApps.length})`}
+                    </h2>
+                    <span className="text-xs text-slate-500">
+                      {lang === 'bn'
+                        ? `সুরক্ষিত ডাউনলোড · ${countdownSec} সেকেন্ড অ্যাড`
+                        : `Direct links · ${countdownSec}s sponsor`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {regularApps.map(renderAppCard)}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {regularApps.map(renderAppCard)}
-                </div>
+                {adConfig?.adsEnabled &&
+                  adConfig.adNetwork !== 'none' &&
+                  adConfig.nativeBannerHtml && (
+                    <SafeAdSlot
+                      slotKey="native"
+                      htmlSnippet={adConfig.nativeBannerHtml}
+                      slotLabel="Sponsored"
+                      minHeight={110}
+                      maxWidth={960}
+                      isStandalone={isStandalone}
+                      renderMode={isStandalone ? 'inline-native' : 'iframe'}
+                    />
+                  )}
               </div>
             )}
           </div>
         )}
+
+        {/* Copyright & External Link Disclaimer */}
+        <div className="mt-10 rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
+            <Info className="w-4 h-4" />
+          </div>
+          <div className="text-xs sm:text-[13px] text-slate-600 leading-relaxed space-y-1">
+            <p className="font-bold text-slate-800">
+              {lang === 'bn' ? 'কপিরাইট ও ডিসক্লেইমার নোটিশ' : 'Copyright & Disclaimer Notice'}
+            </p>
+            <p>
+              {lang === 'bn'
+                ? 'আমাদের নিজস্ব কোনো অ্যাপ বা সফটওয়্যার নেই এবং আমরা কোনো APK বা EXE ফাইল নিজেদের সার্ভারে সংরক্ষণ করি না। এখানে তালিকাভুক্ত সব অ্যাপ বিভিন্ন ওয়েবসাইটের বাইরের লিংক থেকে দেওয়া হয়। ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি সেই ওয়েবসাইটে নিয়ে যাওয়া হবে এবং সেখান থেকেই ডাউনলোড করতে হবে।'
+                : 'We do not own, develop, or host any of the apps or software listed here, and no APK or EXE files are stored on our servers. All listings point to external third-party websites; clicking the Download button redirects you directly to that website to complete the download.'}
+            </p>
+            <p className="text-[11px] sm:text-xs text-slate-500">
+              {lang === 'bn'
+                ? 'সব অ্যাপের নাম, লোগো ও ট্রেডমার্কের সম্পূর্ণ মালিকানা ও কপিরাইট তাদের নিজ নিজ ডেভেলপার বা প্রতিষ্ঠানের। কোনো লিংক নিয়ে আপত্তি বা কপিরাইট দাবি থাকলে DMCA সেকশনের মাধ্যমে আমাদের সাথে যোগাযোগ করুন।'
+                : 'All app names, logos, and trademarks belong strictly to their respective developers and copyright owners. For removal requests, please reach out via the DMCA notice.'}
+            </p>
+          </div>
+        </div>
       </section>
 
       {/* Play Store-Style App Details Modal */}
       {selectedApp && (
         <div
           className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setSelectedApp(null)}
+          onClick={closeAppDetails}
         >
           <div
             className="w-full max-w-2xl max-h-[90vh] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
@@ -593,7 +743,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedApp(null)}
+                onClick={closeAppDetails}
                 className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
                 aria-label="Close app details"
               >
@@ -677,13 +827,11 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                     {lang === 'bn' ? 'স্ক্রিনশট' : 'Screenshots'}
                   </h3>
                   <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
-                    {selectedApp.screenshotUrls.filter(isSafeHttpUrl).map((shot, idx) => (
-                      <img
+                    {selectedApp.screenshotUrls.filter(isSafeImageUrl).map((shot, idx) => (
+                      <SafeScreenshotImg
                         key={idx}
                         src={shot}
                         alt={`${selectedApp.name} screenshot ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="h-44 w-auto rounded-xl border border-slate-200 object-cover shrink-0 bg-slate-100"
                       />
                     ))}
                   </div>
@@ -700,13 +848,13 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 </p>
               </div>
 
-              {/* Quiet Safety Note */}
+              {/* Quiet Copyright & External Link Notice */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed">
                 <Info className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                 <span>
                   {lang === 'bn'
-                    ? `এই ফাইলটি সরাসরি ${selectedApp.linkSource} থেকে ডাউনলোড হয়। ClipSave নিজের সার্ভারে কোনো APK বা EXE ফাইল সংরক্ষণ করে না। ইনস্টল করার আগে উৎস যাচাই করে নিন।`
-                    : `Downloads open directly from ${selectedApp.linkSource}. ClipSave does not host APK or executable files on its servers. Always verify the publisher before installing.`}
+                    ? `আমাদের নিজস্ব কোনো অ্যাপ নেই। এই ডাউনলোডটি বাইরের ওয়েবসাইট (${getSafeHostname(selectedApp.downloadUrl) || selectedApp.linkSource}) থেকে দেওয়া হয়েছে—ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি ওই ওয়েবসাইটে নিয়ে যাবে এবং সেখান থেকেই ডাউনলোড করতে হবে। সকল কপিরাইট সংশ্লিষ্ট ডেভেলপারের।`
+                    : `We do not own or host this app. Clicking Download takes you directly to the external website (${getSafeHostname(selectedApp.downloadUrl) || selectedApp.linkSource}) to download it there. All trademarks and copyrights belong to their respective owners.`}
                 </span>
               </div>
             </div>

@@ -26,7 +26,7 @@ import mediaRoutes from './server/routes/mediaRoutes';
 import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import downloaderRoutes from './server/routes/downloaderRoutes';
 import visitorRoutes from './server/routes/visitorRoutes';
-import appsRoutes from './server/routes/appsRoutes';
+import appsRoutes, { findPublishedAppBySlug, getCachedPublishedAppsForSeo } from './server/routes/appsRoutes';
 import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
@@ -67,10 +67,10 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
-  // Serve ads.txt & app-ads.txt cleanly before CORS/auth middlewares (no Vary: Origin so CDN/Google-adstxt caches cleanly)
-  let cachedAdsTxtBody = 'google.com, pub-1307182840858217, DIRECT, f08c47fec0942fa0\n';
-  let cachedAppAdsTxtBody = 'google.com, pub-1307182840858217, DIRECT, f08c47fec0942fa0\n';
+  // Serve ads.txt & app-ads.txt cleanly (Google AdSense removed globally; keep optional AdMob app-ads.txt only)
+  let cachedAppAdsTxtBody = '# Managed third-party display advertising network (no Google AdSense)\n';
   let cachedAdsTxtAt = 0;
+
   // Serve dedicated robots.txt and sitemap.xml for save.twinghisabi.site (completely separate from TwingHisabi)
   app.get('/robots.txt', (req, res, next) => {
     res.setHeader('X-Robots-Tag', 'noindex');
@@ -82,13 +82,20 @@ async function startServer() {
     return next();
   });
 
-  app.get('/sitemap.xml', (req, res, next) => {
+  app.get('/sitemap.xml', async (req, res, next) => {
     // Allow crawlers to read & follow every URL in the sitemap while preventing the raw XML file itself from appearing in Google Search results
     res.setHeader('X-Robots-Tag', 'noindex, follow');
     if (isSaveDownloaderRequestHost(getCleanHost(req))) {
-      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.status(200).send(buildSaveSitemapXml());
+      try {
+        const dynamicApps = await getCachedPublishedAppsForSeo();
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=600');
+        return res.status(200).send(buildSaveSitemapXml(dynamicApps));
+      } catch {
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.status(200).send(buildSaveSitemapXml([]));
+      }
     }
     return next();
   });
@@ -114,15 +121,13 @@ async function startServer() {
     res.setHeader('X-Robots-Tag', 'all');
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
 
-    // Never expose TwingHisabi's Google AdSense publisher ID on save.twinghisabi.site
-    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
-      return res.status(200).send('# Standalone utility subdomain — no Google AdSense authorized here\n');
+    if (req.path === '/ads.txt' || isSaveDownloaderRequestHost(getCleanHost(req))) {
+      return res.status(200).send('# Managed third-party display advertising network — no Google AdSense\n');
     }
 
-    const isAppAds = req.path === '/app-ads.txt';
     const now = Date.now();
     if (now - cachedAdsTxtAt < 5 * 60 * 1000 && cachedAdsTxtAt > 0) {
-      return res.status(200).send(isAppAds ? cachedAppAdsTxtBody : cachedAdsTxtBody);
+      return res.status(200).send(cachedAppAdsTxtBody);
     }
 
     try {
@@ -131,26 +136,31 @@ async function startServer() {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
       ]);
       if (adSettings) {
-        const pubId = (adSettings?.adsensePublisherId || 'ca-pub-1307182840858217').trim();
-        const adsenseNum =
-          pubId.replace(/^ca-pub-/i, '').replace(/^pub-/i, '').replace(/\D/g, '') || '1307182840858217';
-
         const admobSource = String(adSettings?.admobAppId || adSettings?.admobBannerUnitId || '').trim();
         const admobMatch = admobSource.match(/^ca-app-pub-(\d{10,20})/i);
         const admobNum = admobMatch ? admobMatch[1] : '';
-
-        cachedAdsTxtBody = `google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0\n`;
-        const appLines = [`google.com, pub-${adsenseNum}, DIRECT, f08c47fec0942fa0`];
-        if (admobNum && admobNum !== adsenseNum) {
-          appLines.push(`google.com, pub-${admobNum}, DIRECT, f08c47fec0942fa0`);
-        }
-        cachedAppAdsTxtBody = appLines.join('\n') + '\n';
+        cachedAppAdsTxtBody = admobNum
+          ? `google.com, pub-${admobNum}, DIRECT, f08c47fec0942fa0\n`
+          : '# Managed third-party display advertising network — no Google AdSense\n';
         cachedAdsTxtAt = now;
       }
     } catch {
-      // Serve last known / default valid ads.txt line
+      // Serve default neutral comment
     }
-    return res.status(200).send(isAppAds ? cachedAppAdsTxtBody : cachedAdsTxtBody);
+    return res.status(200).send(cachedAppAdsTxtBody);
+  });
+
+  // Baseline security headers (safe for iframes; no X-Frame-Options)
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    if (req.secure || proto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
   });
 
   // Middleware
@@ -272,9 +282,11 @@ async function startServer() {
       const isHtmlNav = req.method === 'GET' && !req.path.startsWith('/api/') && accept.includes('text/html');
       if (isHtmlNav && isSaveDownloaderRequestHost(getCleanHost(req))) {
         try {
+          const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
+          const appDetail = slugMatch ? await findPublishedAppBySlug(decodeURIComponent(slugMatch[1])) : null;
           const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
           const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req));
+          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req), appDetail);
           return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(clean);
         } catch (err) {
           return next(err);
@@ -289,9 +301,11 @@ async function startServer() {
       ? fs.readFileSync(path.join(distPath, 'index.html'), 'utf-8')
       : '';
     app.use(express.static(distPath, { index: false }));
-    app.get('*', (req, res) => {
+    app.get('*', async (req, res) => {
       if (isSaveDownloaderRequestHost(getCleanHost(req)) && cachedProdHtml) {
-        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req));
+        const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
+        const appDetail = slugMatch ? await findPublishedAppBySlug(decodeURIComponent(slugMatch[1])).catch(() => null) : null;
+        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req), appDetail);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('X-Robots-Tag', 'index, follow');
         return res.status(200).send(clean);

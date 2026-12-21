@@ -12,6 +12,7 @@ interface SafeAdSlotProps {
   eager?: boolean;
   isStandalone?: boolean;
   renderMode?: 'iframe' | 'inline-native';
+  useUrlFrameOpaque?: boolean;
 }
 
 /**
@@ -34,14 +35,17 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
   eager = false,
   isStandalone = false,
   renderMode = 'iframe',
+  useUrlFrameOpaque = false,
 }) => {
   const trimmed = String(htmlSnippet || '').trim();
   const [adReady, setAdReady] = useState(false);
   const [adHeight, setAdHeight] = useState<number>(minHeight);
   const nativeContainerRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const useInlineNative = isStandalone && renderMode === 'inline-native';
   const useSameOriginFrame = isStandalone && renderMode === 'iframe';
+  const useOpaqueUrlFrame = !isStandalone && !useInlineNative && useUrlFrameOpaque;
 
   // Listen for live visibility & height messages from /api/downloader/ad-frame
   useEffect(() => {
@@ -49,6 +53,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
     const handleMessage = (event: MessageEvent) => {
       const data = event.data;
       if (!data || data.type !== 'twingsave-ad-state' || data.slot !== slotKey) return;
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return;
       if (data.ready && typeof data.height === 'number' && data.height >= 36) {
         setAdReady(true);
         setAdHeight(Math.min(Math.max(Math.ceil(data.height), minHeight), 640));
@@ -226,6 +231,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
         ) : useSameOriginFrame ? (
           <div className={adReady ? 'py-1.5 flex items-center justify-center' : ''}>
             <iframe
+              ref={iframeRef}
               title={`Ad slot ${slotLabel}`}
               src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
@@ -234,8 +240,21 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
               style={{ width: '100%', height: `${adReady ? adHeight : minHeight}px`, border: '0', display: 'block' }}
             />
           </div>
+        ) : useOpaqueUrlFrame ? (
+          <div className={adReady ? 'py-1 flex items-center justify-center' : ''}>
+            <iframe
+              ref={iframeRef}
+              title={`Ad slot ${slotLabel}`}
+              src={`/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`}
+              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+              referrerPolicy="strict-origin-when-cross-origin"
+              loading={eager ? 'eager' : 'lazy'}
+              style={{ width: '100%', height: `${adReady ? adHeight : minHeight}px`, border: '0', display: 'block' }}
+            />
+          </div>
         ) : (
           <iframe
+            ref={iframeRef}
             title={`Ad slot ${slotLabel}`}
             srcDoc={previewSrcDoc}
             sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"

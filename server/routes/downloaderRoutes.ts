@@ -132,28 +132,30 @@ const CLIPSAVE_WIDE_BANNER_468X60 = `<script>
 </script>
 <script data-cfasync="false" src="https://bellnewyork.org/22/71002b7a82994a73deed8521b69c8c7d"></script>`;
 
-function isClipSaveHost(rawHost: string): boolean {
+function isLegacySaveHost(rawHost: string): boolean {
   const host = String(rawHost || '').split(',')[0].trim().toLowerCase().split(':')[0];
-  return host === 'clipsave.twinghisabi.site' || host.startsWith('clipsave.');
+  return host === 'save.twinghisabi.site' || host.startsWith('save.');
 }
 
 function resolveAdSnippetsForHost(rawHost: string, settings: DownloaderSettings) {
   if (!settings.adsEnabled || settings.adNetwork === 'none') {
     return { topBannerHtml: '', bottomBannerHtml: '', nativeBannerHtml: '', wideBannerHtml: '' };
   }
-  if (isClipSaveHost(rawHost)) {
+  // Keep legacy save.twinghisabi.site on its original configured Adsterra units
+  if (isLegacySaveHost(rawHost)) {
     return {
-      topBannerHtml: CLIPSAVE_TOP_BANNER_320X50,
-      bottomBannerHtml: CLIPSAVE_BOTTOM_BANNER_300X250,
-      nativeBannerHtml: CLIPSAVE_NATIVE_BANNER,
-      wideBannerHtml: CLIPSAVE_WIDE_BANNER_468X60,
+      topBannerHtml: settings.topBannerHtml || '',
+      bottomBannerHtml: settings.bottomBannerHtml || '',
+      nativeBannerHtml: settings.nativeBannerHtml || '',
+      wideBannerHtml: '',
     };
   }
+  // Use ClipSave's approved safe Adsterra banner network across ClipSave & TwingHisabi
   return {
-    topBannerHtml: settings.topBannerHtml || '',
-    bottomBannerHtml: settings.bottomBannerHtml || '',
-    nativeBannerHtml: settings.nativeBannerHtml || '',
-    wideBannerHtml: '',
+    topBannerHtml: CLIPSAVE_TOP_BANNER_320X50,
+    bottomBannerHtml: CLIPSAVE_BOTTOM_BANNER_300X250,
+    nativeBannerHtml: CLIPSAVE_NATIVE_BANNER,
+    wideBannerHtml: CLIPSAVE_WIDE_BANNER_468X60,
   };
 }
 
@@ -1399,8 +1401,15 @@ router.get('/config', async (req: Request, res: Response) => {
  */
 router.get('/ad-frame', async (req: Request, res: Response) => {
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
-  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-  if (!isSaveDownloaderRequestHost(host) && !isLocal) {
+  const cleanHost = host.split(',')[0].trim().split(':')[0];
+  const isAllowedHost =
+    isSaveDownloaderRequestHost(host) ||
+    cleanHost === 'twinghisabi.site' ||
+    cleanHost.endsWith('.twinghisabi.site') ||
+    cleanHost.endsWith('.run.app') ||
+    cleanHost === 'localhost' ||
+    cleanHost === '127.0.0.1';
+  if (!isAllowedHost) {
     return res.status(403).send('Forbidden');
   }
 

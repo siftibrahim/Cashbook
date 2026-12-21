@@ -186,6 +186,14 @@ export const TwingSaveApp: React.FC = () => {
       tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC.',
       instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login.',
     };
+    if (
+      viewMode === 'apps' &&
+      typeof window !== 'undefined' &&
+      /^\/apps\/[^/]+/i.test(window.location.pathname)
+    ) {
+      return;
+    }
+
     const targetPath = viewMode === 'apps' ? '/apps' : getPathForPlatform(platform, isSubdomain);
     const fullUrl =
       typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://clipsave.twinghisabi.site${targetPath}`;
@@ -429,13 +437,16 @@ export const TwingSaveApp: React.FC = () => {
     }
   }, [result?.sourceUrl, viewMode]);
 
-  const triggerUrlDownload = (targetUrl: string) => {
+  const triggerUrlDownload = (targetUrl: string, kind: 'video' | 'app' = 'video') => {
     try {
       const a = document.createElement('a');
       a.href = targetUrl;
-      a.setAttribute('download', '');
+      if (kind === 'video') {
+        a.setAttribute('download', '');
+      }
       a.target = '_blank';
-      a.rel = 'noopener noreferrer';
+      a.rel = kind === 'app' ? 'noopener noreferrer nofollow' : 'noopener noreferrer';
+      a.referrerPolicy = 'no-referrer';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -448,7 +459,7 @@ export const TwingSaveApp: React.FC = () => {
   useEffect(() => {
     if (!pendingDownload || pendingDownload.started) return;
     if (countdown <= 0) {
-      triggerUrlDownload(pendingDownload.downloadUrl);
+      triggerUrlDownload(pendingDownload.downloadUrl, pendingDownload.kind);
       setPendingDownload((prev) => (prev ? { ...prev, started: true } : null));
       return;
     }
@@ -703,6 +714,17 @@ export const TwingSaveApp: React.FC = () => {
             onCountdownLoaded={(sec) => setAppCountdownOverride(sec)}
             onRequestDownload={handleAppDownloadRequest}
             downloadingAppId={downloadingAppId}
+            isStandalone={isSubdomain}
+            adConfig={
+              config
+                ? {
+                    adsEnabled: config.adsEnabled,
+                    adNetwork: config.adNetwork,
+                    topBannerHtml: config.topBannerHtml,
+                    nativeBannerHtml: config.nativeBannerHtml,
+                  }
+                : null
+            }
           />
         ) : (
           <>
@@ -1307,9 +1329,10 @@ export const TwingSaveApp: React.FC = () => {
                     <>
                       <a
                         href={pendingDownload.downloadUrl}
-                        download
+                        {...(pendingDownload.kind === 'video' ? { download: true } : {})}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel={pendingDownload.kind === 'app' ? 'noopener noreferrer nofollow' : 'noopener noreferrer'}
+                        referrerPolicy="no-referrer"
                         className="flex-1 h-10 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <ArrowDownToLine className="w-4 h-4" />
@@ -1391,8 +1414,19 @@ export const TwingSaveApp: React.FC = () => {
               )}
               {legalModal === 'dmca' && (
                 <>
-                  <p>ClipSave does not host, store, or archive any copyrighted video or audio files on its servers. All downloads are streamed temporarily from publicly available CDN links.</p>
-                  <p>If you are a copyright owner and wish to request removal of a domain reference, please contact the site administrator with proof of ownership.</p>
+                  {lang === 'bn' ? (
+                    <>
+                      <p>ClipSave-এর নিজস্ব কোনো অ্যাপ বা সফটওয়্যার নেই এবং আমরা কোনো কপিরাইটযুক্ত ভিডিও, APK বা EXE ফাইল নিজেদের সার্ভারে সংরক্ষণ করি না।</p>
+                      <p>অ্যাপ স্টোরের সব ডাউনলোড লিংক বিভিন্ন বাইরের ওয়েবসাইট থেকে দেওয়া হয়। ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি সেই ওয়েবসাইটে নিয়ে যাওয়া হবে এবং সেখান থেকেই ডাউনলোড করতে হবে।</p>
+                      <p>সকল অ্যাপের নাম, লোগো ও ট্রেডমার্কের কপিরাইট তাদের নিজ নিজ মালিকের। কোনো লিংক সরাতে চাইলে মালিকানার প্রমাণসহ সাইট অ্যাডমিনের সাথে যোগাযোগ করুন।</p>
+                    </>
+                  ) : (
+                    <>
+                      <p>ClipSave does not own, develop, host, or archive any copyrighted video, audio, APK, or executable files on its servers.</p>
+                      <p>All app listings point directly to external third-party websites. Clicking the Download button redirects you straight to the respective website where the file is hosted.</p>
+                      <p>All trademarks, logos, and copyrights belong to their respective owners. If you wish to request removal of a link reference, please contact the site administrator with proof of ownership.</p>
+                    </>
+                  )}
                 </>
               )}
             </div>

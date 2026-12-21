@@ -11,6 +11,7 @@ import {
   Globe,
   Info,
   Laptop,
+  Link2,
   Loader2,
   Monitor,
   Plus,
@@ -21,6 +22,7 @@ import {
   Star,
   Terminal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { adminApi } from '../../services/apiService';
@@ -115,6 +117,98 @@ function isSafeHttpUrl(raw?: string): boolean {
   }
 }
 
+function isSafeImageSrc(raw?: string): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (/^data:image\/(webp|png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return true;
+  return isSafeHttpUrl(trimmed);
+}
+
+function convertGoogleDriveImageLink(raw: string): string {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.hostname.toLowerCase() === 'drive.google.com') {
+      const m = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+      if (m && m[1]) {
+        return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w512`;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return raw.trim();
+}
+
+async function compressImageFileToWebp(
+  file: File,
+  maxDim: number,
+  quality: number
+): Promise<{ dataUrl: string; sizeKb: number }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('ছবিটি পড়া যায়নি।'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('এটি সঠিক ছবির ফাইল নয়।'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('ব্রাউজার ইমেজ কমপ্রেস করতে পারেনি।'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        let dataUrl = canvas.toDataURL('image/webp', quality);
+        // Fallback to JPEG if older browser returns PNG instead of WebP
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', Math.min(0.82, quality + 0.05));
+        }
+        const b64 = dataUrl.split(',')[1] || '';
+        const sizeKb = Math.max(1, Math.round(((b64.length * 3) / 4) / 1024));
+        resolve({ dataUrl, sizeKb });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const AdminAppIcon: React.FC<{ iconUrl?: string; name: string }> = ({ iconUrl, name }) => {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [iconUrl]);
+
+  if (iconUrl && isSafeImageSrc(iconUrl) && !broken) {
+    return (
+      <img
+        src={iconUrl}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className="w-12 h-12 rounded-xl object-cover bg-slate-800 border border-slate-700 shrink-0"
+      />
+    );
+  }
+  return (
+    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-500 to-sky-600 text-white font-black text-lg flex items-center justify-center shrink-0">
+      {(name || 'A').charAt(0).toUpperCase()}
+    </div>
+  );
+};
+
 export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToast }) => {
   const [apps, setApps] = useState<StoreAppAdminItem[]>([]);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
@@ -136,6 +230,10 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
   const [form, setForm] = useState<AppFormState>(EMPTY_FORM);
   const [modalNewCat, setModalNewCat] = useState('');
   const [showModalNewCat, setShowModalNewCat] = useState(false);
+  const [iconPreviewBroken, setIconPreviewBroken] = useState(false);
+  const [iconUploading, setIconUploading] = useState(false);
+  const [iconSizeKb, setIconSizeKb] = useState<number | null>(null);
+  const [shotUploading, setShotUploading] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -324,6 +422,8 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
     });
     setShowModalNewCat(false);
     setModalNewCat('');
+    setIconPreviewBroken(false);
+    setIconSizeKb(null);
     setFormError('');
     setModalOpen(true);
   };
@@ -349,8 +449,80 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
     });
     setShowModalNewCat(false);
     setModalNewCat('');
+    setIconPreviewBroken(false);
+    setIconSizeKb(null);
     setFormError('');
     setModalOpen(true);
+  };
+
+  const handleIconFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFormError('অনুগ্রহ করে একটি ছবি (PNG, JPG বা WebP) নির্বাচন করুন।');
+      return;
+    }
+    setIconUploading(true);
+    setFormError('');
+    try {
+      const { dataUrl, sizeKb } = await compressImageFileToWebp(file, 160, 0.78);
+      if (sizeKb > 85) {
+        const smaller = await compressImageFileToWebp(file, 128, 0.6);
+        setForm((prev) => ({ ...prev, iconUrl: smaller.dataUrl }));
+        setIconSizeKb(smaller.sizeKb);
+      } else {
+        setForm((prev) => ({ ...prev, iconUrl: dataUrl }));
+        setIconSizeKb(sizeKb);
+      }
+      setIconPreviewBroken(false);
+      onShowToast('✅ লোগো ছবি অটো-কমপ্রেস হয়ে যুক্ত হয়েছে (অতিরিক্ত ডাটাবেজ খরচ ছাড়াই)!');
+    } catch (err: any) {
+      setFormError(err?.message || 'ছবি প্রসেস করতে সমস্যা হয়েছে।');
+    } finally {
+      setIconUploading(false);
+    }
+  };
+
+  const handleScreenshotUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).slice(0, 4);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setShotUploading(true);
+    setFormError('');
+    try {
+      const uploaded: string[] = [];
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        const { dataUrl, sizeKb } = await compressImageFileToWebp(file, 600, 0.65);
+        if (sizeKb <= 180) uploaded.push(dataUrl);
+      }
+      if (uploaded.length > 0) {
+        setForm((prev) => {
+          const existing = prev.screenshotsText
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const merged = [...existing, ...uploaded].slice(0, 6);
+          return { ...prev, screenshotsText: merged.join('\n') };
+        });
+        onShowToast(`✅ ${uploaded.length}টি স্ক্রিনশট কমপ্রেস হয়ে যুক্ত হয়েছে!`);
+      }
+    } catch (err: any) {
+      setFormError(err?.message || 'স্ক্রিনশট প্রসেস করতে সমস্যা হয়েছে।');
+    } finally {
+      setShotUploading(false);
+    }
+  };
+
+  const handleCopySeoUrl = async (app: StoreAppAdminItem) => {
+    const url = `https://clipsave.twinghisabi.site/apps/${encodeURIComponent(app.slug || app.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      onShowToast(`✅ SEO লিংক কপি হয়েছে: /apps/${app.slug || app.id}`);
+    } catch {
+      onShowToast(url);
+    }
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -369,16 +541,22 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
       setFormError('বৈধ ডাউনলোড লিংক দিন (অবশ্যই https:// বা http:// দিয়ে শুরু হতে হবে)।');
       return;
     }
-    if (form.iconUrl.trim() && !isSafeHttpUrl(form.iconUrl)) {
-      setFormError('আইকন লিংকটি সঠিক নয় (https:// দিয়ে শুরু করুন)।');
+    if (form.iconUrl.trim() && !isSafeImageSrc(form.iconUrl)) {
+      setFormError('আইকন লিংকটি সঠিক নয় — সরাসরি ছবি আপলোড করুন অথবা https://... লিংক দিন।');
       return;
     }
 
     const screenshotUrls = form.screenshotsText
       .split(/\r?\n/)
       .map((s) => s.trim())
-      .filter((s) => s && isSafeHttpUrl(s))
+      .filter((s) => s && isSafeImageSrc(s))
       .slice(0, 6);
+
+    const resolvedIconUrl = form.iconUrl.trim().startsWith('data:')
+      ? form.iconUrl.trim()
+      : form.iconUrl.trim()
+      ? convertGoogleDriveImageLink(form.iconUrl.trim())
+      : '';
 
     const payload = {
       name: form.name.trim(),
@@ -390,7 +568,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
       rating: Math.min(5, Math.max(1, Number(form.rating) || 4.8)),
       linkSource: form.linkSource.trim(),
       downloadUrl: form.downloadUrl.trim(),
-      iconUrl: form.iconUrl.trim(),
+      iconUrl: resolvedIconUrl,
       screenshotUrls,
       shortDescription: form.shortDescription.trim(),
       fullDescription: form.fullDescription.trim(),
@@ -454,18 +632,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-800/40 transition-colors"
     >
       <div className="flex items-start gap-3.5 min-w-0">
-        {app.iconUrl && isSafeHttpUrl(app.iconUrl) ? (
-          <img
-            src={app.iconUrl}
-            alt={app.name}
-            referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-xl object-cover bg-slate-800 border border-slate-700 shrink-0"
-          />
-        ) : (
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-500 to-sky-600 text-white font-black text-lg flex items-center justify-center shrink-0">
-            {(app.name || 'A').charAt(0).toUpperCase()}
-          </div>
-        )}
+        <AdminAppIcon iconUrl={app.iconUrl} name={app.name} />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -525,6 +692,14 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
           className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-indigo-600 text-slate-200 border border-slate-700 flex items-center justify-center cursor-pointer"
         >
           <Edit3 className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleCopySeoUrl(app)}
+          title="Google SEO পেজ লিংক কপি করুন"
+          className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-sky-600 text-sky-300 hover:text-white border border-slate-700 flex items-center justify-center cursor-pointer"
+        >
+          <Link2 className="w-3.5 h-3.5" />
         </button>
         {isSafeHttpUrl(app.downloadUrl) && (
           <a
@@ -1027,7 +1202,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-300 mb-1">
                     লিংকের সোর্স (ঐচ্ছিক)
@@ -1057,23 +1232,89 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
                     className="w-full h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">আইকন ইমেজ URL</label>
-                  <div className="flex items-center gap-2">
+              </div>
+
+              {/* App Logo Upload + URL (Zero extra DB documents via tiny WebP compression) */}
+              <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-200">
+                    অ্যাপ লোগো / আইকন (সরাসরি আপলোড বা ইমেজ লিংক)
+                  </label>
+                  <label className="h-8 px-3 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                    {iconUploading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{iconUploading ? 'কমপ্রেস হচ্ছে...' : 'ছবি আপলোড করুন'}</span>
                     <input
-                      type="url"
-                      value={form.iconUrl}
-                      onChange={(e) => setForm({ ...form, iconUrl: e.target.value })}
-                      placeholder="https://.../icon.png"
-                      className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      onChange={handleIconFileUpload}
                     />
-                    {form.iconUrl && isSafeHttpUrl(form.iconUrl) && (
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-14 h-14 rounded-2xl border border-slate-700 bg-slate-950 overflow-hidden flex items-center justify-center shrink-0">
+                    {form.iconUrl && isSafeImageSrc(form.iconUrl) && !iconPreviewBroken ? (
                       <img
-                        src={form.iconUrl}
-                        alt="preview"
+                        src={
+                          form.iconUrl.startsWith('data:')
+                            ? form.iconUrl
+                            : convertGoogleDriveImageLink(form.iconUrl)
+                        }
+                        alt="logo preview"
                         referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0 bg-slate-800"
+                        onError={() => setIconPreviewBroken(true)}
+                        className="w-full h-full object-cover"
                       />
+                    ) : (
+                      <span className="text-lg font-black text-slate-500">
+                        {(form.name || 'A').trim().charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={form.iconUrl.startsWith('data:') ? 'আপলোডকৃত লোগো প্রস্তুত (WebP)' : form.iconUrl}
+                        readOnly={form.iconUrl.startsWith('data:')}
+                        onChange={(e) => {
+                          setIconPreviewBroken(false);
+                          setIconSizeKb(null);
+                          setForm({ ...form, iconUrl: e.target.value });
+                        }}
+                        placeholder="https://.../icon.png (অথবা উপরে ছবি আপলোড দিন)"
+                        className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-teal-500 text-xs text-white focus:outline-none"
+                      />
+                      {form.iconUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, iconUrl: '' });
+                            setIconPreviewBroken(false);
+                            setIconSizeKb(null);
+                          }}
+                          className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-rose-600/80 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                          title="ছবি সরান"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    {iconSizeKb !== null && (
+                      <p className="text-[11px] text-emerald-300 font-semibold">
+                        ✅ ছবি অটো-কমপ্রেস হয়ে মাত্র {iconSizeKb} KB — আলাদা ডাটাবেজ বা স্টোরেজ খরচ হবে না!
+                      </p>
+                    )}
+                    {iconPreviewBroken && form.iconUrl && !form.iconUrl.startsWith('data:') && (
+                      <p className="text-[11px] text-amber-300 font-semibold">
+                        ⚠️ এই লিংক থেকে সরাসরি ছবি লোড হয়নি (এটি ওয়েবপেজ লিংক হতে পারে)। উপরের "ছবি আপলোড করুন" বাটন থেকে ফোনের ছবি সরাসরি দিন।
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1081,7 +1322,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  সংক্ষিপ্ত বিবরণ (কার্ডে দেখাবে)
+                  সংক্ষিপ্ত বিবরণ (কার্ডে ও Google সার্চে দেখাবে)
                 </label>
                 <input
                   type="text"
@@ -1107,10 +1348,27 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  স্ক্রিনশট লিংক (প্রতি লাইনে একটি URL, সর্বোচ্চ ৬টি)
-                </label>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-[11px] font-bold text-slate-300">
+                    স্ক্রিনশট (আপলোড করুন বা প্রতি লাইনে একটি ডাইরেক্ট URL, সর্বোচ্চ ৬টি)
+                  </label>
+                  <label className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer border border-slate-700">
+                    {shotUploading ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Upload className="w-3 h-3" />
+                    )}
+                    <span>স্ক্রিনশট আপলোড</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      className="hidden"
+                      onChange={handleScreenshotUpload}
+                    />
+                  </label>
+                </div>
                 <textarea
                   rows={2}
                   value={form.screenshotsText}

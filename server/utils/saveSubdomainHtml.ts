@@ -37,6 +37,41 @@ interface SeoMeta {
   faqs: Array<{ q: string; a: string }>;
 }
 
+export interface SeoAppDetail {
+  id: string;
+  slug: string;
+  name: string;
+  developer: string;
+  platform: string;
+  category: string;
+  version: string;
+  fileSize: string;
+  shortDescription: string;
+  fullDescription: string;
+  rating: number;
+  downloadsCount: number;
+  updatedAt: number;
+}
+
+function escHtml(input: unknown): string {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatPlatformLabel(p: string): string {
+  const low = String(p || '').toLowerCase();
+  if (low === 'android') return 'Android APK';
+  if (low === 'windows') return 'Windows PC';
+  if (low === 'mac') return 'macOS';
+  if (low === 'linux') return 'Linux';
+  if (low === 'web') return 'Web App';
+  return 'App';
+}
+
 export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
   const clean = String(pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
 
@@ -164,12 +199,54 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
  * Rebuilds a clean standalone HTML document for clipsave.twinghisabi.site while preserving
  * Vite built JS/CSS assets and stripping all TwingHisabi / Google AdSense references.
  */
-export function transformHtmlForSaveSubdomain(html: string, pathname: string, hostHeader: string): string {
-  const meta = getSaveSeoMetaForPath(pathname);
+export function transformHtmlForSaveSubdomain(
+  html: string,
+  pathname: string,
+  hostHeader: string,
+  appDetail?: SeoAppDetail | null
+): string {
   const host = String(hostHeader || '').split(',')[0].trim().split(':')[0].toLowerCase() || SAVE_HOST_DEFAULT;
   const origin = host.includes('localhost') || host.includes('127.0.0.1') ? `http://${host}` : `https://${SAVE_HOST_DEFAULT}`;
-  const canonicalUrl = `${origin}${meta.canonicalPath}`;
-  const ogImageUrl = `${origin}/twingsave-og.jpg`;
+
+  let meta = getSaveSeoMetaForPath(pathname);
+  let canonicalUrl = `${origin}${meta.canonicalPath}`;
+  let ogImageUrl = `${origin}/twingsave-og.jpg`;
+  let ogImgType = 'image/jpeg';
+  let ogImgW = '1200';
+  let ogImgH = '675';
+
+  if (appDetail) {
+    const platLabel = formatPlatformLabel(appDetail.platform);
+    const appTitle = `${appDetail.name} - Free ${platLabel} Download | ClipSave Apps`;
+    const descBase =
+      appDetail.shortDescription ||
+      (appDetail.fullDescription || '').slice(0, 155) ||
+      `Download ${appDetail.name} v${appDetail.version} (${platLabel}) free in ${appDetail.category} category on ClipSave Apps.`;
+    const appDesc = `${descBase}${appDetail.fileSize ? ` Size: ${appDetail.fileSize}.` : ''} Free download on ClipSave.`.slice(0, 160);
+    meta = {
+      siteName: 'Video Downloader',
+      title: appTitle,
+      description: appDesc,
+      keywords: `${appDetail.name}, ${appDetail.name} download, ${appDetail.name} ${appDetail.platform}, ${appDetail.category}, ${appDetail.developer}, free software download, clipsave apps`,
+      canonicalPath: `/apps/${encodeURIComponent(appDetail.slug)}`,
+      h1: `${appDetail.name} (${platLabel})`,
+      leadEn: appDesc,
+      leadBn: `${appDetail.name} (${platLabel}) — ${appDetail.category} ক্যাটাগরির অ্যাপটি ClipSave Apps থেকে ফ্রি ও নিরাপদ লিংকে ডাউনলোড করুন।`,
+      steps: [
+        { name: 'Open App Page', text: `Review ${appDetail.name} version ${appDetail.version} details, size, and category.` },
+        { name: 'Tap Download', text: 'Click the Download button on ClipSave Apps.' },
+        { name: 'Install Safely', text: 'Your download begins directly from the verified external source.' },
+      ],
+      faqs: [
+        { q: `Is ${appDetail.name} free to download on ClipSave?`, a: `Yes, ${appDetail.name} is listed free in the ${appDetail.category} category on ClipSave Apps.` },
+      ],
+    };
+    canonicalUrl = `${origin}/apps/${encodeURIComponent(appDetail.slug)}`;
+    ogImageUrl = `${origin}/api/apps/${encodeURIComponent(appDetail.slug)}/icon`;
+    ogImgType = 'image/webp';
+    ogImgW = '192';
+    ogImgH = '192';
+  }
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -178,21 +255,21 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
       '@type': 'Organization',
       '@id': `${origin}/#organization`,
       name: 'Video Downloader',
-      alternateName: ['ClipSave', 'ClipSave Video Downloader', SAVE_HOST_DEFAULT],
+      alternateName: ['ClipSave', 'ClipSave Video Downloader', 'ClipSave Apps', SAVE_HOST_DEFAULT],
       url: `${origin}/`,
       logo: {
         '@type': 'ImageObject',
         url: `${origin}/twingsave-icon-512.png`,
         width: 512,
         height: 512,
-        caption: 'ClipSave: Free Online Video Downloader',
+        caption: 'ClipSave: Free Online Video Downloader & App Store',
       },
     },
     {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: 'Video Downloader',
-      alternateName: ['ClipSave', 'ClipSave: Free Online Video Downloader', SAVE_HOST_DEFAULT, 'Free Online Video Downloader'],
+      alternateName: ['ClipSave', 'ClipSave Apps', SAVE_HOST_DEFAULT],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
       publisher: { '@id': `${origin}/#organization` },
@@ -202,31 +279,59 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
         'query-input': 'required name=search_term_string',
       },
     },
-    {
-      '@type': 'WebApplication',
-      '@id': `${canonicalUrl}#app`,
-      name: meta.title,
-      url: canonicalUrl,
-      image: ogImageUrl,
-      applicationCategory: 'MultimediaApplication',
-      operatingSystem: 'All',
-      browserRequirements: 'Requires JavaScript',
-      description: meta.description,
-      keywords: meta.keywords,
-      dateModified: today,
-      inLanguage: ['en', 'bn-BD'],
-      publisher: { '@id': `${origin}/#organization` },
-      featureList: [
-        'Facebook HD & SD Video / Reels Downloader',
-        'TikTok Video Downloader Without Watermark & MP3 Audio',
-        'Instagram Reels & Public Video Downloader',
-      ],
-      offers: {
-        '@type': 'Offer',
-        price: '0',
-        priceCurrency: 'USD',
-      },
-    },
+    appDetail
+      ? {
+          '@type': 'SoftwareApplication',
+          '@id': `${canonicalUrl}#software`,
+          name: appDetail.name,
+          url: canonicalUrl,
+          image: ogImageUrl,
+          operatingSystem: formatPlatformLabel(appDetail.platform),
+          applicationCategory: appDetail.category || 'UtilitiesApplication',
+          softwareVersion: appDetail.version || '1.0',
+          fileSize: appDetail.fileSize || undefined,
+          description: meta.description,
+          dateModified: new Date(appDetail.updatedAt || Date.now()).toISOString().slice(0, 10),
+          author: { '@type': 'Organization', name: appDetail.developer || 'Verified Publisher' },
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: Number(appDetail.rating || 4.8).toFixed(1),
+            ratingCount: Math.max(12, Number(appDetail.downloadsCount || 0) + 12),
+            bestRating: '5',
+            worstRating: '1',
+          },
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'USD',
+          },
+        }
+      : {
+          '@type': 'WebApplication',
+          '@id': `${canonicalUrl}#app`,
+          name: meta.title,
+          url: canonicalUrl,
+          image: ogImageUrl,
+          applicationCategory: 'MultimediaApplication',
+          operatingSystem: 'All',
+          browserRequirements: 'Requires JavaScript',
+          description: meta.description,
+          keywords: meta.keywords,
+          dateModified: today,
+          inLanguage: ['en', 'bn-BD'],
+          publisher: { '@id': `${origin}/#organization` },
+          featureList: [
+            'Facebook HD & SD Video / Reels Downloader',
+            'TikTok Video Downloader Without Watermark & MP3 Audio',
+            'Instagram Reels & Public Video Downloader',
+            'Verified Android & PC App & Software Store',
+          ],
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'USD',
+          },
+        },
     {
       '@type': 'HowTo',
       name: meta.h1,
@@ -252,7 +357,16 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
     },
   ];
 
-  if (meta.canonicalPath !== '/') {
+  if (appDetail) {
+    graph.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'ClipSave', item: `${origin}/` },
+        { '@type': 'ListItem', position: 2, name: 'Apps Store', item: `${origin}/apps` },
+        { '@type': 'ListItem', position: 3, name: appDetail.name, item: canonicalUrl },
+      ],
+    });
+  } else if (meta.canonicalPath !== '/') {
     graph.push({
       '@type': 'BreadcrumbList',
       itemListElement: [
@@ -265,7 +379,7 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
   const jsonLd = JSON.stringify({
     '@context': 'https://schema.org',
     '@graph': graph,
-  });
+  }).replace(/</g, '\\u003c');
 
   // Extract ONLY Vite-generated / dev module script, modulepreload, and stylesheet tags
   // (Never keep any TwingHisabi meta tags, Google AdSense scripts, manifest, or splash loader!)
@@ -303,38 +417,38 @@ export function transformHtmlForSaveSubdomain(html: string, pathname: string, ho
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>${meta.title}</title>
-    <meta name="description" content="${meta.description}" />
-    <meta name="keywords" content="${meta.keywords}" />
+    <title>${escHtml(meta.title)}</title>
+    <meta name="description" content="${escHtml(meta.description)}" />
+    <meta name="keywords" content="${escHtml(meta.keywords)}" />
     <meta name="author" content="ClipSave" />
-    <link rel="canonical" href="${canonicalUrl}" />
-    <link rel="alternate" hreflang="x-default" href="${canonicalUrl}" />
-    <link rel="alternate" hreflang="en" href="${canonicalUrl}" />
-    <link rel="alternate" hreflang="bn" href="${canonicalUrl}" />
+    <link rel="canonical" href="${escHtml(canonicalUrl)}" />
+    <link rel="alternate" hreflang="x-default" href="${escHtml(canonicalUrl)}" />
+    <link rel="alternate" hreflang="en" href="${escHtml(canonicalUrl)}" />
+    <link rel="alternate" hreflang="bn" href="${escHtml(canonicalUrl)}" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="bingbot" content="index, follow" />
-    <meta name="application-name" content="${meta.siteName}" />
+    <meta name="application-name" content="${escHtml(meta.siteName)}" />
     <meta name="apple-mobile-web-app-title" content="ClipSave" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="${meta.siteName}" />
-    <meta property="og:url" content="${canonicalUrl}" />
-    <meta property="og:title" content="${meta.title}" />
-    <meta property="og:description" content="${meta.description}" />
-    <meta property="og:image" content="${ogImageUrl}" />
-    <meta property="og:image:secure_url" content="${ogImageUrl}" />
-    <meta property="og:image:type" content="image/jpeg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="675" />
-    <meta property="og:image:alt" content="${meta.title}" />
+    <meta property="og:site_name" content="${escHtml(meta.siteName)}" />
+    <meta property="og:url" content="${escHtml(canonicalUrl)}" />
+    <meta property="og:title" content="${escHtml(meta.title)}" />
+    <meta property="og:description" content="${escHtml(meta.description)}" />
+    <meta property="og:image" content="${escHtml(ogImageUrl)}" />
+    <meta property="og:image:secure_url" content="${escHtml(ogImageUrl)}" />
+    <meta property="og:image:type" content="${ogImgType}" />
+    <meta property="og:image:width" content="${ogImgW}" />
+    <meta property="og:image:height" content="${ogImgH}" />
+    <meta property="og:image:alt" content="${escHtml(meta.title)}" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="bn_BD" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="${canonicalUrl}" />
-    <meta name="twitter:title" content="${meta.title}" />
-    <meta name="twitter:description" content="${meta.description}" />
-    <meta name="twitter:image" content="${ogImageUrl}" />
-    <meta name="twitter:image:alt" content="${meta.title}" />
+    <meta name="twitter:url" content="${escHtml(canonicalUrl)}" />
+    <meta name="twitter:title" content="${escHtml(meta.title)}" />
+    <meta name="twitter:description" content="${escHtml(meta.description)}" />
+    <meta name="twitter:image" content="${escHtml(ogImageUrl)}" />
+    <meta name="twitter:image:alt" content="${escHtml(meta.title)}" />
     <meta name="theme-color" content="#0f172a" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
@@ -404,31 +518,44 @@ Sitemap: https://${SAVE_HOST_DEFAULT}/sitemap.xml
 `;
 }
 
-export function buildSaveSitemapXml(): string {
+export function buildSaveSitemapXml(dynamicApps: SeoAppDetail[] = []): string {
   const today = new Date().toISOString().slice(0, 10);
   const ogImg = `https://${SAVE_HOST_DEFAULT}/twingsave-og.jpg`;
-  const pages = [
+  const pages: Array<{ path: string; priority: string; changefreq: string; title: string; image?: string; lastmod?: string }> = [
     { path: '/', priority: '1.0', changefreq: 'daily', title: 'ClipSave: Free Online Video Downloader' },
     { path: '/facebook-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Facebook Video Downloader Online - Download Facebook Videos' },
     { path: '/tiktok-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'TikTok Video Downloader Online - No Watermark HD & MP3' },
     { path: '/instagram-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Instagram Video Downloader Online - Download IG Reels HD' },
-    { path: '/apps', priority: '0.90', changefreq: 'daily', title: 'ClipSave Apps: Free Android & PC Software Store' },
+    { path: '/apps', priority: '0.92', changefreq: 'daily', title: 'ClipSave Apps: Free Android & PC Software Store' },
   ];
+
+  for (const app of dynamicApps) {
+    if (!app.slug) continue;
+    pages.push({
+      path: `/apps/${encodeURIComponent(app.slug)}`,
+      priority: '0.88',
+      changefreq: 'weekly',
+      title: `${app.name} - Free ${formatPlatformLabel(app.platform)} Download`,
+      image: `https://${SAVE_HOST_DEFAULT}/api/apps/${encodeURIComponent(app.slug)}/icon`,
+      lastmod: app.updatedAt ? new Date(app.updatedAt).toISOString().slice(0, 10) : today,
+    });
+  }
 
   const escXml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const entries = pages
     .map((p) => {
       const loc = `https://${SAVE_HOST_DEFAULT}${p.path}`;
+      const imgUrl = p.image || ogImg;
       return `  <url>
     <loc>${loc}</loc>
-    <lastmod>${today}</lastmod>
+    <lastmod>${p.lastmod || today}</lastmod>
     <changefreq>${p.changefreq}</changefreq>
     <priority>${p.priority}</priority>
     <xhtml:link rel="alternate" hreflang="x-default" href="${loc}" />
     <xhtml:link rel="alternate" hreflang="en" href="${loc}" />
     <xhtml:link rel="alternate" hreflang="bn" href="${loc}" />
     <image:image>
-      <image:loc>${ogImg}</image:loc>
+      <image:loc>${escXml(imgUrl)}</image:loc>
       <image:title>${escXml(p.title)}</image:title>
     </image:image>
   </url>`;

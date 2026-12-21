@@ -54,22 +54,24 @@ export function sanitizeAppCategories(raw: unknown): string[] {
   return cleaned.length > 0 ? cleaned : [...DEFAULT_APP_CATEGORIES];
 }
 
-function isPrivateHostname(hostname: string): boolean {
-  const low = hostname.toLowerCase().trim();
+function isPrivateOrRawIpHostname(hostname: string): boolean {
+  const low = hostname.toLowerCase().trim().replace(/^\[|\]$/g, '');
   if (!low || low === 'localhost' || low === '127.0.0.1' || low === '::1' || low.endsWith('.local')) {
     return true;
   }
-  if (net.isIP(low) === 4) {
-    const [a, b] = low.split('.').map(Number);
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
+  // Block raw IPv4/IPv6 download hosts (common cause of browser Safe Browsing blocks)
+  if (net.isIP(low) !== 0) {
+    return true;
   }
   return false;
 }
 
-export function validateSafeExternalUrl(rawUrl: unknown, allowEmpty = false): { valid: boolean; url: string; error?: string } {
+export function validateSafeExternalUrl(
+  rawUrl: unknown,
+  allowEmpty = false,
+  options: { requireHttps?: boolean } = {}
+): { valid: boolean; url: string; error?: string } {
+  const { requireHttps = false } = options;
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) {
     return allowEmpty ? { valid: true, url: '' } : { valid: false, url: '', error: 'বৈধ ডাউনলোড লিংক (https://...) প্রদান করুন।' };
@@ -79,11 +81,18 @@ export function validateSafeExternalUrl(rawUrl: unknown, allowEmpty = false): { 
   }
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    if (requireHttps) {
+      if (parsed.protocol !== 'https:') {
+        return { valid: false, url: '', error: 'ব্রাউজার ব্লক এড়াতে শুধুমাত্র সুরক্ষিত https:// লিংক ব্যবহার করুন।' };
+      }
+    } else if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return { valid: false, url: '', error: 'শুধুমাত্র https:// বা http:// লিংক গ্রহণযোগ্য।' };
     }
-    if (isPrivateHostname(parsed.hostname)) {
-      return { valid: false, url: '', error: 'প্রাইভেট বা লোকালহোস্ট লিংক অনুমোদিত নয়।' };
+    if (parsed.username || parsed.password) {
+      return { valid: false, url: '', error: 'ইউজারনেম/পাসওয়ার্ডযুক্ত লিংক অনুমোদিত নয়।' };
+    }
+    if (isPrivateOrRawIpHostname(parsed.hostname)) {
+      return { valid: false, url: '', error: 'সরাসরি আইপি বা প্রাইভেট লোকালহোস্ট লিংক অনুমোদিত নয়।' };
     }
     return { valid: true, url: parsed.toString() };
   } catch {
@@ -104,6 +113,53 @@ export function detectLinkSource(urlStr: string): string {
   } catch {
     return 'Other';
   }
+}
+
+export function normalizeImageUrl(urlStr: string): string {
+  try {
+    const parsed = new URL(urlStr);
+    // Convert Google Drive file view links to direct image thumbnail URL
+    if (parsed.hostname.toLowerCase() === 'drive.google.com') {
+      const m = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+      if (m && m[1]) {
+        return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w512`;
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return urlStr;
+  }
+}
+
+const SAFE_RASTER_DATA_URL_RE = /^data:image\/(webp|png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/i;
+
+export function validateSafeImageUrl(
+  rawUrl: unknown,
+  options: { allowEmpty?: boolean; maxDataBytes?: number } = {}
+): { valid: boolean; url: string; error?: string } {
+  const { allowEmpty = true, maxDataBytes = 90 * 1024 } = options;
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return allowEmpty ? { valid: true, url: '' } : { valid: false, url: '', error: 'ছবির লিংক বা আপলোড প্রদান করুন।' };
+  }
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    const m = SAFE_RASTER_DATA_URL_RE.exec(trimmed);
+    if (!m) {
+      return { valid: false, url: '', error: 'শুধুমাত্র WebP, PNG বা JPG ছবি আপলোড করা যাবে (SVG নয়)।' };
+    }
+    const approxBytes = Math.ceil((m[2].length * 3) / 4);
+    if (approxBytes > maxDataBytes) {
+      return {
+        valid: false,
+        url: '',
+        error: `ছবিটি অনেক বড় (সর্বোচ্চ ${Math.round(maxDataBytes / 1024)} KB)। অনুগ্রহ করে আপলোড বাটন ব্যবহার করে অটো-কমপ্রেস করুন।`,
+      };
+    }
+    return { valid: true, url: `data:image/${m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase()};base64,${m[2]}` };
+  }
+  const extCheck = validateSafeExternalUrl(trimmed, allowEmpty);
+  if (!extCheck.valid) return extCheck;
+  return { valid: true, url: normalizeImageUrl(extCheck.url) };
 }
 
 export function normalizeDownloadUrl(urlStr: string): string {
@@ -162,12 +218,12 @@ function allowDownloadHit(req: Request): boolean {
   return true;
 }
 
-function toPublicAppDto(raw: Record<string, any>) {
-  const safeDl = validateSafeExternalUrl(raw.downloadUrl);
-  const safeIcon = validateSafeExternalUrl(raw.iconUrl, true);
+export function toPublicAppDto(raw: Record<string, any>) {
+  const safeDl = validateSafeExternalUrl(raw.downloadUrl, false, { requireHttps: true });
+  const safeIcon = validateSafeImageUrl(raw.iconUrl, { allowEmpty: true, maxDataBytes: 120 * 1024 });
   const screenshots = Array.isArray(raw.screenshotUrls)
     ? raw.screenshotUrls
-        .map((u) => validateSafeExternalUrl(u, true))
+        .map((u) => validateSafeImageUrl(u, { allowEmpty: true, maxDataBytes: 220 * 1024 }))
         .filter((r) => r.valid && r.url)
         .map((r) => r.url)
         .slice(0, 6)
@@ -179,7 +235,7 @@ function toPublicAppDto(raw: Record<string, any>) {
     name: String(raw.name || ''),
     developer: String(raw.developer || 'Verified Publisher'),
     platform: VALID_APP_PLATFORMS.includes(raw.platform) ? raw.platform : 'android',
-    category: String(raw.category || 'Tools'),
+    category: String(raw.category || 'Tools & Utilities'),
     version: String(raw.version || '1.0'),
     fileSize: String(raw.fileSize || ''),
     shortDescription: String(raw.shortDescription || ''),
@@ -194,6 +250,39 @@ function toPublicAppDto(raw: Record<string, any>) {
     isFeatured: Boolean(raw.isFeatured),
     updatedAt: Number(raw.updatedAt || raw.createdAt || 0),
   };
+}
+
+// Small in-memory cache (5 min) for SSR SEO pages & dynamic sitemap so crawlers never spike Firestore reads
+let seoAppsCache: { at: number; list: ReturnType<typeof toPublicAppDto>[] } | null = null;
+const SEO_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function invalidateStoreAppsSeoCache() {
+  seoAppsCache = null;
+}
+
+export async function getCachedPublishedAppsForSeo(): Promise<ReturnType<typeof toPublicAppDto>[]> {
+  if (seoAppsCache && Date.now() - seoAppsCache.at < SEO_CACHE_TTL_MS) {
+    return seoAppsCache.list;
+  }
+  try {
+    const snap = await col(COLLECTIONS.STORE_APPS).where('isPublished', '==', true).limit(200).get();
+    const list = snap.docs
+      .map((d) => docToObject<any>(d))
+      .filter((a): a is Record<string, any> => Boolean(a))
+      .map(toPublicAppDto)
+      .filter((a) => Boolean(a.downloadUrl));
+    seoAppsCache = { at: Date.now(), list };
+    return list;
+  } catch {
+    return seoAppsCache?.list || [];
+  }
+}
+
+export async function findPublishedAppBySlug(slugOrId: string) {
+  const key = String(slugOrId || '').trim().toLowerCase();
+  if (!key) return null;
+  const list = await getCachedPublishedAppsForSeo();
+  return list.find((a) => a.slug.toLowerCase() === key || a.id.toLowerCase() === key) || null;
 }
 
 /**
@@ -293,9 +382,9 @@ router.post('/:id/download', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'অ্যাপটি বর্তমানে প্রকাশিত নয়।' });
     }
 
-    const check = validateSafeExternalUrl(data.downloadUrl);
+    const check = validateSafeExternalUrl(data.downloadUrl, false, { requireHttps: true });
     if (!check.valid) {
-      return res.status(400).json({ error: 'ডাউনলোড লিংকটি বর্তমানে কার্যকর নয়।' });
+      return res.status(400).json({ error: 'ডাউনলোড লিংকটি বর্তমানে কার্যকর বা সুরক্ষিত (HTTPS) নয়।' });
     }
 
     if (allowDownloadHit(req)) {
@@ -310,6 +399,38 @@ router.post('/:id/download', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('POST /api/apps/:id/download error:', err);
     return res.status(500).json({ error: 'ডাউনলোড শুরু করতে সমস্যা হয়েছে।' });
+  }
+});
+
+/**
+ * GET /api/apps/:slugOrId/icon
+ * Serves a real cacheable HTTP image URL for Google Search / OpenGraph / JSON-LD structured data
+ * without needing any extra Firestore document or storage bucket!
+ */
+router.get('/:slugOrId/icon', async (req: Request, res: Response) => {
+  try {
+    const slugOrId = String(req.params.slugOrId || '').trim();
+    const app = await findPublishedAppBySlug(slugOrId);
+    if (!app || !app.iconUrl) {
+      return res.redirect(302, '/twingsave-icon-192.png');
+    }
+    const m = SAFE_RASTER_DATA_URL_RE.exec(app.iconUrl);
+    if (m) {
+      const mime = m[1].toLowerCase() === 'jpg' ? 'image/jpeg' : `image/${m[1].toLowerCase()}`;
+      const buf = Buffer.from(m[2], 'base64');
+      res.setHeader('Content-Type', mime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'");
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Content-Length', buf.length);
+      return res.status(200).send(buf);
+    }
+    if (app.iconUrl.startsWith('https://')) {
+      return res.redirect(302, app.iconUrl);
+    }
+    return res.redirect(302, '/twingsave-icon-192.png');
+  } catch {
+    return res.redirect(302, '/twingsave-icon-192.png');
   }
 });
 
