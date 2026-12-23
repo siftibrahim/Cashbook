@@ -18,7 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { SafeAdSlot } from './SafeAdSlot';
-import { NewsPhotoCard, TwingNewsBadge } from './NewsPhotoCard';
+import { NewsPhotoCard, getBrandedNewsImageUrl } from './NewsPhotoCard';
 import { trackPageVisit } from '../../utils/visitorTracker';
 
 interface NewsPost {
@@ -645,27 +645,23 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                 {/* Top Share Bar */}
                 <div className="mb-5">{renderShareBar(article)}</div>
 
-                {/* Hero Cover Image */}
-                {article.coverImageUrl && (
-                  <figure className="mb-6">
-                    <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
-                      <img
-                        src={article.coverImageUrl}
-                        alt={article.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover object-top"
-                      />
-                      <span className="absolute bottom-3 left-3 z-10">
-                        <TwingNewsBadge />
-                      </span>
-                    </div>
-                    {article.imageCaption && (
-                      <figcaption className="mt-2 text-xs text-slate-500 border-b border-slate-100 pb-2">
-                        {article.imageCaption}
-                      </figcaption>
-                    )}
-                  </figure>
-                )}
+                {/* Hero News Photocard — baked TWING NEWS logo (never cropped!) + golden headline banner */}
+                <figure className="mb-6">
+                  <NewsPhotoCard
+                    title={article.title}
+                    category={article.category}
+                    imageUrl={article.coverImageUrl}
+                    variant="crimson"
+                    size="lead"
+                    headingTag="h2"
+                    isBreaking={article.isBreaking}
+                  />
+                  {article.imageCaption && (
+                    <figcaption className="mt-2 text-xs text-slate-500 border-b border-slate-100 pb-2">
+                      {article.imageCaption}
+                    </figcaption>
+                  )}
+                </figure>
 
                 {/* In-Article Ad 1 — Right below hero photo */}
                 {adsReady && adConfig?.topBannerHtml && (
@@ -932,10 +928,16 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                         {story.coverImageUrl && (
                           <div className="w-24 sm:w-28 aspect-[4/3] rounded overflow-hidden bg-slate-100 shrink-0">
                             <img
-                              src={story.coverImageUrl}
+                              src={getBrandedNewsImageUrl(story.coverImageUrl, 'tl')}
                               alt={story.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              onError={(e) => {
+                                const el = e.currentTarget;
+                                if (el.src !== story.coverImageUrl && story.coverImageUrl) {
+                                  el.src = story.coverImageUrl;
+                                }
+                              }}
+                              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
                             />
                           </div>
                         )}

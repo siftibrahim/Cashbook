@@ -2,6 +2,12 @@ import express, { Request, Response } from 'express';
 import { COLLECTIONS, FieldValue, col, docToObject } from '../db';
 import { loadDownloaderSettings } from './downloaderRoutes';
 import { validateSafeExternalUrl, validateSafeImageUrl } from './appsRoutes';
+import {
+  BrandCorner,
+  brandNewsImageBuffer,
+  fetchSafeImageBuffer,
+  isPublicRemoteImageUrl,
+} from '../utils/brandNewsImage';
 
 const router = express.Router();
 
@@ -274,8 +280,57 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/news/branded-image?url=<https-url>&pos=tl|bl|tr&download=1
+ * Serves the real JPEG photo with the stylish skewed TWING NEWS broadcast emblem
+ * permanently baked into the image pixels — so saving/downloading from Chrome or
+ * sharing on WhatsApp/Facebook always keeps the TWING NEWS logo intact.
+ */
+router.get('/branded-image', async (req: Request, res: Response) => {
+  try {
+    const rawUrl = String(req.query.url || '').trim();
+    const rawPos = String(req.query.pos || 'tl').toLowerCase();
+    const pos: BrandCorner = rawPos === 'bl' ? 'bl' : rawPos === 'tr' ? 'tr' : 'tl';
+    const wantDownload = req.query.download === '1';
+
+    if (!rawUrl || !isPublicRemoteImageUrl(rawUrl)) {
+      return res.status(400).json({ error: 'অবৈধ ছবির লিংক।' });
+    }
+    const safeCheck = validateSafeExternalUrl(rawUrl, false, { requireHttps: true });
+    if (!safeCheck.valid) {
+      return res.status(400).json({ error: 'অনুমোদিত নয় এমন ছবির লিংক।' });
+    }
+
+    const cacheKey = `${pos}:${safeCheck.url}`;
+    const rawBuf = await fetchSafeImageBuffer(safeCheck.url);
+    if (!rawBuf) {
+      return res.redirect(302, safeCheck.url);
+    }
+
+    const brandedBuf = await brandNewsImageBuffer(rawBuf, pos, cacheKey);
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    if (wantDownload) {
+      res.setHeader('Content-Disposition', 'attachment; filename="twing-news-photo.jpg"');
+    }
+    res.setHeader('Content-Length', brandedBuf.length);
+    return res.status(200).send(brandedBuf);
+  } catch (err: any) {
+    console.warn('Branded image error:', err?.message || err);
+    const fallback = String(req.query.url || '').trim();
+    if (fallback && isPublicRemoteImageUrl(fallback)) {
+      return res.redirect(302, fallback);
+    }
+    return res.redirect(302, '/twingsave-og.jpg');
+  }
+});
+
+/**
  * GET /api/news/:slugOrId/image
- * Serves a real cacheable HTTP image URL for Facebook/WhatsApp/Telegram/Google News OpenGraph previews
+ * Serves a real cacheable HTTP image URL with the TWING NEWS logo baked in
+ * for Facebook/WhatsApp/Telegram/Google News OpenGraph previews.
  */
 router.get('/:slugOrId/image', async (req: Request, res: Response) => {
   try {
@@ -284,6 +339,8 @@ router.get('/:slugOrId/image', async (req: Request, res: Response) => {
     if (!post) {
       return res.redirect(302, '/twingsave-og.jpg');
     }
+
+    let sourceBuf: Buffer | null = null;
     if (post.coverMediaId) {
       const mediaSnap = await col(COLLECTIONS.MEDIA_STORAGE).doc(post.coverMediaId).get();
       if (mediaSnap.exists) {
@@ -291,33 +348,35 @@ router.get('/:slugOrId/image', async (req: Request, res: Response) => {
         const b64 = String(media.dataBase64 || '');
         const mime = String(media.mimeType || 'image/png');
         if (b64 && /^image\/(png|jpeg|jpg|webp)$/i.test(mime)) {
-          const buf = Buffer.from(b64, 'base64');
-          res.setHeader('Content-Type', mime);
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Content-Security-Policy', "default-src 'none'");
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          res.setHeader('Content-Length', buf.length);
-          return res.status(200).send(buf);
+          sourceBuf = Buffer.from(b64, 'base64');
         }
       }
     }
-    if (!post.coverImageUrl) {
-      return res.redirect(302, '/twingsave-og.jpg');
+    if (!sourceBuf && post.coverImageUrl) {
+      const m = SAFE_RASTER_DATA_URL_RE.exec(post.coverImageUrl);
+      if (m) {
+        sourceBuf = Buffer.from(m[2], 'base64');
+      } else {
+        const ext = validateSafeExternalUrl(post.coverImageUrl, false, { requireHttps: true });
+        if (ext.valid) {
+          sourceBuf = await fetchSafeImageBuffer(ext.url);
+        }
+      }
     }
-    const m = SAFE_RASTER_DATA_URL_RE.exec(post.coverImageUrl);
-    if (m) {
-      const mime = m[1].toLowerCase() === 'jpg' ? 'image/jpeg' : `image/${m[1].toLowerCase()}`;
-      const buf = Buffer.from(m[2], 'base64');
-      res.setHeader('Content-Type', mime);
+
+    if (sourceBuf) {
+      const brandedBuf = await brandNewsImageBuffer(sourceBuf, 'bl', `og:${post.id || slugOrId}`);
+      res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Security-Policy', "default-src 'none'");
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('Content-Length', buf.length);
-      return res.status(200).send(buf);
+      res.setHeader('Content-Length', brandedBuf.length);
+      return res.status(200).send(brandedBuf);
     }
-    const ext = validateSafeExternalUrl(post.coverImageUrl, false, { requireHttps: true });
-    if (ext.valid) {
-      return res.redirect(302, ext.url);
+
+    if (post.coverImageUrl) {
+      const ext = validateSafeExternalUrl(post.coverImageUrl, false, { requireHttps: true });
+      if (ext.valid) return res.redirect(302, ext.url);
     }
     return res.redirect(302, '/twingsave-og.jpg');
   } catch {

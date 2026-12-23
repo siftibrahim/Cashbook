@@ -13,6 +13,16 @@ interface NewsPhotoCardProps {
   className?: string;
 }
 
+export function getBrandedNewsImageUrl(rawUrl?: string, pos: 'tl' | 'bl' | 'tr' = 'tl'): string {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('/api/news/')) return clean;
+  if (/^https:\/\//i.test(clean)) {
+    return `/api/news/branded-image?url=${encodeURIComponent(clean)}&pos=${pos}`;
+  }
+  return clean;
+}
+
 function splitHeadlineForOverlay(raw: string): { highlight: string; rest: string } {
   const title = String(raw || '').trim();
   if (!title) return { highlight: '', rest: '' };
@@ -74,11 +84,24 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
   isBreaking = false,
   className = '',
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
-  const hasImage = Boolean(imageUrl && imageUrl.trim()) && !imgFailed;
+  const [proxyFailed, setProxyFailed] = useState(false);
+  const [rawFailed, setRawFailed] = useState(false);
+
+  const badgePos: 'tl' | 'bl' = variant === 'overlay' ? 'bl' : 'tl';
+  const brandedSrc = useMemo(() => getBrandedNewsImageUrl(imageUrl, badgePos), [imageUrl, badgePos]);
+  const isUsingBranded = Boolean(brandedSrc && brandedSrc.startsWith('/api/news/')) && !proxyFailed;
+  const activeSrc = isUsingBranded ? brandedSrc : imageUrl || '';
+  const hasImage = Boolean(activeSrc && activeSrc.trim()) && !rawFailed;
+
+  const handleImgError = () => {
+    if (isUsingBranded) {
+      setProxyFailed(true);
+    } else {
+      setRawFailed(true);
+    }
+  };
 
   const { highlight, rest } = useMemo(() => splitHeadlineForOverlay(title), [title]);
-
   const Heading = headingTag;
 
   const titleSizeClass =
@@ -91,10 +114,8 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
   if (variant === 'overlay') {
     const aspectClass =
       size === 'lead'
-        ? 'aspect-[4/3] sm:aspect-[16/10]'
-        : size === 'related'
-        ? 'aspect-[4/3]'
-        : 'aspect-[4/3]';
+        ? 'aspect-[3/2] sm:aspect-[16/10]'
+        : 'aspect-[3/2]';
 
     return (
       <div
@@ -102,10 +123,10 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
       >
         {hasImage && (
           <img
-            src={imageUrl}
+            src={activeSrc}
             alt={title}
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
+            onError={handleImgError}
             className="absolute inset-0 w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
           />
         )}
@@ -118,9 +139,6 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
               : 'bg-gradient-to-br from-[#6a0404]/90 via-[#1f0707]/95 to-black'
           }`}
         />
-
-        {/* Subtle bottom scrim for brand watermark */}
-        <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
 
         {/* Headline block with signature gold accent bar */}
         <div
@@ -150,10 +168,12 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
             </Heading>
           </div>
 
-          {/* Corner broadcast brand mark */}
-          <div className="flex items-center justify-between pt-2">
-            <TwingNewsBadge compact={size === 'related'} />
-          </div>
+          {/* Show HTML badge only if image is missing or branded proxy fell back */}
+          {(!hasImage || !isUsingBranded) && (
+            <div className="flex items-center justify-between pt-2">
+              <TwingNewsBadge compact={size === 'related'} />
+            </div>
+          )}
         </div>
       </div>
     );
@@ -162,23 +182,21 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
   // Variant: 'crimson' (Daily Ittefaq signature photo + deep maroon headline banner)
   const photoRatioClass =
     size === 'lead'
-      ? 'aspect-[16/9] sm:aspect-[16/8.6]'
-      : size === 'related'
-      ? 'aspect-[16/9]'
-      : 'aspect-[16/9]';
+      ? 'aspect-[3/2] sm:aspect-[16/9]'
+      : 'aspect-[3/2]';
 
   return (
     <div
       className={`relative w-full rounded-lg overflow-hidden bg-[#4d0303] border border-slate-200/80 shadow-xs flex flex-col ${className}`}
     >
-      {/* Photo Area */}
+      {/* Photo Area — logo is permanently baked into the JPEG via /api/news/branded-image */}
       <div className={`relative w-full ${photoRatioClass} overflow-hidden bg-[#1e0a0a]`}>
         {hasImage ? (
           <img
-            src={imageUrl}
+            src={activeSrc}
             alt={title}
             referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
+            onError={handleImgError}
             className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
           />
         ) : (
@@ -189,10 +207,12 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
           </div>
         )}
 
-        {/* Top-left stylish TWING NEWS broadcast badge */}
-        <div className="absolute top-2.5 left-2.5 z-10">
-          <TwingNewsBadge compact={size === 'related'} />
-        </div>
+        {/* Show HTML badge only if image is missing or branded proxy fell back */}
+        {(!hasImage || !isUsingBranded) && (
+          <div className="absolute top-2.5 left-2.5 z-10">
+            <TwingNewsBadge compact={size === 'related'} />
+          </div>
+        )}
 
         {/* Breaking / Category micro-tag top-right */}
         {(isBreaking || size === 'lead') && (
