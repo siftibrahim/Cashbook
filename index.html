@@ -511,12 +511,17 @@
         try {
           var h = (window.location.hostname || '').toLowerCase();
           var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+          var hasAuth = false;
+          try { hasAuth = Boolean(window.localStorage.getItem('twing_auth_token')); } catch (e) {}
           var isClipSave =
             h.indexOf('clipsave.') === 0 ||
+            (p === '/' && !hasAuth) ||
             p === '/save' ||
             p === '/downloader' ||
             p === '/apps' ||
             p.indexOf('/apps/') === 0 ||
+            p === '/news' ||
+            p.indexOf('/news/') === 0 ||
             p.indexOf('video-downloader') !== -1 ||
             p === '/fb-downloader' ||
             p === '/tt-downloader' ||

@@ -45,16 +45,26 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
   const nativeContainerRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
-  const useCrossOriginAdHost = Boolean(frameBaseUrl);
+  const effectiveFrameBaseUrl = useMemo(() => {
+    if (frameBaseUrl) return frameBaseUrl.replace(/\/+$/, '');
+    if (typeof window === 'undefined') return '';
+    const h = window.location.hostname.toLowerCase();
+    if (h === 'twinghisabi.site' || h === 'www.twinghisabi.site') {
+      return 'https://clipsave.twinghisabi.site';
+    }
+    return '';
+  }, [frameBaseUrl]);
+
+  const useCrossOriginAdHost = Boolean(effectiveFrameBaseUrl);
   const useInlineNative = !useCrossOriginAdHost && isStandalone && renderMode === 'inline-native';
   const useSameOriginFrame = !useCrossOriginAdHost && isStandalone && renderMode === 'iframe';
   const useOpaqueUrlFrame = !useCrossOriginAdHost && !isStandalone && !useInlineNative && useUrlFrameOpaque;
-  const frameSrc = `${frameBaseUrl ? frameBaseUrl.replace(/\/+$/, '') : ''}/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`;
+  const frameSrc = `${effectiveFrameBaseUrl}/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`;
 
   // Listen for live visibility & height messages from /api/downloader/ad-frame
   useEffect(() => {
     if (!trimmed || useInlineNative) return;
-    const expectedOrigin = frameBaseUrl ? frameBaseUrl.replace(/\/+$/, '') : '';
+    const expectedOrigin = effectiveFrameBaseUrl;
     const handleMessage = (event: MessageEvent) => {
       if (expectedOrigin && event.origin !== expectedOrigin) return;
       const data = event.data;
@@ -69,7 +79,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [trimmed, useInlineNative, slotKey, minHeight, frameBaseUrl]);
+  }, [trimmed, useInlineNative, slotKey, minHeight, effectiveFrameBaseUrl]);
 
   // Mount Adsterra Native Banner directly on standalone save.twinghisabi.site (zero auth/cookies)
   // and reveal the wrapper card ONLY once visible ad content appears.

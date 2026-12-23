@@ -5,7 +5,7 @@ const SERVER_TV_UA_REGEX =
 
 const SERVER_TIZEN_TV_REGEX = /tizen.*(smart-?tv|family\s?hub|tv)/i;
 const SERVER_SAMSUNG_TV_REGEX = /samsungbrowser.*tv/i;
-const SERVER_CRAWLER_REGEX = /\b(googlebot|adsbot-google|mediapartners-google|bingbot|applebot|facebookexternalhit|twitterbot|duckduckbot)\b/i;
+const SERVER_CRAWLER_REGEX = /\b(googlebot|adsbot-google|mediapartners-google|bingbot|applebot|facebookexternalhit|facebot|twitterbot|duckduckbot|whatsapp|telegrambot|linkedinbot|slackbot|discordbot|pinterest|yandex|slurp)\b/i;
 
 export function isTvUserAgent(uaRaw?: unknown): boolean {
   const ua = String(uaRaw || '').trim();

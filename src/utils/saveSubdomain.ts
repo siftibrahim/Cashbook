@@ -13,6 +13,7 @@ const SAVE_ROUTE_PATHS = new Set([
   '/ig-downloader',
   '/yt-downloader',
   '/youtube-shorts-downloader',
+  '/news',
 ]);
 
 export function isSaveDownloaderHostname(rawHostname: string): boolean {
@@ -29,20 +30,50 @@ export function isSaveDownloaderHostname(rawHostname: string): boolean {
 
 export function isSaveDownloaderPath(pathname: string): boolean {
   const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
-  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/');
+  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/') || clean.startsWith('/news/');
+}
+
+const BUSINESS_ROUTE_PATHS = new Set([
+  '/login',
+  '/register',
+  '/dashboard',
+  '/app',
+  '/admin',
+  '/features',
+  '/about',
+  '/privacy-policy',
+  '/terms',
+  '/contact',
+  '/marketplace',
+]);
+
+export function isBusinessRoutePath(pathname: string): boolean {
+  const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
+  if (BUSINESS_ROUTE_PATHS.has(clean)) return true;
+  if (clean.startsWith('/admin/') || clean.startsWith('/app/') || clean.startsWith('/dashboard/')) {
+    return true;
+  }
+  return false;
 }
 
 export function isSaveDownloaderRuntime(): boolean {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname || '';
-  const path = window.location.pathname || '/';
+  const path = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
   if (isSaveDownloaderHostname(host)) return true;
+  if (isBusinessRoutePath(path)) return false;
   if (isSaveDownloaderPath(path)) return true;
   try {
     const params = new URLSearchParams(window.location.search || '');
     if (params.get('site') === 'save') return true;
+    // On root "/", logged-in business users go directly to their untouched TwingHisabi Dashboard;
+    // public unauthenticated visitors see News / Apps / Video Downloader with a Login button to /login.
+    if (path === '/') {
+      const hasToken = Boolean(window.localStorage.getItem('twing_auth_token'));
+      return !hasToken;
+    }
   } catch {
-    // ignore URL parse issues
+    // ignore storage/URL parse issues
   }
   return false;
 }
@@ -61,7 +92,7 @@ export function getPathForPlatform(platform: DownloaderPlatform, isSubdomain: bo
   if (platform === 'tiktok') return '/tiktok-video-downloader';
   if (platform === 'instagram') return '/instagram-video-downloader';
   if (platform === 'youtube') return '/youtube-video-downloader';
-  return isSubdomain ? '/' : '/save';
+  return isSubdomain ? '/' : '/downloader';
 }
 
 export function detectPlatformFromUrl(url: string): DownloaderPlatform | null {

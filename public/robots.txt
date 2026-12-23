@@ -1,21 +1,27 @@
 User-agent: Googlebot
 Allow: /
+Allow: /api/news/*/image
+Allow: /api/apps/*/icon
 Disallow: /api/
-Allow: /api/marketplace/sitemap.xml
-Disallow: /admin/
+Disallow: /admin
 
-User-agent: Mediapartners-Google
-Allow: /
-
-User-agent: Google-adstxt
-Allow: /ads.txt
-Allow: /app-ads.txt
+User-agent: Googlebot-Image
+Allow: /icon-192.png
+Allow: /icon-512.png
+Allow: /twingsave-icon-48.png
+Allow: /twingsave-icon-192.png
+Allow: /twingsave-icon-512.png
+Allow: /twingsave-og.jpg
+Allow: /api/news/*/image
+Allow: /api/apps/*/icon
+Disallow: /api/
 
 User-agent: *
 Allow: /
+Allow: /api/news/*/image
+Allow: /api/apps/*/icon
 Disallow: /api/
-Allow: /api/marketplace/sitemap.xml
-Disallow: /admin/
+Disallow: /admin
 
 Sitemap: https://twinghisabi.site/sitemap.xml
-Sitemap: https://centralmarketplace.twinghisabi.site/api/marketplace/sitemap.xml
+Sitemap: https://twinghisabi.site/news-sitemap.xml

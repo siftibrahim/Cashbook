@@ -3,7 +3,8 @@
  * Strictly isolates ClipSave from TwingHisabi accounting software, splash screens, logos, and Google AdSense.
  */
 
-export const SAVE_HOST_DEFAULT = (process.env.SAVE_SUBDOMAIN_HOST || 'clipsave.twinghisabi.site').toLowerCase().trim();
+export const PUBLIC_MAIN_HOST = (process.env.PUBLIC_MAIN_HOST || 'twinghisabi.site').toLowerCase().trim();
+export const SAVE_HOST_DEFAULT = PUBLIC_MAIN_HOST;
 
 const SAVE_ROUTE_PATHS = new Set([
   '/save',
@@ -18,6 +19,7 @@ const SAVE_ROUTE_PATHS = new Set([
   '/ig-downloader',
   '/yt-downloader',
   '/youtube-shorts-downloader',
+  '/news',
 ]);
 
 export function isSaveDownloaderRequestHost(rawHost: string): boolean {
@@ -28,7 +30,6 @@ export function isSaveDownloaderRequestHost(rawHost: string): boolean {
     .split(':')[0];
   if (!host) return false;
   return (
-    host === SAVE_HOST_DEFAULT ||
     host === 'clipsave.twinghisabi.site' ||
     host.startsWith('clipsave.')
   );
@@ -36,16 +37,16 @@ export function isSaveDownloaderRequestHost(rawHost: string): boolean {
 
 export function isSaveDownloaderPath(pathname: string): boolean {
   const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
-  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/');
+  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/') || clean.startsWith('/news/');
 }
 
 export function buildClipSaveManifest() {
   return {
     id: '/',
-    name: 'ClipSave: Free Online Video Downloader',
-    short_name: 'ClipSave',
+    name: 'TwingHisabi — News, Apps, Video Downloader & Business Platform',
+    short_name: 'TwingHisabi',
     description:
-      'ClipSave is a fast, free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus a curated App Store.',
+      'TwingHisabi offers daily Bangla news, a curated App Store, free HD video downloader for Facebook, TikTok & Instagram Reels, and business accounting software.',
     start_url: '/',
     scope: '/',
     display: 'standalone',
@@ -54,16 +55,16 @@ export function buildClipSaveManifest() {
     theme_color: '#0f172a',
     lang: 'en',
     dir: 'ltr',
-    categories: ['utilities', 'multimedia', 'entertainment'],
+    categories: ['utilities', 'multimedia', 'news', 'business'],
     icons: [
       {
-        src: '/twingsave-icon-192.png',
+        src: '/icon-192.png',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any maskable',
       },
       {
-        src: '/twingsave-icon-512.png',
+        src: '/icon-512.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any maskable',
@@ -101,6 +102,19 @@ export interface SeoAppDetail {
   updatedAt: number;
 }
 
+export interface SeoNewsDetail {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  excerpt: string;
+  content: string;
+  author: string;
+  tags?: string[];
+  publishedAt: number;
+  updatedAt: number;
+}
+
 function escHtml(input: unknown): string {
   return String(input ?? '')
     .replace(/&/g, '&amp;')
@@ -123,16 +137,39 @@ function formatPlatformLabel(p: string): string {
 export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
   const clean = String(pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
 
+  if (clean === '/news' || clean.startsWith('/news/')) {
+    return {
+      siteName: 'TwingHisabi নিউজ',
+      title: 'TwingHisabi নিউজ — বাংলা ও বিশ্বের সর্বশেষ খবর, প্রযুক্তি ও ফিচার',
+      description:
+        'বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি, ব্যবসা, খেলা, বিনোদন ও প্রয়োজনীয় টিপস — সবার আগে নির্ভুল সংবাদ পড়ুন TwingHisabi নিউজ-এ।',
+      keywords:
+        'twinghisabi news, bangla news, breaking news bangladesh, tech news bangla, বাংলা খবর, সর্বশেষ সংবাদ, প্রযুক্তি খবর, ব্যবসায়িক খবর',
+      canonicalPath: '/news',
+      h1: 'TwingHisabi নিউজ — সর্বশেষ বাংলা সংবাদ ও ব্লগ',
+      leadEn: 'Read the latest breaking news, technology updates, business reports, sports, entertainment, and how-to guides on TwingHisabi News.',
+      leadBn: 'বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি, ব্যবসা, খেলা ও বিনোদনের সর্বশেষ ও নির্ভরযোগ্য খবর এক জায়গায়।',
+      steps: [
+        { name: 'ক্যাটাগরি বেছে নিন', text: 'সর্বশেষ, বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি, খেলা ও বিনোদন থেকে পছন্দের খবর দেখুন।' },
+        { name: 'বিস্তারিত পড়ুন', text: 'যেকোনো শিরোনামে ক্লিক করে পূর্ণাঙ্গ প্রতিবেদন ও ছবি দেখুন।' },
+        { name: 'শেয়ার করুন', text: 'Facebook, WhatsApp, Telegram ও অন্যান্য সোশ্যাল মিডিয়ায় সহজেই খবর শেয়ার করুন।' },
+      ],
+      faqs: [
+        { q: 'TwingHisabi নিউজ-এ কী ধরনের খবর পাওয়া যায়?', a: 'বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি, ব্যবসা ও অর্থনীতি, খেলা, বিনোদন, জীবনযাপন ও প্রয়োজনীয় টিউটোরিয়াল।' },
+      ],
+    };
+  }
+
   if (clean === '/apps' || clean.startsWith('/apps/')) {
     return {
-      siteName: 'Video Downloader',
-      title: 'ClipSave Apps: Free Android & PC Software Store',
+      siteName: 'TwingHisabi Apps',
+      title: 'TwingHisabi Apps: Free Android & PC Software Store',
       description:
-        'Browse and download verified Android APKs, Windows software, Mac tools, and web apps with direct external download links on ClipSave.',
+        'Browse and download verified Android APKs, Windows software, Mac tools, and web apps with direct external download links on TwingHisabi.',
       keywords:
-        'clipsave apps, free software download, android apk download, windows software download, mac apps, web apps, সফটওয়্যার ডাউনলোড, অ্যাপ ডাউনলোড',
+        'twinghisabi apps, free software download, android apk download, windows software download, mac apps, web apps, সফটওয়্যার ডাউনলোড, অ্যাপ ডাউনলোড',
       canonicalPath: '/apps',
-      h1: 'ClipSave Apps: Free Android & PC Software Store',
+      h1: 'TwingHisabi Apps: Free Android & PC Software Store',
       leadEn: 'Browse Android APKs, Windows desktop software, Mac tools, Linux packages, and web apps with direct verified external download links.',
       leadBn: 'Android, Windows, Mac ও প্রয়োজনীয় সফটওয়্যার এক জায়গায় — সরাসরি ভেরিফায়েড ও অফিসিয়াল লিংক থেকে ডাউনলোড করুন।',
       steps: [
@@ -141,7 +178,7 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
         { name: 'Download Directly', text: 'Click Download to get the app straight from its official or public cloud source.' },
       ],
       faqs: [
-        { q: 'Does ClipSave host APK or EXE files on its servers?', a: 'No. Every app links directly to its official website or public cloud share link such as GitHub, Google Drive, or MediaFire.' },
+        { q: 'Does TwingHisabi host APK or EXE files on its servers?', a: 'No. Every app links directly to its official website or public cloud share link such as GitHub, Google Drive, or MediaFire.' },
         { q: 'অ্যাপগুলো কি মোবাইল ও কম্পিউটার উভয়ের জন্য?', a: 'হ্যাঁ, Android, Windows, Mac, Linux এবং Web App ক্যাটাগরি অনুযায়ী প্রয়োজনীয় সফটওয়্যার খুঁজে পাওয়া যায়।' },
       ],
     };
@@ -149,23 +186,23 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('facebook') || clean === '/fb-downloader') {
     return {
-      siteName: 'Video Downloader',
-      title: 'Facebook Video Downloader Online - Download Facebook Videos',
+      siteName: 'TwingHisabi',
+      title: 'Facebook Video Downloader Online - Download Facebook Videos | TwingHisabi',
       description:
-        'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free.',
+        'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free on TwingHisabi.',
       keywords:
-        'clipsave, clipsave.twinghisabi.site, fb download, fb video download, facebook video download, facebook video downloader, fb reels download, facebook reels download, download facebook video hd, fb watch download, fdown, fb mp4 download, ফেসবুক ভিডিও ডাউনলোড, ফেসবুক রিলস ডাউনলোড',
+        'twinghisabi, twinghisabi.site, fb download, fb video download, facebook video download, facebook video downloader, fb reels download, facebook reels download, download facebook video hd, fb watch download, fb mp4 download, ফেসবুক ভিডিও ডাউনলোড, ফেসবুক রিলস ডাউনলোড',
       canonicalPath: '/facebook-video-downloader',
       h1: 'Facebook Video Downloader Online - Download Facebook Videos',
-      leadEn: 'Use ClipSave for fast FB download and Facebook video download from any public post, Watch clip, fb.watch link, or Facebook Reel in HD or SD MP4.',
+      leadEn: 'Use TwingHisabi for fast FB download and Facebook video download from any public post, Watch clip, fb.watch link, or Facebook Reel in HD or SD MP4.',
       leadBn: 'যেকোনো পাবলিক Facebook ভিডিও, Watch, fb.watch বা Reels লিংক পেস্ট করে একদম ফ্রি HD বা SD কোয়ালিটিতে FB video download করুন।',
       steps: [
         { name: 'Copy Facebook Video Link', text: 'Open Facebook, tap Share on any public video or Reel, and choose Copy Link.' },
-        { name: 'Paste on ClipSave', text: `Paste the copied link in the input bar on ${SAVE_HOST_DEFAULT}/facebook-video-downloader and press Download.` },
+        { name: 'Paste on TwingHisabi', text: `Paste the copied link in the input bar on ${SAVE_HOST_DEFAULT}/facebook-video-downloader and press Download.` },
         { name: 'Save HD or SD MP4', text: 'Select Download Video in HD or Normal Quality to save the MP4 file directly to your device.' },
       ],
       faqs: [
-        { q: 'How do I do FB video download in HD on mobile?', a: 'Copy the public Facebook video or Reel link, paste it into ClipSave, tap Download, and pick the HD MP4 option to save it directly to your phone gallery.' },
+        { q: 'How do I do FB video download in HD on mobile?', a: 'Copy the public Facebook video or Reel link, paste it into TwingHisabi, tap Download, and pick the HD MP4 option to save it directly to your phone gallery.' },
         { q: 'ফেসবুক রিলস ও ভিডিও ডাউনলোড করতে কি অ্যাপ লাগে?', a: 'না, কোনো অ্যাপ বা লগইন ছাড়াই Android, iPhone ও কম্পিউটারের Chrome ব্রাউজার থেকে সরাসরি ডাউনলোড করা যায়।' },
       ],
     };
@@ -173,23 +210,23 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('tiktok') || clean === '/tt-downloader') {
     return {
-      siteName: 'Video Downloader',
-      title: 'TikTok Video Downloader Online - No Watermark HD & MP3',
+      siteName: 'TwingHisabi',
+      title: 'TikTok Video Downloader Online - No Watermark HD & MP3 | TwingHisabi',
       description:
-        'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC.',
+        'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC at TwingHisabi.',
       keywords:
-        'clipsave, clipsave.twinghisabi.site, tiktok download, tiktok video download, tiktok video downloader, tiktok download without watermark, tiktok no watermark, save tiktok hd, tiktok mp3 download, ssstik, snaptik, tt video download, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
+        'twinghisabi, twinghisabi.site, tiktok download, tiktok video download, tiktok video downloader, tiktok download without watermark, tiktok no watermark, save tiktok hd, tiktok mp3 download, tt video download, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া',
       canonicalPath: '/tiktok-video-downloader',
       h1: 'TikTok Video Downloader Online - No Watermark HD & MP3',
-      leadEn: 'Fast TikTok download and TikTok video download without watermark in crisp HD MP4 and original MP3 audio free online on ClipSave.',
+      leadEn: 'Fast TikTok download and TikTok video download without watermark in crisp HD MP4 and original MP3 audio free online on TwingHisabi.',
       leadBn: 'লোগো ও ওয়াটারমার্ক ছাড়াই যেকোনো পাবলিক TikTok ভিডিও HD MP4 এবং আলাদা MP3 অডিও ডাউনলোড করুন।',
       steps: [
         { name: 'Copy TikTok Link', text: 'Open TikTok, tap Share on any public video, and tap Copy Link.' },
-        { name: 'Paste in ClipSave', text: 'Paste the URL into ClipSave TikTok Downloader and tap Download.' },
+        { name: 'Paste in TwingHisabi', text: 'Paste the URL into TwingHisabi TikTok Downloader and tap Download.' },
         { name: 'Download Without Watermark', text: 'Choose HD Video (No Watermark) MP4 or Original Audio MP3 to save immediately.' },
       ],
       faqs: [
-        { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok link, paste it into ClipSave, press Download, and select HD Video (No Watermark) MP4.' },
+        { q: 'How do I download TikTok videos without watermark?', a: 'Copy the public TikTok link, paste it into TwingHisabi, press Download, and select HD Video (No Watermark) MP4.' },
         { q: 'টিকটক ভিডিওর শুধু অডিও (MP3) ডাউনলোড করা যাবে?', a: 'হ্যাঁ, ভিডিও লিংক পেস্ট করলে ওয়াটারমার্ক ছাড়া MP4-এর পাশাপাশি Original Audio MP3 অপশনও দেখাবে।' },
       ],
     };
@@ -197,48 +234,48 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
 
   if (clean.includes('instagram') || clean === '/ig-downloader') {
     return {
-      siteName: 'Video Downloader',
-      title: 'Instagram Video Downloader Online - Download IG Reels HD',
+      siteName: 'TwingHisabi',
+      title: 'Instagram Video Downloader Online - Download IG Reels HD | TwingHisabi',
       description:
-        'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login.',
+        'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login on TwingHisabi.',
       keywords:
-        'clipsave, clipsave.twinghisabi.site, instagram video download, instagram download, instagram reels download, ig video download, ig reels downloader, save instagram video hd, insta video download, insta reels download, ইনস্টাগ্রাম ভিডিও ডাউনলোড, ইনস্টাগ্রাম রিলস ডাউনলোড',
+        'twinghisabi, twinghisabi.site, instagram video download, instagram download, instagram reels download, ig video download, ig reels downloader, save instagram video hd, insta video download, insta reels download, ইনস্টাগ্রাম ভিডিও ডাউনলোড, ইনস্টাগ্রাম রিলস ডাউনলোড',
       canonicalPath: '/instagram-video-downloader',
       h1: 'Instagram Video Downloader Online - Download IG Reels HD',
-      leadEn: 'Fast Instagram video download on ClipSave to save public Instagram Reels and video posts cleanly in HD MP4 from any browser.',
+      leadEn: 'Fast Instagram video download on TwingHisabi to save public Instagram Reels and video posts cleanly in HD MP4 from any browser.',
       leadBn: 'পাবলিক Instagram Reels ও ভিডিও পোস্ট কোনো অ্যাপ ছাড়াই সরাসরি গ্যালারিতে HD MP4-এ সেভ করুন।',
       steps: [
         { name: 'Copy Instagram Reel Link', text: 'Tap the Share or three-dot icon on a public Instagram Reel or video and copy the link.' },
-        { name: 'Paste into ClipSave', text: 'Paste the Instagram link above and click Download.' },
+        { name: 'Paste into TwingHisabi', text: 'Paste the Instagram link above and click Download.' },
         { name: 'Save HD Video', text: 'Tap Save to download the Reel MP4 directly to your phone or computer.' },
       ],
       faqs: [
-        { q: 'Can I save Instagram Reels without watermark?', a: 'Yes, public Instagram Reels downloaded through ClipSave are saved directly as clean HD MP4 files.' },
+        { q: 'Can I save Instagram Reels without watermark?', a: 'Yes, public Instagram Reels downloaded through TwingHisabi are saved directly as clean HD MP4 files.' },
         { q: 'প্রাইভেট ইনস্টাগ্রাম অ্যাকাউন্টের ভিডিও কি নামানো যাবে?', a: 'না, প্রাইভেসি নীতিমালা মেনে শুধুমাত্র পাবলিক ভিডিও ও রিলস ডাউনলোড করা যায়।' },
       ],
     };
   }
 
   return {
-    siteName: 'Video Downloader',
-    title: 'ClipSave: Free Online Video Downloader',
+    siteName: 'TwingHisabi',
+    title: 'TwingHisabi — Video Downloader, News, Apps & Business Accounting Software',
     description:
-      'ClipSave is an all-in-one online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels. Free, fast, HD MP4.',
+      'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3) & Instagram Reels, plus Bangla news, apps & business accounting software.',
     keywords:
-      'video downloader, online video downloader, free online video downloader, clipsave, clip save, clipsave.twinghisabi.site, fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, ig video download, mp4 video download, reels downloader, video saver online, ভিডিও ডাউনলোডার, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড ওয়াটারমার্ক ছাড়া, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
-    canonicalPath: '/',
-    h1: 'ClipSave: Free Online Video Downloader',
-    leadEn: 'ClipSave is an all-in-one online video downloader for FB download, Facebook video download in HD, TikTok download without watermark (MP4 & MP3), and Instagram video download for public Reels.',
-    leadBn: 'Facebook ভিডিও ও Reels ডাউনলোড (FB video download), ওয়াটারমার্ক ছাড়া TikTok ভিডিও/MP3 এবং Instagram Reels ডাউনলোড করুন একদম ফ্রি ও দ্রুত।',
+      'twinghisabi, twinghisabi.site, video downloader, online video downloader, free online video downloader, fb download, fb video download, facebook video download, facebook reels download, tiktok download, tiktok video download, tiktok no watermark, tiktok mp3 download, instagram video download, instagram reels download, business accounting software bangladesh, pos software bangladesh, হিসাব খাতা অ্যাপ, ব্যবসায়িক হিসাবি সফটওয়্যার, ভিডিও ডাউনলোডার, ফেসবুক ভিডিও ডাউনলোড, টিকটক ভিডিও ডাউনলোড, ইনস্টাগ্রাম ভিডিও ডাউনলোড',
+    canonicalPath: '/downloader',
+    h1: 'TwingHisabi: Free Online Video Downloader & Business Platform',
+    leadEn: 'TwingHisabi is an all-in-one platform featuring a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, daily Bangla news, an App Store, and TwingHisabi Business Accounting Software.',
+    leadBn: 'Facebook ভিডিও ও Reels ডাউনলোড, ওয়াটারমার্ক ছাড়া TikTok ভিডিও/MP3, Instagram Reels ডাউনলোড, প্রতিদিনের বাংলা খবর, অ্যাপ স্টোর এবং ব্যবসায়িক হিসাবি সফটওয়্যার—সব এক জায়গায়।',
     steps: [
       { name: 'Copy Public Video Link', text: 'Copy the share URL from Facebook, TikTok, or Instagram.' },
-      { name: 'Paste & Analyze', text: 'Paste the link into ClipSave and tap Download.' },
+      { name: 'Paste & Analyze', text: 'Paste the link into TwingHisabi Video Downloader and tap Download.' },
       { name: 'Save HD MP4 or MP3', text: 'Pick your preferred quality (HD, SD, No Watermark, or MP3) and save immediately.' },
     ],
     faqs: [
-      { q: 'How do I do FB video download or TikTok download free?', a: 'Copy any public Facebook, TikTok, or Instagram video link, paste it into the ClipSave input box, press Download, and save in HD MP4 or MP3.' },
-      { q: 'Is ClipSave free for Facebook, TikTok and Instagram video downloads?', a: 'Yes. ClipSave works free in any mobile or desktop browser with no app install or login required for public videos.' },
-      { q: 'Can I download private videos or group-only posts?', a: 'No. ClipSave only supports publicly accessible video links in accordance with user privacy and platform guidelines.' },
+      { q: 'How do I do FB video download or TikTok download free?', a: 'Copy any public Facebook, TikTok, or Instagram video link, paste it into TwingHisabi, press Download, and save in HD MP4 or MP3.' },
+      { q: 'Is TwingHisabi free for Facebook, TikTok and Instagram video downloads?', a: 'Yes. TwingHisabi Video Downloader works free in any mobile or desktop browser with no app install or login required for public videos.' },
+      { q: 'Where can I access TwingHisabi Business Accounting Software?', a: 'Click Business Platform in the menu or visit twinghisabi.site/login to manage sales, dues, inventory, POS, Somity, and garments overtime accounts.' },
     ],
   };
 }
@@ -251,7 +288,8 @@ export function transformHtmlForSaveSubdomain(
   html: string,
   pathname: string,
   hostHeader: string,
-  appDetail?: SeoAppDetail | null
+  appDetail?: SeoAppDetail | null,
+  newsDetail?: SeoNewsDetail | null
 ): string {
   const host = String(hostHeader || '').split(',')[0].trim().split(':')[0].toLowerCase() || SAVE_HOST_DEFAULT;
   const origin = host.includes('localhost') || host.includes('127.0.0.1') ? `http://${host}` : `https://${SAVE_HOST_DEFAULT}`;
@@ -262,31 +300,33 @@ export function transformHtmlForSaveSubdomain(
   let ogImgType = 'image/jpeg';
   let ogImgW = '1200';
   let ogImgH = '675';
+  let ogType = 'website';
+  let articleMetaTags = '';
 
   if (appDetail) {
     const platLabel = formatPlatformLabel(appDetail.platform);
-    const appTitle = `${appDetail.name} - Free ${platLabel} Download | ClipSave Apps`;
+    const appTitle = `${appDetail.name} - Free ${platLabel} Download | TwingHisabi Apps`;
     const descBase =
       appDetail.shortDescription ||
       (appDetail.fullDescription || '').slice(0, 155) ||
-      `Download ${appDetail.name} v${appDetail.version} (${platLabel}) free in ${appDetail.category} category on ClipSave Apps.`;
-    const appDesc = `${descBase}${appDetail.fileSize ? ` Size: ${appDetail.fileSize}.` : ''} Free download on ClipSave.`.slice(0, 160);
+      `Download ${appDetail.name} v${appDetail.version} (${platLabel}) free in ${appDetail.category} category on TwingHisabi Apps.`;
+    const appDesc = `${descBase}${appDetail.fileSize ? ` Size: ${appDetail.fileSize}.` : ''} Free download on TwingHisabi.`.slice(0, 160);
     meta = {
-      siteName: 'Video Downloader',
+      siteName: 'TwingHisabi Apps',
       title: appTitle,
       description: appDesc,
-      keywords: `${appDetail.name}, ${appDetail.name} download, ${appDetail.name} ${appDetail.platform}, ${appDetail.category}, ${appDetail.developer}, free software download, clipsave apps`,
+      keywords: `${appDetail.name}, ${appDetail.name} download, ${appDetail.name} ${appDetail.platform}, ${appDetail.category}, ${appDetail.developer}, free software download, twinghisabi apps`,
       canonicalPath: `/apps/${encodeURIComponent(appDetail.slug)}`,
       h1: `${appDetail.name} (${platLabel})`,
       leadEn: appDesc,
-      leadBn: `${appDetail.name} (${platLabel}) — ${appDetail.category} ক্যাটাগরির অ্যাপটি ClipSave Apps থেকে ফ্রি ও নিরাপদ লিংকে ডাউনলোড করুন।`,
+      leadBn: `${appDetail.name} (${platLabel}) — ${appDetail.category} ক্যাটাগরির অ্যাপটি TwingHisabi Apps থেকে ফ্রি ও নিরাপদ লিংকে ডাউনলোড করুন।`,
       steps: [
         { name: 'Open App Page', text: `Review ${appDetail.name} version ${appDetail.version} details, size, and category.` },
-        { name: 'Tap Download', text: 'Click the Download button on ClipSave Apps.' },
+        { name: 'Tap Download', text: 'Click the Download button on TwingHisabi Apps.' },
         { name: 'Install Safely', text: 'Your download begins directly from the verified external source.' },
       ],
       faqs: [
-        { q: `Is ${appDetail.name} free to download on ClipSave?`, a: `Yes, ${appDetail.name} is listed free in the ${appDetail.category} category on ClipSave Apps.` },
+        { q: `Is ${appDetail.name} free to download on TwingHisabi?`, a: `Yes, ${appDetail.name} is listed free in the ${appDetail.category} category on TwingHisabi Apps.` },
       ],
     };
     canonicalUrl = `${origin}/apps/${encodeURIComponent(appDetail.slug)}`;
@@ -294,6 +334,33 @@ export function transformHtmlForSaveSubdomain(
     ogImgType = 'image/webp';
     ogImgW = '192';
     ogImgH = '192';
+  } else if (newsDetail) {
+    const descBase = (newsDetail.excerpt || newsDetail.content || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const pubIso = new Date(newsDetail.publishedAt || Date.now()).toISOString();
+    const modIso = new Date(newsDetail.updatedAt || newsDetail.publishedAt || Date.now()).toISOString();
+    meta = {
+      siteName: 'TwingHisabi নিউজ',
+      title: `${newsDetail.title} | TwingHisabi নিউজ`,
+      description: descBase || newsDetail.title,
+      keywords: [newsDetail.category, ...(newsDetail.tags || []), 'TwingHisabi নিউজ', 'bangla news', 'বাংলা খবর'].filter(Boolean).join(', '),
+      canonicalPath: `/news/${encodeURIComponent(newsDetail.slug)}`,
+      h1: newsDetail.title,
+      leadEn: descBase || newsDetail.title,
+      leadBn: String(newsDetail.content || '').slice(0, 1200),
+      steps: [],
+      faqs: [],
+    };
+    canonicalUrl = `${origin}/news/${encodeURIComponent(newsDetail.slug)}`;
+    ogImageUrl = `${origin}/api/news/${encodeURIComponent(newsDetail.slug)}/image`;
+    ogImgType = 'image/webp';
+    ogImgW = '1200';
+    ogImgH = '675';
+    ogType = 'article';
+    articleMetaTags = `
+    <meta property="article:published_time" content="${escHtml(pubIso)}" />
+    <meta property="article:modified_time" content="${escHtml(modIso)}" />
+    <meta property="article:section" content="${escHtml(newsDetail.category)}" />
+    <meta property="article:author" content="${escHtml(newsDetail.author || 'TwingHisabi ডেস্ক')}" />`;
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -302,28 +369,28 @@ export function transformHtmlForSaveSubdomain(
     {
       '@type': 'Organization',
       '@id': `${origin}/#organization`,
-      name: 'Video Downloader',
-      alternateName: ['ClipSave', 'ClipSave Video Downloader', 'ClipSave Apps', SAVE_HOST_DEFAULT],
+      name: 'TwingHisabi',
+      alternateName: ['TwingHisabi Video Downloader', 'TwingHisabi নিউজ', 'TwingHisabi Apps', SAVE_HOST_DEFAULT],
       url: `${origin}/`,
       logo: {
         '@type': 'ImageObject',
-        url: `${origin}/twingsave-icon-512.png`,
+        url: `${origin}/icon-512.png`,
         width: 512,
         height: 512,
-        caption: 'ClipSave: Free Online Video Downloader & App Store',
+        caption: 'TwingHisabi — News, Apps, Video Downloader & Business Platform',
       },
     },
     {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
-      name: 'Video Downloader',
-      alternateName: ['ClipSave', 'ClipSave Apps', SAVE_HOST_DEFAULT],
+      name: 'TwingHisabi',
+      alternateName: ['TwingHisabi নিউজ', 'TwingHisabi Video Downloader', SAVE_HOST_DEFAULT],
       url: `${origin}/`,
       inLanguage: ['en', 'bn-BD'],
       publisher: { '@id': `${origin}/#organization` },
       potentialAction: {
         '@type': 'SearchAction',
-        target: `${origin}/?url={search_term_string}`,
+        target: `${origin}/downloader?url={search_term_string}`,
         'query-input': 'required name=search_term_string',
       },
     },
@@ -405,11 +472,34 @@ export function transformHtmlForSaveSubdomain(
     },
   ];
 
-  if (appDetail) {
+  if (newsDetail) {
+    graph.push({
+      '@type': 'NewsArticle',
+      '@id': `${canonicalUrl}#article`,
+      mainEntityOfPage: canonicalUrl,
+      headline: newsDetail.title,
+      description: meta.description,
+      image: [ogImageUrl],
+      datePublished: new Date(newsDetail.publishedAt || Date.now()).toISOString(),
+      dateModified: new Date(newsDetail.updatedAt || newsDetail.publishedAt || Date.now()).toISOString(),
+      articleSection: newsDetail.category,
+      inLanguage: 'bn-BD',
+      author: { '@type': 'Person', name: newsDetail.author || 'TwingHisabi ডেস্ক' },
+      publisher: { '@id': `${origin}/#organization` },
+    });
     graph.push({
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'ClipSave', item: `${origin}/` },
+        { '@type': 'ListItem', position: 1, name: 'TwingHisabi', item: `${origin}/` },
+        { '@type': 'ListItem', position: 2, name: 'News', item: `${origin}/news` },
+        { '@type': 'ListItem', position: 3, name: newsDetail.title, item: canonicalUrl },
+      ],
+    });
+  } else if (appDetail) {
+    graph.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'TwingHisabi', item: `${origin}/` },
         { '@type': 'ListItem', position: 2, name: 'Apps Store', item: `${origin}/apps` },
         { '@type': 'ListItem', position: 3, name: appDetail.name, item: canonicalUrl },
       ],
@@ -418,7 +508,7 @@ export function transformHtmlForSaveSubdomain(
     graph.push({
       '@type': 'BreadcrumbList',
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Video Downloader', item: `${origin}/` },
+        { '@type': 'ListItem', position: 1, name: 'TwingHisabi', item: `${origin}/` },
         { '@type': 'ListItem', position: 2, name: meta.h1, item: canonicalUrl },
       ],
     });
@@ -468,7 +558,7 @@ export function transformHtmlForSaveSubdomain(
     <title>${escHtml(meta.title)}</title>
     <meta name="description" content="${escHtml(meta.description)}" />
     <meta name="keywords" content="${escHtml(meta.keywords)}" />
-    <meta name="author" content="ClipSave" />
+    <meta name="author" content="TwingHisabi" />
     <link rel="canonical" href="${escHtml(canonicalUrl)}" />
     <link rel="alternate" hreflang="x-default" href="${escHtml(canonicalUrl)}" />
     <link rel="alternate" hreflang="en" href="${escHtml(canonicalUrl)}" />
@@ -477,8 +567,8 @@ export function transformHtmlForSaveSubdomain(
     <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="bingbot" content="index, follow" />
     <meta name="application-name" content="${escHtml(meta.siteName)}" />
-    <meta name="apple-mobile-web-app-title" content="ClipSave" />
-    <meta property="og:type" content="website" />
+    <meta name="apple-mobile-web-app-title" content="TwingHisabi" />
+    <meta property="og:type" content="${ogType}" />${articleMetaTags}
     <meta property="og:site_name" content="${escHtml(meta.siteName)}" />
     <meta property="og:url" content="${escHtml(canonicalUrl)}" />
     <meta property="og:title" content="${escHtml(meta.title)}" />
@@ -500,17 +590,18 @@ export function transformHtmlForSaveSubdomain(
     <meta name="theme-color" content="#0f172a" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/twingsave-icon-48.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/twingsave-icon-192.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/twingsave-icon-512.png" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/twingsave-icon-192.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
+    <link rel="alternate" type="application/rss+xml" title="TwingHisabi News RSS" href="${escHtml(origin)}/news/rss.xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous" />
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous" />
     <script type="application/ld+json">${jsonLd}</script>
     <style>
       html, body { margin: 0; padding: 0; background-color: #f8fafc; color: #0f172a; font-family: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif; }
+      .font-news-serif { font-family: 'Noto Serif Bengali', Georgia, 'Times New Roman', serif; }
     </style>
     ${assetTags.join('\n    ')}
   </head>
@@ -527,14 +618,17 @@ export function transformHtmlForSaveSubdomain(
         </ol>
         <h2>Frequently Asked Questions</h2>
         ${meta.faqs.map((f) => `<h3>${f.q}</h3><p>${f.a}</p>`).join('')}
-        <h2>Supported Video Download Tools</h2>
-        <p>Use ${SAVE_HOST_DEFAULT} (ClipSave) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), and Instagram video download for public Reels.</p>
+        <h2>TwingHisabi Tools &amp; Business Platform</h2>
+        <p>Use ${SAVE_HOST_DEFAULT} (TwingHisabi) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), Instagram video download, Bangla news, App Store, and TwingHisabi Business Accounting Software.</p>
         <nav>
-          <a href="/">ClipSave: Free Online Video Downloader</a> |
+          <a href="/downloader">TwingHisabi Free Online Video Downloader</a> |
           <a href="/facebook-video-downloader">Facebook Video Downloader Online</a> |
           <a href="/tiktok-video-downloader">TikTok Video Downloader Online</a> |
           <a href="/instagram-video-downloader">Instagram Video Downloader Online</a> |
-          <a href="/apps">ClipSave Apps: Free Android &amp; PC Software Store</a>
+          <a href="/apps">TwingHisabi Apps: Free Android &amp; PC Software Store</a> |
+          <a href="/news">TwingHisabi নিউজ: সর্বশেষ বাংলা সংবাদ</a> |
+          <a href="/features">TwingHisabi Business Accounting Software Features</a> |
+          <a href="/login">Business Platform Login</a>
         </nav>
       </main>
     </noscript>
@@ -546,36 +640,147 @@ export function buildSaveRobotsTxt(): string {
   return `User-agent: Googlebot
 Allow: /
 Allow: /favicon.ico
+Allow: /icon-192.png
+Allow: /icon-512.png
 Allow: /twingsave-icon-48.png
 Allow: /twingsave-icon-192.png
 Allow: /twingsave-icon-512.png
 Allow: /twingsave-og.jpg
+Allow: /api/news/*/image
+Allow: /api/apps/*/icon
 Disallow: /api/
+Disallow: /admin
 
 User-agent: Googlebot-Image
+Allow: /icon-192.png
+Allow: /icon-512.png
 Allow: /twingsave-icon-48.png
 Allow: /twingsave-icon-192.png
 Allow: /twingsave-icon-512.png
 Allow: /twingsave-og.jpg
+Allow: /api/news/*/image
+Allow: /api/apps/*/icon
 Disallow: /api/
 
 User-agent: *
 Allow: /
+Allow: /api/news/*/image
+Allow: /api/apps/*/icon
 Disallow: /api/
+Disallow: /admin
 
 Sitemap: https://${SAVE_HOST_DEFAULT}/sitemap.xml
+Sitemap: https://${SAVE_HOST_DEFAULT}/news-sitemap.xml
 `;
 }
 
-export function buildSaveSitemapXml(dynamicApps: SeoAppDetail[] = []): string {
+export function buildNewsSitemapXml(dynamicNews: SeoNewsDetail[] = []): string {
+  const escXml = (s: string) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const entries = dynamicNews
+    .filter((p) => Boolean(p.slug && p.title))
+    .slice(0, 1000)
+    .map((p) => {
+      const loc = `https://${SAVE_HOST_DEFAULT}/news/${encodeURIComponent(p.slug)}`;
+      const pubIso = new Date(p.publishedAt || p.updatedAt || Date.now()).toISOString();
+      const imgUrl = `https://${SAVE_HOST_DEFAULT}/api/news/${encodeURIComponent(p.slug)}/image`;
+      return `  <url>
+    <loc>${loc}</loc>
+    <news:news>
+      <news:publication>
+        <news:name>TwingHisabi নিউজ</news:name>
+        <news:language>bn</news:language>
+      </news:publication>
+      <news:publication_date>${pubIso}</news:publication_date>
+      <news:title>${escXml(p.title)}</news:title>
+    </news:news>
+    <image:image>
+      <image:loc>${escXml(imgUrl)}</image:loc>
+      <image:title>${escXml(p.title)}</image:title>
+    </image:image>
+  </url>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${entries}
+</urlset>
+`;
+}
+
+export function buildNewsRssXml(dynamicNews: SeoNewsDetail[] = []): string {
+  const escXml = (s: string) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  const origin = `https://${SAVE_HOST_DEFAULT}`;
+  const items = dynamicNews
+    .filter((p) => Boolean(p.slug && p.title))
+    .slice(0, 50)
+    .map((p) => {
+      const link = `${origin}/news/${encodeURIComponent(p.slug)}`;
+      const imgUrl = `${origin}/api/news/${encodeURIComponent(p.slug)}/image`;
+      const pubDate = new Date(p.publishedAt || p.updatedAt || Date.now()).toUTCString();
+      const desc = (p.excerpt || p.content || p.title).replace(/\s+/g, ' ').trim().slice(0, 280);
+      return `    <item>
+      <title>${escXml(p.title)}</title>
+      <link>${escXml(link)}</link>
+      <guid isPermaLink="true">${escXml(link)}</guid>
+      <pubDate>${pubDate}</pubDate>
+      <category>${escXml(p.category || 'News')}</category>
+      <description>${escXml(desc)}</description>
+      <enclosure url="${escXml(imgUrl)}" type="image/webp" length="0" />
+    </item>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>TwingHisabi নিউজ — বাংলা ও বিশ্বের সর্বশেষ খবর</title>
+    <link>${origin}/news</link>
+    <description>বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি, ব্যবসা, খেলা ও বিনোদনের সর্বশেষ খবর।</description>
+    <language>bn-BD</language>
+    <atom:link href="${origin}/news/rss.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="https://pubsubhubbub.appspot.com/" rel="hub" />
+    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+${items}
+  </channel>
+</rss>
+`;
+}
+
+export function buildSaveSitemapXml(
+  dynamicApps: SeoAppDetail[] = [],
+  dynamicNews: SeoNewsDetail[] = []
+): string {
   const today = new Date().toISOString().slice(0, 10);
   const ogImg = `https://${SAVE_HOST_DEFAULT}/twingsave-og.jpg`;
   const pages: Array<{ path: string; priority: string; changefreq: string; title: string; image?: string; lastmod?: string }> = [
-    { path: '/', priority: '1.0', changefreq: 'daily', title: 'ClipSave: Free Online Video Downloader' },
-    { path: '/facebook-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Facebook Video Downloader Online - Download Facebook Videos' },
-    { path: '/tiktok-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'TikTok Video Downloader Online - No Watermark HD & MP3' },
-    { path: '/instagram-video-downloader', priority: '0.95', changefreq: 'weekly', title: 'Instagram Video Downloader Online - Download IG Reels HD' },
-    { path: '/apps', priority: '0.92', changefreq: 'daily', title: 'ClipSave Apps: Free Android & PC Software Store' },
+    { path: '/', priority: '1.0', changefreq: 'daily', title: 'TwingHisabi — News, Apps, Video Downloader & Business Platform', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/news', priority: '0.96', changefreq: 'hourly', title: 'TwingHisabi নিউজ — বাংলা ও বিশ্বের সর্বশেষ খবর' },
+    { path: '/apps', priority: '0.94', changefreq: 'daily', title: 'TwingHisabi Apps: Free Android & PC Software Store' },
+    { path: '/downloader', priority: '0.95', changefreq: 'daily', title: 'TwingHisabi: Free Online Video Downloader' },
+    { path: '/facebook-video-downloader', priority: '0.93', changefreq: 'weekly', title: 'Facebook Video Downloader Online - Download Facebook Videos' },
+    { path: '/tiktok-video-downloader', priority: '0.93', changefreq: 'weekly', title: 'TikTok Video Downloader Online - No Watermark HD & MP3' },
+    { path: '/instagram-video-downloader', priority: '0.93', changefreq: 'weekly', title: 'Instagram Video Downloader Online - Download IG Reels HD' },
+    { path: '/login', priority: '0.85', changefreq: 'weekly', title: 'TwingHisabi Business Login', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/register', priority: '0.82', changefreq: 'weekly', title: 'TwingHisabi Business Registration', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/features', priority: '0.85', changefreq: 'weekly', title: 'TwingHisabi Business Software Features', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/about', priority: '0.75', changefreq: 'monthly', title: 'About TwingHisabi', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/privacy-policy', priority: '0.65', changefreq: 'monthly', title: 'Privacy Policy — TwingHisabi', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/terms', priority: '0.60', changefreq: 'monthly', title: 'Terms of Service — TwingHisabi', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
+    { path: '/contact', priority: '0.65', changefreq: 'monthly', title: 'Contact TwingHisabi', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
   ];
 
   for (const app of dynamicApps) {
@@ -587,6 +792,18 @@ export function buildSaveSitemapXml(dynamicApps: SeoAppDetail[] = []): string {
       title: `${app.name} - Free ${formatPlatformLabel(app.platform)} Download`,
       image: `https://${SAVE_HOST_DEFAULT}/api/apps/${encodeURIComponent(app.slug)}/icon`,
       lastmod: app.updatedAt ? new Date(app.updatedAt).toISOString().slice(0, 10) : today,
+    });
+  }
+
+  for (const post of dynamicNews) {
+    if (!post.slug) continue;
+    pages.push({
+      path: `/news/${encodeURIComponent(post.slug)}`,
+      priority: '0.90',
+      changefreq: 'daily',
+      title: post.title,
+      image: `https://${SAVE_HOST_DEFAULT}/api/news/${encodeURIComponent(post.slug)}/image`,
+      lastmod: post.updatedAt ? new Date(post.updatedAt).toISOString().slice(0, 10) : today,
     });
   }
 

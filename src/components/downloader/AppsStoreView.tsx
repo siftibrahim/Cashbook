@@ -192,7 +192,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
             );
             if (found) {
               setSelectedApp(found);
-              document.title = `${found.name} - Free Download | ClipSave Apps`;
+              document.title = `${found.name} - Free Download | TwingHisabi Apps`;
             }
           }
         }
@@ -270,7 +270,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       if (window.location.pathname !== target) {
         window.history.pushState({}, '', target);
       }
-      document.title = `${app.name} - Free Download | ClipSave Apps`;
+      document.title = `${app.name} - Free Download | TwingHisabi Apps`;
     }
   };
 
@@ -280,7 +280,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       if (window.location.pathname !== '/apps') {
         window.history.pushState({}, '', '/apps');
       }
-      document.title = 'ClipSave Apps: Free Android & PC Software Store';
+      document.title = 'TwingHisabi Apps: Free Android & PC Software Store';
     }
   };
 

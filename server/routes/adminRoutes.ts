@@ -68,6 +68,21 @@ import {
   validateSafeExternalUrl,
   validateSafeImageUrl,
 } from './appsRoutes';
+import {
+  DEFAULT_NEWS_CATEGORIES,
+  invalidateNewsSeoCache,
+  sanitizeNewsCategories,
+  sanitizeTags,
+  slugifyNewsTitle,
+  validateNewsCoverImage,
+} from './newsRoutes';
+import { notifySearchEnginesForNews } from '../services/newsAutoSeoService';
+import {
+  generateAndPublishViralNews,
+  loadAiNewsConfig,
+  saveAiNewsConfig,
+} from '../services/aiNewsAutoService';
+import { isGeminiApiConfigured } from '../utils/geminiClient';
 
 const router = Router();
 
@@ -1748,7 +1763,7 @@ router.get('/downloader-settings', async (_req: AuthenticatedRequest, res: Respo
     const stored = await getSystemConfig<any>('system_downloader_settings');
     const rawKey = String(stored?.rapidApiKey || '').trim();
     const rawSiteName = String(stored?.siteName || '').trim();
-    const siteName = !rawSiteName || rawSiteName.toLowerCase() === 'twingsave' ? 'ClipSave' : rawSiteName;
+    const siteName = !rawSiteName || /^(twingsave|clipsave)$/i.test(rawSiteName) ? 'TwingHisabi' : rawSiteName;
     return res.json({
       settings: {
         siteName,
@@ -1808,7 +1823,7 @@ router.put('/downloader-settings', async (req: AuthenticatedRequest, res: Respon
     const finalRapidApiKey = incomingKey || String(existing.rapidApiKey || '').trim();
 
     const saved = {
-      siteName: String(raw.siteName || 'ClipSave').trim().slice(0, 60),
+      siteName: String(raw.siteName || 'TwingHisabi').trim().slice(0, 60),
       taglineEn: String(raw.taglineEn || '').trim().slice(0, 220),
       taglineBn: String(raw.taglineBn || '').trim().slice(0, 260),
       adsEnabled: raw.adsEnabled !== false,
@@ -4053,6 +4068,328 @@ router.delete('/apps/:id', requireSuperAdmin, async (req: AuthenticatedRequest, 
     return res.json({ ok: true, id, message: '✅ অ্যাপটি মুছে ফেলা হয়েছে।' });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'অ্যাপ মুছতে সমস্যা হয়েছে।' });
+  }
+});
+
+/**
+ * Super Admin News & Blog Management (ClipSave /news)
+ * Publishes Prothom Alo–style news stories directly to https://clipsave.twinghisabi.site/news
+ */
+router.get('/news', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const [snap, dlSettings] = await Promise.all([
+      col(COLLECTIONS.NEWS_POSTS).get(),
+      getSystemConfig<any>('system_downloader_settings'),
+    ]);
+    const posts = snap.docs
+      .map((d) => docToObject<any>(d))
+      .filter((p): p is Record<string, any> => Boolean(p))
+      .sort((a, b) => Number(b.publishedAt || b.createdAt || 0) - Number(a.publishedAt || a.createdAt || 0));
+
+    const categories = sanitizeNewsCategories(dlSettings?.newsCategories);
+    return res.json({ posts, categories });
+  } catch (err: any) {
+    console.error('Admin GET /news error:', err);
+    return res.status(500).json({ error: err?.message || 'নিউজ তালিকা লোড করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/news/categories', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawList = req.body?.categories;
+    if (!Array.isArray(rawList)) {
+      return res.status(400).json({ error: 'ক্যাটাগরি তালিকা সঠিক নয়।' });
+    }
+    const cleaned = sanitizeNewsCategories(rawList);
+    const existing = (await getSystemConfig<any>('system_downloader_settings')) || {};
+    await setSystemConfig(
+      'system_downloader_settings',
+      { ...existing, newsCategories: cleaned, updatedAt: Date.now() },
+      req.user?.email || 'super_admin'
+    );
+    return res.json({
+      ok: true,
+      categories: cleaned,
+      message: `✅ নিউজ ক্যাটাগরি সংরক্ষণ করা হয়েছে (${cleaned.length}টি)!`,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'ক্যাটাগরি সেভ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+// Super Admin AI Daily Viral News Autopilot config & manual instant trigger
+router.get('/news/ai-config', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const config = await loadAiNewsConfig();
+    return res.json({
+      ok: true,
+      config,
+      geminiKeyConfigured: isGeminiApiConfigured(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'AI নিউজ কনফিগ লোড করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/news/ai-config', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const config = await saveAiNewsConfig({
+      ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+      ...(body.autoPublish !== undefined ? { autoPublish: Boolean(body.autoPublish) } : {}),
+      ...(body.generateImages !== undefined ? { generateImages: Boolean(body.generateImages) } : {}),
+      ...(body.categoryQuotas && typeof body.categoryQuotas === 'object' ? { categoryQuotas: body.categoryQuotas } : {}),
+      ...(body.scheduleMode === 'morning_batch' || body.scheduleMode === 'spread'
+        ? { scheduleMode: body.scheduleMode }
+        : {}),
+    });
+    return res.json({
+      ok: true,
+      config,
+      geminiKeyConfigured: isGeminiApiConfigured(),
+      message: config.enabled
+        ? `✅ AI অটো-নিউজ চালু হয়েছে! প্রতিদিন মোট ${config.dailyCount}টি সংবাদ সব ক্যাটাগরিতে স্বয়ংক্রিয়ভাবে তৈরি হবে।`
+        : '⏸️ AI অটো-নিউজ সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'AI সেটিংস সংরক্ষণ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.post('/news/ai-generate', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const count = Math.min(5, Math.max(1, Number(body.count) || 1));
+    const result = await generateAndPublishViralNews({
+      count,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      topicHint: typeof body.topicHint === 'string' ? body.topicHint.slice(0, 160) : undefined,
+      autoPublish: body.autoPublish !== undefined ? Boolean(body.autoPublish) : undefined,
+      generateImages: body.generateImages !== undefined ? Boolean(body.generateImages) : undefined,
+      isScheduled: false,
+    });
+    const config = await loadAiNewsConfig();
+    if (!result.ok) {
+      return res.status(result.status === 'missing_api_key' ? 400 : 502).json({
+        ...result,
+        config,
+        geminiKeyConfigured: isGeminiApiConfigured(),
+      });
+    }
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'AI_GENERATE_NEWS',
+      targetEntity: 'NewsPost',
+      targetId: result.posts[0]?.id || 'batch',
+      targetName: `${result.generatedCount} Viral News`,
+      details: `AI দিয়ে ${result.generatedCount}টি সংবাদ তৈরি (${result.imagesCreated}টি ছবিসহ)`,
+    }).catch(() => {});
+    return res.json({
+      ...result,
+      config,
+      geminiKeyConfigured: isGeminiApiConfigured(),
+    });
+  } catch (err: any) {
+    console.error('Admin POST /news/ai-generate error:', err);
+    return res.status(500).json({ error: err?.message || 'AI সংবাদ তৈরি করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.post('/news', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const raw = req.body && typeof req.body === 'object' ? req.body : {};
+    const title = String(raw.title || '').trim().slice(0, 220);
+    if (!title) return res.status(400).json({ error: 'সংবাদের শিরোনাম দিন।' });
+
+    const content = String(raw.content || '').trim().slice(0, 40000);
+    if (!content) return res.status(400).json({ error: 'সংবাদের বিস্তারিত বিবরণ লিখুন।' });
+
+    const imgCheck = validateNewsCoverImage(raw.coverImageUrl);
+    if (!imgCheck.valid) return res.status(400).json({ error: `কভার ছবি: ${imgCheck.error}` });
+
+    const now = Date.now();
+    const id = `news_${now}_${Math.random().toString(36).slice(2, 7)}`;
+    const slug = slugifyNewsTitle(raw.slug || title, id.slice(-6));
+    const category = String(raw.category || DEFAULT_NEWS_CATEGORIES[0]).trim().slice(0, 40) || DEFAULT_NEWS_CATEGORIES[0];
+    const excerpt =
+      String(raw.excerpt || '').trim().slice(0, 400) ||
+      content.replace(/\s+/g, ' ').trim().slice(0, 180);
+
+    const docData = {
+      id,
+      slug,
+      title,
+      category,
+      excerpt,
+      content,
+      coverImageUrl: imgCheck.url,
+      imageCaption: String(raw.imageCaption || '').trim().slice(0, 200),
+      author: String(raw.author || 'TwingHisabi ডেস্ক').trim().slice(0, 80) || 'TwingHisabi ডেস্ক',
+      tags: sanitizeTags(raw.tags),
+      isFeatured: Boolean(raw.isFeatured),
+      isBreaking: Boolean(raw.isBreaking),
+      isPublished: raw.isPublished !== false,
+      viewsCount: 0,
+      publishedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: req.user?.email || 'super_admin',
+    };
+
+    await col(COLLECTIONS.NEWS_POSTS).doc(id).set(docData);
+    invalidateNewsSeoCache();
+
+    // Auto-notify search engines (IndexNow + Google WebSub RSS hub) without blocking response
+    if (docData.isPublished) {
+      notifySearchEnginesForNews(slug).catch(() => {});
+    }
+
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'CREATE_NEWS_POST',
+      targetEntity: 'NewsPost',
+      targetId: id,
+      targetName: title,
+      details: `নতুন সংবাদ প্রকাশ: ${title} (${category})`,
+    }).catch(() => {});
+
+    return res.status(201).json({
+      ok: true,
+      post: docData,
+      shareUrl: `https://twinghisabi.site/news/${slug}`,
+      autoSeoTriggered: docData.isPublished,
+      message: docData.isPublished
+        ? '✅ সংবাদটি প্রকাশ হয়েছে ও স্বয়ংক্রিয়ভাবে সার্চ ইঞ্জিনে (Sitemap/RSS/IndexNow) পাঠানো হয়েছে!'
+        : '✅ খসড়া হিসেবে সংরক্ষণ হয়েছে!',
+    });
+  } catch (err: any) {
+    console.error('Admin POST /news error:', err);
+    return res.status(500).json({ error: err?.message || 'সংবাদ প্রকাশ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/news/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.includes('/')) return res.status(400).json({ error: 'অবৈধ সংবাদ আইডি।' });
+
+    const ref = col(COLLECTIONS.NEWS_POSTS).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'সংবাদটি পাওয়া যায়নি।' });
+    const prev = snap.data() || {};
+
+    const raw = req.body && typeof req.body === 'object' ? req.body : {};
+    const title = String(raw.title ?? prev.title ?? '').trim().slice(0, 220);
+    if (!title) return res.status(400).json({ error: 'সংবাদের শিরোনাম দিন।' });
+
+    const content = String(raw.content ?? prev.content ?? '').trim().slice(0, 40000);
+    if (!content) return res.status(400).json({ error: 'সংবাদের বিস্তারিত বিবরণ লিখুন।' });
+
+    const imgCheck = validateNewsCoverImage(raw.coverImageUrl !== undefined ? raw.coverImageUrl : prev.coverImageUrl);
+    if (!imgCheck.valid) return res.status(400).json({ error: `কভার ছবি: ${imgCheck.error}` });
+
+    const now = Date.now();
+    const isPublished = raw.isPublished !== undefined ? Boolean(raw.isPublished) : Boolean(prev.isPublished);
+    const publishedAt = isPublished && !prev.publishedAt ? now : Number(prev.publishedAt || prev.createdAt || now);
+
+    const updated = {
+      ...prev,
+      id,
+      slug: prev.slug || slugifyNewsTitle(title, id.slice(-6)),
+      title,
+      category: String(raw.category ?? prev.category ?? DEFAULT_NEWS_CATEGORIES[0]).trim().slice(0, 40),
+      excerpt:
+        String(raw.excerpt ?? prev.excerpt ?? '').trim().slice(0, 400) ||
+        content.replace(/\s+/g, ' ').trim().slice(0, 180),
+      content,
+      coverImageUrl: imgCheck.url,
+      imageCaption: String(raw.imageCaption ?? prev.imageCaption ?? '').trim().slice(0, 200),
+      author: String(raw.author ?? prev.author ?? 'TwingHisabi ডেস্ক').trim().slice(0, 80),
+      tags: raw.tags !== undefined ? sanitizeTags(raw.tags) : sanitizeTags(prev.tags),
+      isFeatured: raw.isFeatured !== undefined ? Boolean(raw.isFeatured) : Boolean(prev.isFeatured),
+      isBreaking: raw.isBreaking !== undefined ? Boolean(raw.isBreaking) : Boolean(prev.isBreaking),
+      isPublished,
+      publishedAt,
+      updatedAt: now,
+    };
+
+    await ref.set(updated, { merge: true });
+    invalidateNewsSeoCache();
+    if (updated.isPublished) {
+      notifySearchEnginesForNews(updated.slug).catch(() => {});
+    }
+
+    return res.json({
+      ok: true,
+      post: updated,
+      shareUrl: `https://twinghisabi.site/news/${updated.slug}`,
+      autoSeoTriggered: updated.isPublished,
+      message: updated.isPublished
+        ? '✅ সংবাদটি আপডেট হয়েছে ও স্বয়ংক্রিয়ভাবে সার্চ ইঞ্জিন আপডেট করা হয়েছে!'
+        : '✅ সংবাদটি সফলভাবে আপডেট হয়েছে!',
+    });
+  } catch (err: any) {
+    console.error('Admin PUT /news/:id error:', err);
+    return res.status(500).json({ error: err?.message || 'সংবাদ আপডেট করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.patch('/news/:id/toggle', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    const field = String(req.body?.field || 'isPublished');
+    if (!id || id.includes('/')) return res.status(400).json({ error: 'অবৈধ সংবাদ আইডি।' });
+    if (!['isPublished', 'isFeatured', 'isBreaking'].includes(field)) {
+      return res.status(400).json({ error: 'অবৈধ ফিল্ড।' });
+    }
+    const ref = col(COLLECTIONS.NEWS_POSTS).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'সংবাদটি পাওয়া যায়নি।' });
+
+    const prev = snap.data() || {};
+    const nextVal = !Boolean(prev[field]);
+    const patch: Record<string, any> = { [field]: nextVal, updatedAt: Date.now() };
+    if (field === 'isPublished' && nextVal && !prev.publishedAt) {
+      patch.publishedAt = Date.now();
+    }
+    await ref.set(patch, { merge: true });
+    invalidateNewsSeoCache();
+    if (field === 'isPublished' && nextVal && prev.slug) {
+      notifySearchEnginesForNews(String(prev.slug)).catch(() => {});
+    }
+    return res.json({ ok: true, id, field, value: nextVal });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'স্ট্যাটাস পরিবর্তন করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.delete('/news/:id', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.includes('/')) return res.status(400).json({ error: 'অবৈধ সংবাদ আইডি।' });
+    const ref = col(COLLECTIONS.NEWS_POSTS).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'সংবাদটি পাওয়া যায়নি।' });
+
+    const snapData = snap.data() || {};
+    const title = String(snapData.title || id);
+    const coverMediaId = String(snapData.coverMediaId || '').trim();
+    await ref.delete();
+    if (coverMediaId) {
+      col(COLLECTIONS.MEDIA_STORAGE).doc(coverMediaId).delete().catch(() => {});
+    }
+    invalidateNewsSeoCache();
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'DELETE_NEWS_POST',
+      targetEntity: 'NewsPost',
+      targetId: id,
+      targetName: title,
+      details: `সংবাদ মুছে ফেলা হয়েছে: ${title}`,
+    }).catch(() => {});
+    return res.json({ ok: true, id, message: '✅ সংবাদটি মুছে ফেলা হয়েছে।' });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'সংবাদ মুছতে সমস্যা হয়েছে।' });
   }
 });
 

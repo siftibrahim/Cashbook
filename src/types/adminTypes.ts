@@ -552,7 +552,8 @@ export type AdminTab =
   | 'data_management'
   | 'activity_logs'
   | 'visitor_analytics'
-  | 'apps_management';
+  | 'apps_management'
+  | 'news_management';
 
 export interface AdminHistoryTransactionItem {
   id: string;

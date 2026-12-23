@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
+  Briefcase,
   Check,
   ChevronDown,
   ClipboardPaste,
@@ -9,6 +10,7 @@ import {
   Link2,
   Loader2,
   Music,
+  Newspaper,
   Play,
   ShieldCheck,
   Smartphone,
@@ -24,6 +26,7 @@ import {
 } from '../../utils/saveSubdomain';
 import { SafeAdSlot } from './SafeAdSlot';
 import { AppsStoreView } from './AppsStoreView';
+import { NewsPortalView } from './NewsPortalView';
 import { GlobalLanguagePicker } from './GlobalLanguagePicker';
 import type { StoreAppItem } from '../../types/adminTypes';
 import { trackPageVisit } from '../../utils/visitorTracker';
@@ -128,6 +131,16 @@ export const TwingSaveApp: React.FC = () => {
     () => (typeof window !== 'undefined' ? isSaveDownloaderHostname(window.location.hostname) : true),
     []
   );
+  const businessHref = useMemo(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem('twing_auth_token')) {
+        return '/dashboard';
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return '/login';
+  }, []);
 
   const [lang, setLang] = useState<Lang>(() => {
     try {
@@ -140,11 +153,13 @@ export const TwingSaveApp: React.FC = () => {
       return 'en';
     }
   });
-  const [viewMode, setViewMode] = useState<'downloader' | 'apps'>(() =>
-    typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/apps')
-      ? 'apps'
-      : 'downloader'
-  );
+  const [viewMode, setViewMode] = useState<'downloader' | 'apps' | 'news'>(() => {
+    if (typeof window === 'undefined') return 'downloader';
+    const p = window.location.pathname.toLowerCase();
+    if (p.startsWith('/apps')) return 'apps';
+    if (p.startsWith('/news')) return 'news';
+    return 'downloader';
+  });
   const [platform, setPlatform] = useState<DownloaderPlatform>(() =>
     typeof window !== 'undefined' ? getInitialPlatformFromPath(window.location.pathname) : 'all'
   );
@@ -183,35 +198,36 @@ export const TwingSaveApp: React.FC = () => {
   // Keep browser title, meta description, canonical & OpenGraph tags synced when switching SEO platform tabs
   useEffect(() => {
     const titles: Record<DownloaderPlatform, string> = {
-      all: 'ClipSave: Free Online Video Downloader',
-      youtube: 'ClipSave: Free Online Video Downloader',
-      facebook: 'Facebook Video Downloader Online - Download Facebook Videos',
-      tiktok: 'TikTok Video Downloader Online - No Watermark HD & MP3',
-      instagram: 'Instagram Video Downloader Online - Download IG Reels HD',
+      all: 'TwingHisabi Video Downloader – Free FB, TikTok & IG Reels Saver',
+      youtube: 'TwingHisabi Video Downloader – Free FB, TikTok & IG Reels Saver',
+      facebook: 'Facebook Video Downloader Online - Download Facebook Videos | TwingHisabi',
+      tiktok: 'TikTok Video Downloader Online - No Watermark HD & MP3 | TwingHisabi',
+      instagram: 'Instagram Video Downloader Online - Download IG Reels HD | TwingHisabi',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'ClipSave is an all-in-one online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels. Free, fast, HD MP4.',
-      youtube: 'ClipSave is an all-in-one online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels. Free, fast, HD MP4.',
-      facebook: 'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free.',
-      tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC.',
-      instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login.',
+      all: 'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus news, apps & business accounting software.',
+      youtube: 'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus news, apps & business accounting software.',
+      facebook: 'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free on TwingHisabi.',
+      tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC at TwingHisabi.',
+      instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login on TwingHisabi.',
     };
     if (
-      viewMode === 'apps' &&
-      typeof window !== 'undefined' &&
-      /^\/apps\/[^/]+/i.test(window.location.pathname)
+      (viewMode === 'apps' &&
+        typeof window !== 'undefined' &&
+        /^\/apps\/[^/]+/i.test(window.location.pathname)) ||
+      viewMode === 'news'
     ) {
       return;
     }
 
     const targetPath = viewMode === 'apps' ? '/apps' : getPathForPlatform(platform, isSubdomain);
     const fullUrl =
-      typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://clipsave.twinghisabi.site${targetPath}`;
+      typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://twinghisabi.site${targetPath}`;
     const nextTitle =
-      viewMode === 'apps' ? 'ClipSave Apps: Free Android & PC Software Store' : titles[platform];
+      viewMode === 'apps' ? 'TwingHisabi Apps: Free Android & PC Software Store' : titles[platform];
     const nextDesc =
       viewMode === 'apps'
-        ? 'Browse and download verified Android APKs, Windows software, Mac tools, and web apps via direct external links on ClipSave.'
+        ? 'Browse and download verified Android APKs, Windows software, Mac tools, and web apps via direct external links on TwingHisabi.'
         : descriptions[platform];
 
     document.title = nextTitle;
@@ -240,6 +256,18 @@ export const TwingSaveApp: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenNewsPortal = () => {
+    setViewMode('news');
+    setErrorMsg('');
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      if (!window.location.pathname.toLowerCase().startsWith('/news')) {
+        window.history.pushState({}, '', '/news');
+      }
+    }
+    trackPageVisit('twingsave', '/news');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSelectPlatform = (next: DownloaderPlatform) => {
     setViewMode('downloader');
     setPlatform(next);
@@ -259,6 +287,8 @@ export const TwingSaveApp: React.FC = () => {
       const p = window.location.pathname.toLowerCase();
       if (p.startsWith('/apps')) {
         setViewMode('apps');
+      } else if (p.startsWith('/news')) {
+        setViewMode('news');
       } else {
         setViewMode('downloader');
         setPlatform(getInitialPlatformFromPath(window.location.pathname));
@@ -418,6 +448,15 @@ export const TwingSaveApp: React.FC = () => {
       config.bottomBannerHtml
   );
 
+  const adFrameBaseUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const h = window.location.hostname.toLowerCase();
+    if (h === 'twinghisabi.site' || h === 'www.twinghisabi.site') {
+      return 'https://clipsave.twinghisabi.site';
+    }
+    return '';
+  }, []);
+
   // Listen for live readiness of the pre-loaded 300x250 download popup ad
   useEffect(() => {
     if (!canUsePopupAd) {
@@ -425,6 +464,7 @@ export const TwingSaveApp: React.FC = () => {
       return;
     }
     const onMsg = (event: MessageEvent) => {
+      if (adFrameBaseUrl && event.origin !== adFrameBaseUrl) return;
       const data = event.data;
       if (!data || data.type !== 'twingsave-ad-state' || data.slot !== 'popup') return;
       if (data.ready && typeof data.height === 'number' && data.height >= 40) {
@@ -436,7 +476,7 @@ export const TwingSaveApp: React.FC = () => {
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [canUsePopupAd, popupNonce]);
+  }, [canUsePopupAd, popupNonce, adFrameBaseUrl]);
 
   // Reset popup readiness whenever switching view or loading a new video result
   useEffect(() => {
@@ -562,7 +602,7 @@ export const TwingSaveApp: React.FC = () => {
           },
           {
             q: 'এই ওয়েবসাইটটি কি সম্পূর্ণ ফ্রি এবং অ্যাকাউন্ট লাগে?',
-            a: 'হ্যাঁ, ClipSave একদম ফ্রি। কোনো লগইন, পাসওয়ার্ড বা অ্যাপ ইনস্টল করতে হয় না—মোবাইল ও কম্পিউটারের ব্রাউজার থেকেই ব্যবহার করা যায়।',
+            a: 'হ্যাঁ, TwingHisabi ভিডিও ডাউনলোডার একদম ফ্রি। কোনো লগইন, পাসওয়ার্ড বা অ্যাপ ইনস্টল করতে হয় না—মোবাইল ও কম্পিউটারের ব্রাউজার থেকেই ব্যবহার করা যায়।',
           },
           {
             q: 'কোনো প্রাইভেট বা গ্রুপ ভিডিও ডাউনলোড করা যাবে কি?',
@@ -579,12 +619,12 @@ export const TwingSaveApp: React.FC = () => {
             a: 'Yes. Paste any public Facebook video, Watch, Reel, or Instagram Reel link to fetch available HD and SD MP4 download links directly.',
           },
           {
-            q: 'Is ClipSave free and safe to use on mobile?',
+            q: 'Is TwingHisabi Video Downloader free and safe to use on mobile?',
             a: 'Yes. No sign-up, password, or APK install is required. Everything runs directly in Chrome, Safari, or any modern browser.',
           },
           {
             q: 'Why can I not download private or closed-group videos?',
-            a: 'To respect creator privacy and platform policies, ClipSave only processes publicly accessible video links.',
+            a: 'To respect creator privacy and platform policies, TwingHisabi only processes publicly accessible video links.',
           },
         ];
 
@@ -596,120 +636,131 @@ export const TwingSaveApp: React.FC = () => {
     youtube: 'YouTube',
   };
 
+  const brandName = useMemo(() => {
+    const raw = String(config?.siteName || '').trim();
+    if (!raw || /clipsave|twingsave/i.test(raw)) return 'TwingHisabi';
+    return raw;
+  }, [config?.siteName]);
+
   return (
     <div
-      className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col"
+      className="min-h-screen w-full overflow-x-hidden bg-[#f8fafc] text-slate-900 flex flex-col"
       style={{ fontFamily: "'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif" }}
     >
-      {/* Top Bar — clean 3-zone contract matching FDown slate header */}
-      <header className="sticky top-0 z-30 bg-[#1e293b] text-white border-b border-slate-700/80">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sm:gap-8">
-          <button
-            type="button"
-            onClick={() => handleSelectPlatform('all')}
-            className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+      {/* Unified Two-Row Header — TwingHisabi brand bar on top, primary menu below on all devices */}
+      <header className="sticky top-0 z-40 bg-[#0f172a] text-white border-b border-slate-800 shadow-sm">
+        {/* Top Row: Brand Logo + Language Picker */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3 min-w-0">
+          <a
+            href="/news"
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenNewsPortal();
+            }}
+            className="flex items-center gap-2.5 text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-400 to-sky-500 text-slate-950 flex items-center justify-center shrink-0">
-              <ArrowDownToLine className="w-4 h-4" strokeWidth={2.8} />
+            <img
+              src="/icon-192.png"
+              alt="TwingHisabi"
+              className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-sm ring-1 ring-white/15"
+            />
+            <span className="notranslate leading-none" translate="no">
+              {brandName}
             </span>
-            <span className="notranslate" translate="no">{config?.siteName || 'ClipSave'}</span>
-          </button>
-
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-200">
-            {enabledPlatforms.includes('youtube') && (
-              <a
-                href={getPathForPlatform('youtube', isSubdomain)}
-                onClick={(e) => { e.preventDefault(); handleSelectPlatform('youtube'); }}
-                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
-                  platform === 'youtube' ? 'text-red-300 underline underline-offset-4' : ''
-                }`}
-              >
-                YouTube
-              </a>
-            )}
-            {enabledPlatforms.includes('facebook') && (
-              <a
-                href={getPathForPlatform('facebook', isSubdomain)}
-                onClick={(e) => { e.preventDefault(); handleSelectPlatform('facebook'); }}
-                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
-                  platform === 'facebook' ? 'text-sky-300 underline underline-offset-4' : ''
-                }`}
-              >
-                Facebook
-              </a>
-            )}
-            {enabledPlatforms.includes('tiktok') && (
-              <a
-                href={getPathForPlatform('tiktok', isSubdomain)}
-                onClick={(e) => { e.preventDefault(); handleSelectPlatform('tiktok'); }}
-                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
-                  platform === 'tiktok' ? 'text-teal-300 underline underline-offset-4' : ''
-                }`}
-              >
-                TikTok
-              </a>
-            )}
-            {enabledPlatforms.includes('instagram') && (
-              <a
-                href={getPathForPlatform('instagram', isSubdomain)}
-                onClick={(e) => { e.preventDefault(); handleSelectPlatform('instagram'); }}
-                className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
-                  platform === 'instagram' ? 'text-rose-300 underline underline-offset-4' : ''
-                }`}
-              >
-                Instagram
-              </a>
-            )}
-            <a
-              href="/apps"
-              onClick={(e) => { e.preventDefault(); handleOpenAppsStore(); }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-white ${
-                viewMode === 'apps' ? 'text-amber-300 font-bold underline underline-offset-4' : 'text-teal-200 font-semibold'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'অ্যাপ স্টোর' : 'Apps'}</span>
-            </a>
-            <a
-              href="#how-to-use"
-              onClick={() => {
-                if (viewMode === 'apps') handleSelectPlatform('all');
-              }}
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-white"
-            >
-              {lang === 'bn' ? 'নিয়মাবলী' : 'How to Use'}
-            </a>
-          </nav>
+          </a>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={viewMode === 'apps' ? () => handleSelectPlatform('all') : handleOpenAppsStore}
-              className={`md:hidden px-3 py-2 min-h-[38px] rounded-lg border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                viewMode === 'apps'
-                  ? 'bg-teal-500 text-slate-950 border-teal-400'
-                  : 'bg-slate-800 hover:bg-slate-700 text-teal-200 border-slate-600/80'
-              }`}
-            >
-              {viewMode === 'apps' ? (
-                <>
-                  <ArrowDownToLine className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'ভিডিও' : 'Video'}</span>
-                </>
-              ) : (
-                <>
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'অ্যাপস' : 'Apps'}</span>
-                </>
-              )}
-            </button>
             <GlobalLanguagePicker nativeLang={lang} onNativeLangChange={setLang} />
           </div>
         </div>
+
+        {/* Lower Navigation Bar: News | Apps | Downloader | Business Platform */}
+        <nav
+          aria-label="Main menu"
+          className="bg-[#1e293b] border-t border-slate-700/80"
+        >
+          <div className="max-w-7xl mx-auto px-2 sm:px-6 h-[42px] flex items-center gap-1 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <a
+              href="/news"
+              onClick={(e) => {
+                e.preventDefault();
+                handleOpenNewsPortal();
+              }}
+              className={`h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                viewMode === 'news'
+                  ? 'border-[#ef4444] text-white bg-white/5'
+                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Newspaper className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
+              <span>{lang === 'bn' ? 'নিউজ' : 'News'}</span>
+            </a>
+
+            <a
+              href="/apps"
+              onClick={(e) => {
+                e.preventDefault();
+                handleOpenAppsStore();
+              }}
+              className={`h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                viewMode === 'apps'
+                  ? 'border-amber-400 text-white bg-white/5'
+                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+              <span>{lang === 'bn' ? 'অ্যাপ স্টোর' : 'Apps'}</span>
+            </a>
+
+            <a
+              href="/downloader"
+              onClick={(e) => {
+                e.preventDefault();
+                handleSelectPlatform('all');
+              }}
+              className={`h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                viewMode === 'downloader'
+                  ? 'border-teal-400 text-white bg-white/5'
+                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <ArrowDownToLine className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-400 shrink-0" />
+              <span>{lang === 'bn' ? 'ডাউনলোডার' : 'Downloader'}</span>
+            </a>
+
+            <a
+              href={businessHref}
+              id="nav-business-platform-btn"
+              title={lang === 'bn' ? 'TwingHisabi হিসাবি ও ব্যবসা সফটওয়্যার' : 'TwingHisabi Business & Accounting Software'}
+              className="h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 border-transparent text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+            >
+              <Briefcase className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+              <span>Business Platform</span>
+            </a>
+          </div>
+        </nav>
       </header>
 
       <main className="flex-1">
-        {viewMode === 'apps' ? (
+        {viewMode === 'news' ? (
+          <NewsPortalView
+            isStandalone={isSubdomain}
+            adConfig={
+              config
+                ? {
+                    adsEnabled: config.adsEnabled,
+                    adNetwork: config.adNetwork,
+                    topBannerHtml: config.topBannerHtml,
+                    nativeBannerHtml: config.nativeBannerHtml,
+                    wideBannerHtml: config.wideBannerHtml,
+                    bottomBannerHtml: config.bottomBannerHtml,
+                  }
+                : null
+            }
+            onGoDownloader={() => handleSelectPlatform('all')}
+            onGoApps={handleOpenAppsStore}
+          />
+        ) : viewMode === 'apps' ? (
           <AppsStoreView
             lang={lang}
             countdownSec={appCountdownSec}
@@ -1194,16 +1245,16 @@ export const TwingSaveApp: React.FC = () => {
         )}
       </main>
 
-      {/* Clean Standalone Footer — ZERO links back to accounting app */}
+      {/* Unified SEO Footer — helps Google discover all tools, news, apps & Business Platform */}
       <footer className="bg-[#0f172a] text-slate-300 py-8 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
           <div>
-            <span className="font-bold text-white notranslate" translate="no">{config?.siteName || 'ClipSave'}</span>
+            <span className="font-bold text-white notranslate" translate="no">{brandName}</span>
             <span className="mx-2 text-slate-600">·</span>
             <span className="text-slate-400">
               {lang === 'bn'
-                ? 'পাবলিক ভিডিও ডাউনলোডের ফ্রি ও নিরাপদ টুল।'
-                : 'Free utility for downloading publicly accessible videos.'}
+                ? 'নিউজ, অ্যাপ স্টোর, ফ্রি ভিডিও ডাউনলোডার ও ব্যবসায়িক হিসাবি প্ল্যাটফর্ম।'
+                : 'News, app store, free video downloader & business accounting platform.'}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4 text-slate-400">
@@ -1230,8 +1281,21 @@ export const TwingSaveApp: React.FC = () => {
             </button>
           </div>
         </div>
-        <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 text-center sm:text-left text-xs text-slate-500">
-          © {new Date().getFullYear()} {config?.siteName || 'ClipSave'} ({isSubdomain ? 'clipsave.twinghisabi.site' : 'ClipSave'}). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
+        <div className="max-w-5xl mx-auto mt-4 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1.5 text-xs text-slate-400">
+          <a href="/facebook-video-downloader" className="hover:text-white">Facebook Video Downloader</a>
+          <span aria-hidden="true">·</span>
+          <a href="/tiktok-video-downloader" className="hover:text-white">TikTok Video Downloader</a>
+          <span aria-hidden="true">·</span>
+          <a href="/instagram-video-downloader" className="hover:text-white">Instagram Reels Downloader</a>
+          <span aria-hidden="true">·</span>
+          <a href="/features" className="hover:text-emerald-300">{lang === 'bn' ? 'ব্যবসায়িক হিসাবি সফটওয়্যার' : 'Business Accounting Software'}</a>
+          <span aria-hidden="true">·</span>
+          <a href={businessHref} className="text-emerald-400 hover:underline font-semibold">
+            Business Platform
+          </a>
+        </div>
+        <div className="max-w-5xl mx-auto mt-3 text-center sm:text-left text-xs text-slate-500">
+          © {new Date().getFullYear()} {brandName} (twinghisabi.site). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
         </div>
       </footer>
 
@@ -1300,7 +1364,7 @@ export const TwingSaveApp: React.FC = () => {
               <iframe
                 key={popupNonce}
                 title="Download sponsor banner"
-                src={`/api/downloader/ad-frame?slot=popup&n=${popupNonce}`}
+                src={`${adFrameBaseUrl}/api/downloader/ad-frame?slot=popup&n=${popupNonce}`}
                 sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
                 referrerPolicy="strict-origin-when-cross-origin"
                 loading="eager"
@@ -1404,13 +1468,13 @@ export const TwingSaveApp: React.FC = () => {
             <div className="p-5 text-sm text-slate-600 leading-relaxed space-y-3">
               {legalModal === 'privacy' && (
                 <>
-                  <p>ClipSave does not require account registration and does not store downloaded videos or pasted URLs on our servers.</p>
+                  <p>TwingHisabi Video Downloader does not require account registration and does not store downloaded videos or pasted URLs on our servers.</p>
                   <p>Third-party display advertising partners may serve standard non-intrusive banner ads. No personal credentials or private social media cookies are ever collected.</p>
                 </>
               )}
               {legalModal === 'terms' && (
                 <>
-                  <p>By using ClipSave, you agree to download only content that you own or have explicit permission to save for personal offline viewing.</p>
+                  <p>By using TwingHisabi, you agree to download only content that you own or have explicit permission to save for personal offline viewing.</p>
                   <p>Automated scraping, abuse, or redistribution of copyrighted material without permission is strictly prohibited.</p>
                 </>
               )}
@@ -1418,13 +1482,13 @@ export const TwingSaveApp: React.FC = () => {
                 <>
                   {lang === 'bn' ? (
                     <>
-                      <p>ClipSave-এর নিজস্ব কোনো অ্যাপ বা সফটওয়্যার নেই এবং আমরা কোনো কপিরাইটযুক্ত ভিডিও, APK বা EXE ফাইল নিজেদের সার্ভারে সংরক্ষণ করি না।</p>
+                      <p>TwingHisabi কোনো কপিরাইটযুক্ত ভিডিও, বাইরের APK বা EXE ফাইল নিজেদের সার্ভারে সংরক্ষণ করে না।</p>
                       <p>অ্যাপ স্টোরের সব ডাউনলোড লিংক বিভিন্ন বাইরের ওয়েবসাইট থেকে দেওয়া হয়। ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি সেই ওয়েবসাইটে নিয়ে যাওয়া হবে এবং সেখান থেকেই ডাউনলোড করতে হবে।</p>
                       <p>সকল অ্যাপের নাম, লোগো ও ট্রেডমার্কের কপিরাইট তাদের নিজ নিজ মালিকের। কোনো লিংক সরাতে চাইলে মালিকানার প্রমাণসহ সাইট অ্যাডমিনের সাথে যোগাযোগ করুন।</p>
                     </>
                   ) : (
                     <>
-                      <p>ClipSave does not own, develop, host, or archive any copyrighted video, audio, APK, or executable files on its servers.</p>
+                      <p>TwingHisabi does not own, develop, host, or archive any copyrighted video, audio, APK, or executable files on its servers.</p>
                       <p>All app listings point directly to external third-party websites. Clicking the Download button redirects you straight to the respective website where the file is hosted.</p>
                       <p>All trademarks, logos, and copyrights belong to their respective owners. If you wish to request removal of a link reference, please contact the site administrator with proof of ownership.</p>
                     </>

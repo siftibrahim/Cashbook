@@ -516,7 +516,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
   };
 
   const handleCopySeoUrl = async (app: StoreAppAdminItem) => {
-    const url = `https://clipsave.twinghisabi.site/apps/${encodeURIComponent(app.slug || app.id)}`;
+    const url = `https://twinghisabi.site/apps/${encodeURIComponent(app.slug || app.id)}`;
     try {
       await navigator.clipboard.writeText(url);
       onShowToast(`✅ SEO লিংক কপি হয়েছে: /apps/${app.slug || app.id}`);
@@ -603,7 +603,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
       );
       onShowToast(
         res.isPublished
-          ? `✅ "${app.name}" এখন ClipSave স্টোরে প্রকাশিত!`
+          ? `✅ "${app.name}" এখন TwingHisabi স্টোরে প্রকাশিত!`
           : `📝 "${app.name}" ড্রাফট করা হয়েছে (লুকানো)`
       );
     } catch (err: any) {
@@ -731,14 +731,14 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-teal-300 text-xs font-bold mb-1">
             <Smartphone className="w-4 h-4" />
-            <span>ClipSave App & Software Store</span>
+            <span>TwingHisabi App & Software Store</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white">
             অ্যাপ ও সফটওয়্যার পাবলিশার
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl">
             এখানে ক্যাটাগরি সিলেক্ট করে অ্যাপের তথ্য ও বাইরের ডাউনলোড লিংক দিলে{' '}
-            <span className="text-teal-300 font-semibold">clipsave.twinghisabi.site/apps</span>{' '}
+            <span className="text-teal-300 font-semibold">twinghisabi.site/apps</span>{' '}
             এ একই ক্যাটাগরির সব অ্যাপ একসাথে প্লে-স্টোর ডিজাইনে সাজানো দেখাবে।
           </p>
         </div>
@@ -1437,7 +1437,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
           >
             <h3 className="text-base font-black text-white">অ্যাপটি মুছে ফেলবেন?</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              <strong className="text-white">"{deletingApp.name}"</strong> স্থায়ীভাবে ClipSave স্টোর থেকে মুছে যাবে।
+              <strong className="text-white">"{deletingApp.name}"</strong> স্থায়ীভাবে TwingHisabi স্টোর থেকে মুছে যাবে।
             </p>
             <div className="flex items-center justify-end gap-2">
               <button

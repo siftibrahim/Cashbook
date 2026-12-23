@@ -143,7 +143,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
     const rows = report.recentVisitors.map((v) =>
       [
         v.dateKey,
-        v.app === 'twingsave' ? 'clipsave.twinghisabi.site' : 'twinghisabi.site',
+        v.app === 'twingsave' ? 'twinghisabi.site (পাবলিক)' : 'twinghisabi.site (হিসাবি)',
         v.ip,
         v.countryName,
         v.countryCode,
@@ -213,7 +213,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
                 ভিজিটর, IP ও দেশ ট্র্যাকিং
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                twinghisabi.site এবং clipsave.twinghisabi.site-এর প্রতিদিনের ক্লিক, ইউনিক ভিজিটর ও দেশের লাইভ হিসাব
+                twinghisabi.site (হিসাবি, নিউজ, অ্যাপ স্টোর ও ডাউনলোডার)-এর প্রতিদিনের ক্লিক, ইউনিক ভিজিটর ও দেশের লাইভ হিসাব
               </p>
             </div>
           </div>
@@ -269,7 +269,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
             {[
               { id: 'all', label: 'দুটি সাইট একসাথে' },
               { id: 'twinghisabi', label: 'TwingHisabi' },
-              { id: 'twingsave', label: 'ClipSave (clipsave)' },
+              { id: 'twingsave', label: 'নিউজ/অ্যাপ/ডাউনলোডার' },
             ].map((item) => (
               <button
                 key={item.id}
@@ -331,7 +331,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
               হিসাবি: {report?.summary.todayTwingHisabiVisits ?? 0}
             </span>
             <span className="text-teal-300 font-semibold">
-              ClipSave: {report?.summary.todayTwingSaveVisits ?? 0}
+              পাবলিক পোর্টাল: {report?.summary.todayTwingSaveVisits ?? 0}
             </span>
           </div>
         </div>
@@ -349,7 +349,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
               হিসাবি: {report?.summary.todayTwingHisabiUnique ?? 0}
             </span>
             <span className="text-teal-300 font-semibold">
-              ClipSave: {report?.summary.todayTwingSaveUnique ?? 0}
+              পাবলিক পোর্টাল: {report?.summary.todayTwingSaveUnique ?? 0}
             </span>
           </div>
         </div>
@@ -454,7 +454,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
               {(appFilter === 'all' || appFilter === 'twingsave') && (
                 <span className="flex items-center gap-1.5 text-teal-300">
                   <span className="w-2.5 h-2.5 rounded-sm bg-teal-400 inline-block" />
-                  ClipSave
+                  নিউজ ও ডাউনলোডার
                 </span>
               )}
             </div>
@@ -479,7 +479,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
                   <div
                     key={d.dateKey}
                     className="flex-1 min-w-[26px] flex flex-col items-center justify-end h-full group"
-                    title={`${d.dateKey} — TwingHisabi: ${hVal} | ClipSave: ${sVal}`}
+                    title={`${d.dateKey} — হিসাবি: ${hVal} | পাবলিক পোর্টাল: ${sVal}`}
                   >
                     <span className="text-[10px] font-bold text-slate-400 mb-1 opacity-80 group-hover:text-white">
                       {total > 0 ? total : ''}
@@ -645,7 +645,7 @@ export const VisitorAnalyticsTab: React.FC<VisitorAnalyticsTabProps> = ({ onShow
                             : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
                         }`}
                       >
-                        {v.app === 'twingsave' ? 'ClipSave' : 'TwingHisabi'}
+                        {v.app === 'twingsave' ? 'পাবলিক পোর্টাল' : 'হিসাবি'}
                       </span>
                     </td>
                     <td className="py-3 px-3 text-slate-300 max-w-[160px] truncate" title={v.lastPath}>

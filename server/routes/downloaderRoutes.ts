@@ -56,6 +56,7 @@ export interface DownloaderSettings {
   downloadInterstitialEnabled: boolean;
   appDownloadCountdownSec: number;
   appCategories?: string[];
+  newsCategories?: string[];
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -160,7 +161,7 @@ function resolveAdSnippetsForHost(rawHost: string, settings: DownloaderSettings)
 }
 
 export const DEFAULT_DOWNLOADER_SETTINGS: DownloaderSettings = {
-  siteName: 'ClipSave',
+  siteName: 'TwingHisabi',
   taglineEn: 'Free HD video downloader — fast, clean, and no watermark.',
   taglineBn: 'যেকোনো পাবলিক ভিডিও ও রিলস ডাউনলোড করুন একদম ফ্রি ও ওয়াটারমার্ক ছাড়া।',
   adsEnabled: true,
@@ -190,7 +191,7 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
     const storedNative = typeof stored.nativeBannerHtml === 'string' ? stored.nativeBannerHtml.trim() : '';
     const rawSiteName = typeof stored.siteName === 'string' ? stored.siteName.trim() : '';
     const resolvedSiteName =
-      !rawSiteName || rawSiteName.toLowerCase() === 'twingsave' ? 'ClipSave' : rawSiteName;
+      !rawSiteName || /^(twingsave|clipsave)$/i.test(rawSiteName) ? 'TwingHisabi' : rawSiteName;
     return {
       ...DEFAULT_DOWNLOADER_SETTINGS,
       ...stored,
@@ -206,6 +207,7 @@ export async function loadDownloaderSettings(): Promise<DownloaderSettings> {
       downloadInterstitialEnabled: stored.downloadInterstitialEnabled !== false,
       appDownloadCountdownSec: Math.min(15, Math.max(5, Number(stored.appDownloadCountdownSec) || 10)),
       appCategories: Array.isArray(stored.appCategories) ? stored.appCategories : undefined,
+      newsCategories: Array.isArray(stored.newsCategories) ? stored.newsCategories : undefined,
     };
   } catch {
     return { ...DEFAULT_DOWNLOADER_SETTINGS };

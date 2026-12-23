@@ -27,6 +27,7 @@ import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import downloaderRoutes from './server/routes/downloaderRoutes';
 import visitorRoutes from './server/routes/visitorRoutes';
 import appsRoutes, { findPublishedAppBySlug, getCachedPublishedAppsForSeo } from './server/routes/appsRoutes';
+import newsRoutes, { findPublishedNewsBySlug, getCachedPublishedNewsForSeo } from './server/routes/newsRoutes';
 import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
@@ -35,7 +36,11 @@ import {
   transformHtmlForSaveSubdomain,
   buildSaveRobotsTxt,
   buildSaveSitemapXml,
+  buildNewsSitemapXml,
+  buildNewsRssXml,
 } from './server/utils/saveSubdomainHtml';
+import { INDEXNOW_KEY } from './server/services/newsAutoSeoService';
+import { startAiNewsScheduler } from './server/services/aiNewsAutoService';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
 import { verifyToken, getEffectiveTenantUserId, isUserSuperAdmin } from './server/authMiddleware';
@@ -69,28 +74,29 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
-  // Canonical subdomain lockdown: keep ONLY clipsave.twinghisabi.site (plus root twinghisabi.site).
-  // Consolidates vendor/save/dl onto clipsave.twinghisabi.site and kills all other wildcard subdomains with 410 Gone.
+  // Canonical single-domain consolidation: redirect all non-API page traffic from subdomains
+  // (clipsave., vendor., save., dl., www.) onto https://twinghisabi.site with permanent 301.
+  // Keep /api/* passing through on clipsave.twinghisabi.site so cross-origin ad-frame isolation
+  // continues filling real Adsterra banners without exposing main-domain auth tokens.
   app.use((req, res, next) => {
     const cleanHost = getCleanHost(req);
     if (!cleanHost.endsWith('.twinghisabi.site') || req.path.startsWith('/api/')) {
       return next();
     }
-    if (cleanHost === 'clipsave.twinghisabi.site') {
-      return next();
-    }
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Cache-Control', 'no-store');
-    const targetPath = req.originalUrl && req.originalUrl.startsWith('/') ? req.originalUrl : '/';
+    const rawUrl = req.originalUrl && req.originalUrl.startsWith('/') ? req.originalUrl : '/';
     if (
+      cleanHost === 'clipsave.twinghisabi.site' ||
       cleanHost === 'vendor.twinghisabi.site' ||
       cleanHost === 'save.twinghisabi.site' ||
       cleanHost === 'dl.twinghisabi.site'
     ) {
-      return res.redirect(301, `https://clipsave.twinghisabi.site${targetPath}`);
+      const targetPath = rawUrl === '/' || rawUrl === '' ? '/downloader' : rawUrl;
+      return res.redirect(301, `https://twinghisabi.site${targetPath}`);
     }
     if (cleanHost === 'www.twinghisabi.site') {
-      return res.redirect(301, `https://twinghisabi.site${targetPath}`);
+      return res.redirect(301, `https://twinghisabi.site${rawUrl}`);
     }
     return res
       .status(410)
@@ -102,33 +108,61 @@ async function startServer() {
   let cachedAppAdsTxtBody = '# Managed third-party display advertising network (no Google AdSense)\n';
   let cachedAdsTxtAt = 0;
 
-  // Serve dedicated robots.txt and sitemap.xml for save.twinghisabi.site (completely separate from TwingHisabi)
-  app.get('/robots.txt', (req, res, next) => {
+  // Serve unified robots.txt & sitemap.xml for single-domain https://twinghisabi.site
+  app.get('/robots.txt', (_req, res) => {
     res.setHeader('X-Robots-Tag', 'noindex');
-    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.status(200).send(buildSaveRobotsTxt());
-    }
-    return next();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(buildSaveRobotsTxt());
   });
 
-  app.get('/sitemap.xml', async (req, res, next) => {
-    // Allow crawlers to read & follow every URL in the sitemap while preventing the raw XML file itself from appearing in Google Search results
+  app.get('/sitemap.xml', async (_req, res) => {
     res.setHeader('X-Robots-Tag', 'noindex, follow');
-    if (isSaveDownloaderRequestHost(getCleanHost(req))) {
-      try {
-        const dynamicApps = await getCachedPublishedAppsForSeo();
-        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-        res.setHeader('Cache-Control', 'public, max-age=600');
-        return res.status(200).send(buildSaveSitemapXml(dynamicApps));
-      } catch {
-        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.status(200).send(buildSaveSitemapXml([]));
-      }
+    try {
+      const [dynamicApps, dynamicNews] = await Promise.all([
+        getCachedPublishedAppsForSeo(),
+        getCachedPublishedNewsForSeo(),
+      ]);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      return res.status(200).send(buildSaveSitemapXml(dynamicApps, dynamicNews));
+    } catch {
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).send(buildSaveSitemapXml([], []));
     }
-    return next();
+  });
+
+  // Google News Sitemap (auto-updated whenever news is published/edited)
+  app.get('/news-sitemap.xml', async (_req, res) => {
+    res.setHeader('X-Robots-Tag', 'noindex, follow');
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    try {
+      const dynamicNews = await getCachedPublishedNewsForSeo();
+      return res.status(200).send(buildNewsSitemapXml(dynamicNews));
+    } catch {
+      return res.status(200).send(buildNewsSitemapXml([]));
+    }
+  });
+
+  // Real-time RSS 2.0 feed with WebSub (PubSubHubbub) hub for Google & feed readers
+  app.get('/news/rss.xml', async (_req, res) => {
+    res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    try {
+      const dynamicNews = await getCachedPublishedNewsForSeo();
+      return res.status(200).send(buildNewsRssXml(dynamicNews));
+    } catch {
+      return res.status(200).send(buildNewsRssXml([]));
+    }
+  });
+
+  // IndexNow ownership verification file for instant indexing pings (Bing/Yandex/Naver/etc.)
+  app.get(`/${INDEXNOW_KEY}.txt`, (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.status(200).send(INDEXNOW_KEY);
   });
 
   // Serve standalone ClipSave manifest.json so browsers never show TwingHisabi's PWA splash screen or logo
@@ -259,6 +293,7 @@ self.addEventListener('activate', (event) => {
     .catch((err) => console.error('⚠️ Firestore bootstrap warning:', err))
     .finally(() => {
       SubscriptionEngine.start();
+      startAiNewsScheduler();
       // Rolling 3-month visitor analytics retention cleanup (drops oldest month automatically)
       setTimeout(() => {
         cleanupOldVisitorData().catch((err) =>
@@ -332,6 +367,7 @@ self.addEventListener('activate', (event) => {
   app.use('/api/downloader', downloaderRoutes);
   app.use('/api/analytics', visitorRoutes);
   app.use('/api/apps', appsRoutes);
+  app.use('/api/news', newsRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {
@@ -362,10 +398,14 @@ self.addEventListener('activate', (event) => {
       if (isHtmlNav && isClipSaveReq) {
         try {
           const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
-          const appDetail = slugMatch ? await findPublishedAppBySlug(decodeURIComponent(slugMatch[1])) : null;
+          const newsMatch = /^\/news\/([^/]+)\/?$/i.exec(req.path);
+          const [appDetail, newsDetail] = await Promise.all([
+            slugMatch ? findPublishedAppBySlug(decodeURIComponent(slugMatch[1])) : Promise.resolve(null),
+            newsMatch ? findPublishedNewsBySlug(decodeURIComponent(newsMatch[1])) : Promise.resolve(null),
+          ]);
           const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
           const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req), appDetail);
+          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req), appDetail, newsDetail);
           return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(clean);
         } catch (err) {
           return next(err);
@@ -384,8 +424,12 @@ self.addEventListener('activate', (event) => {
       const isClipSaveReq = isSaveDownloaderRequestHost(getCleanHost(req)) || isSaveDownloaderPath(req.path);
       if (isClipSaveReq && cachedProdHtml) {
         const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
-        const appDetail = slugMatch ? await findPublishedAppBySlug(decodeURIComponent(slugMatch[1])).catch(() => null) : null;
-        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req), appDetail);
+        const newsMatch = /^\/news\/([^/]+)\/?$/i.exec(req.path);
+        const [appDetail, newsDetail] = await Promise.all([
+          slugMatch ? findPublishedAppBySlug(decodeURIComponent(slugMatch[1])).catch(() => null) : Promise.resolve(null),
+          newsMatch ? findPublishedNewsBySlug(decodeURIComponent(newsMatch[1])).catch(() => null) : Promise.resolve(null),
+        ]);
+        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req), appDetail, newsDetail);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('X-Robots-Tag', 'index, follow');
         return res.status(200).send(clean);
