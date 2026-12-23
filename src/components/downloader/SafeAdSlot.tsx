@@ -227,29 +227,32 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
       }`}
       aria-hidden={!adReady}
     >
+      {adReady && (
+        <div
+          className="w-full px-1 pb-1 flex items-center justify-center"
+          style={{ maxWidth: `${maxWidth}px` }}
+        >
+          <span className="text-[10px] font-medium tracking-[0.08em] uppercase text-slate-400/90 select-none">
+            {slotLabel === 'Advertisement' ? 'Sponsored' : slotLabel}
+          </span>
+        </div>
+      )}
       <div
-        className={`w-full rounded-xl bg-white overflow-hidden transition-all duration-300 ${
-          adReady ? 'border border-slate-200/80 shadow-xs' : 'border-0'
+        className={`w-full rounded-xl overflow-hidden transition-all duration-300 ${
+          adReady ? 'bg-slate-50/70 border border-slate-200/60' : 'border-0 bg-transparent'
         }`}
         style={{ maxWidth: `${maxWidth}px` }}
       >
-        {adReady && (
-          <div className="px-3 py-1 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-            <span>Advertisement</span>
-            <span>{slotLabel}</span>
-          </div>
-        )}
-
         {useInlineNative ? (
           <div
             ref={nativeContainerRef}
-            className="w-full min-h-[1px] p-2"
+            className="w-full min-h-[1px] p-1.5"
           />
         ) : useCrossOriginAdHost || useSameOriginFrame ? (
-          <div className={adReady ? 'py-1.5 flex items-center justify-center' : ''}>
+          <div className={adReady ? 'p-1 flex items-center justify-center' : ''}>
             <iframe
               ref={iframeRef}
-              title={`Ad slot ${slotLabel}`}
+              title={`Sponsored ${slotLabel}`}
               src={frameSrc}
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
               referrerPolicy="strict-origin-when-cross-origin"
@@ -258,10 +261,10 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
             />
           </div>
         ) : useOpaqueUrlFrame ? (
-          <div className={adReady ? 'py-1 flex items-center justify-center' : ''}>
+          <div className={adReady ? 'p-1 flex items-center justify-center' : ''}>
             <iframe
               ref={iframeRef}
-              title={`Ad slot ${slotLabel}`}
+              title={`Sponsored ${slotLabel}`}
               src={frameSrc}
               sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
               referrerPolicy="strict-origin-when-cross-origin"
@@ -272,7 +275,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
         ) : (
           <iframe
             ref={iframeRef}
-            title={`Ad slot ${slotLabel}`}
+            title={`Sponsored ${slotLabel}`}
             srcDoc={previewSrcDoc}
             sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="strict-origin-when-cross-origin"

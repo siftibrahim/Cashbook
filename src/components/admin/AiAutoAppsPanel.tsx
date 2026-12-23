@@ -72,7 +72,7 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
   const [expanded, setExpanded] = useState(true);
   const [config, setConfig] = useState<AiAppsConfigState>({
     enabled: true,
-    dailyCount: 5,
+    dailyCount: 20,
     autoPublish: true,
     fetchIcons: true,
     platforms: ['android', 'windows', 'mac', 'linux', 'web'],
@@ -336,7 +336,7 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
                       onChange={(e) => setConfig((prev) => ({ ...prev, dailyCount: Number(e.target.value) }))}
                       className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-bold text-teal-300"
                     >
-                      {[1, 2, 3, 5, 8, 10, 12].map((n) => (
+                      {[5, 10, 15, 20, 25, 30].map((n) => (
                         <option key={n} value={n}>
                           টার্গেট: {n}/দিন
                         </option>

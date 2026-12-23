@@ -569,7 +569,7 @@ export const NewsManagementTab: React.FC<NewsManagementTabProps> = ({ onShowToas
                 {/* Thumbnail */}
                 <div className="w-full md:w-44 aspect-video rounded-xl overflow-hidden bg-slate-800 shrink-0 flex items-center justify-center">
                   {post.coverImageUrl ? (
-                    <img src={post.coverImageUrl} alt={post.title} className="w-full h-full object-cover" />
+                    <img src={post.coverImageUrl} alt={post.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                   ) : (
                     <Newspaper className="w-8 h-8 text-slate-600" />
                   )}

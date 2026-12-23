@@ -236,20 +236,10 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
     });
   }, [apps, platform, category, search]);
 
-  const featuredApp = useMemo(() => {
-    if (platform !== 'all' || category !== 'all' || search.trim()) return null;
-    return apps.find((a) => a.isFeatured) || null;
-  }, [apps, platform, category, search]);
-
-  const regularApps = useMemo(() => {
-    if (!featuredApp) return filteredApps;
-    return filteredApps.filter((a) => a.id !== featuredApp.id);
-  }, [filteredApps, featuredApp]);
-
-  // Group apps by category so apps of the same type stay together like Google Play Store
+  // Group all matching apps by category so every app uses the same clean white card design
   const groupedSections = useMemo(() => {
     const map = new Map<string, { label: string; items: StoreAppItem[] }>();
-    for (const app of regularApps) {
+    for (const app of filteredApps) {
       const label = (app.category || 'Tools & Utilities').trim();
       const key = label.toLowerCase();
       if (!map.has(key)) map.set(key, { label, items: [] });
@@ -268,7 +258,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       if (!pushed.has(key)) ordered.push(entry);
     }
     return ordered;
-  }, [regularApps, categories]);
+  }, [filteredApps, categories]);
 
   const shouldGroupView = category === 'all' && !search.trim() && groupedSections.length > 0;
 
@@ -531,57 +521,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
           </div>
         ) : (
           <div className="space-y-8">
-            {/* Featured Spotlight Card */}
-            {featuredApp && (
-              <div className="bg-gradient-to-br from-[#0f172a] via-slate-900 to-teal-950 text-white rounded-3xl p-5 sm:p-8 shadow-sm overflow-hidden">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                  <div className="flex items-start gap-4 sm:gap-5 min-w-0">
-                    <AppIcon app={featuredApp} size="lg" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-extrabold">
-                          <Sparkles className="w-3 h-3" />
-                          Featured
-                        </span>
-                        <span className="text-xs font-semibold text-teal-300 uppercase tracking-wide">
-                          {featuredApp.platform} · {featuredApp.category}
-                        </span>
-                      </div>
-                      <h2 className="text-xl sm:text-3xl font-extrabold tracking-tight leading-snug">
-                        {featuredApp.name}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-300 mt-0.5">{featuredApp.developer}</p>
-                      {featuredApp.shortDescription && (
-                        <p className="text-sm text-slate-200/90 mt-2.5 max-w-2xl line-clamp-2">
-                          {featuredApp.shortDescription}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 mt-3 tabular-nums">
-                        <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                          <Star className="w-3.5 h-3.5 fill-amber-300" />
-                          {featuredApp.rating.toFixed(1)}
-                        </span>
-                        <span>{formatDownloads(featuredApp.downloadsCount)} downloads</span>
-                        {featuredApp.fileSize && <span>{featuredApp.fileSize}</span>}
-                        {featuredApp.version && <span>v{featuredApp.version}</span>}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openAppDetails(featuredApp)}
-                      className="h-11 px-5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-                    >
-                      <span>View Details →</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* App Catalog — Grouped by Category Sections (Play Store style) or Filtered Grid */}
+            {/* App Catalog — Grouped by Category Sections (Consistent clean white cards) */}
             {shouldGroupView ? (
               <div className="space-y-9">
                 {groupedSections.map((section, idx) => (
@@ -609,8 +549,8 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Single clean In-Feed Native Banner after the first category section */}
-                    {idx === 0 &&
+                    {/* Single calm In-Feed Sponsored Banner after the second category section */}
+                    {idx === 1 &&
                       adConfig?.adsEnabled &&
                       adConfig.adNetwork !== 'none' &&
                       adConfig.nativeBannerHtml && (
@@ -622,7 +562,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                           maxWidth={960}
                           isStandalone={isStandalone}
                           renderMode={isStandalone ? 'inline-native' : 'iframe'}
-                          className="pt-2"
+                          className="pt-4 pb-1"
                         />
                       )}
                   </React.Fragment>
@@ -643,7 +583,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {regularApps.map(renderAppCard)}
+                    {filteredApps.map(renderAppCard)}
                   </div>
                 </div>
 
@@ -782,20 +722,6 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 )}
                 <span>Download Latest (v{selectedApp.version || '1.0'})</span>
               </button>
-
-              {/* Non-intrusive Sponsor Banner inside App Rating/Details Modal */}
-              {adConfig?.adsEnabled && adConfig.adNetwork !== 'none' && adConfig.topBannerHtml && (
-                <SafeAdSlot
-                  slotKey="result"
-                  htmlSnippet={adConfig.topBannerHtml}
-                  slotLabel="Sponsored"
-                  minHeight={54}
-                  maxWidth={340}
-                  eager
-                  isStandalone={isStandalone}
-                  renderMode="iframe"
-                />
-              )}
 
               {/* What's New (Release Notes) */}
               {selectedApp.releaseNotes && (

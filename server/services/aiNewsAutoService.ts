@@ -448,6 +448,7 @@ interface FreeRssItem {
   pubDate: string;
   snippet: string;
   category: string;
+  imageUrl: string;
 }
 
 const CATEGORY_RSS_URLS: Record<string, string[]> = {
@@ -542,20 +543,160 @@ function buildEnglishSlugSeed(title: string, category: string, index: number): s
   return `${base}-${index}`;
 }
 
+function extractXmlImageUrl(block: string): string {
+  const mediaMatch =
+    block.match(/<media:content[^>]+url=["']([^"']+)["']/i) ||
+    block.match(/<media:thumbnail[^>]+url=["']([^"']+)["']/i) ||
+    block.match(/<enclosure[^>]+type=["']image\/[^"']*["'][^>]+url=["']([^"']+)["']/i) ||
+    block.match(/<enclosure[^>]+url=["']([^"']+\.(?:jpg|jpeg|png|webp)(?:\?[^"']*)?)["']/i);
+  let url = mediaMatch?.[1] ? decodeXmlEntities(mediaMatch[1]).trim() : '';
+  if (!url) {
+    const imgTag = block.match(/&lt;img[^&]+src=["']([^"']+)["']/i) || block.match(/<img[^>]+src=["']([^"']+)["']/i);
+    if (imgTag?.[1]) url = decodeXmlEntities(imgTag[1]).trim();
+  }
+  if (!url) return '';
+  if (url.startsWith('//')) url = `https:${url}`;
+  if (url.startsWith('http://ichef.bbci.co.uk/')) url = url.replace('http://', 'https://');
+  // Upgrade BBC Bangla tiny 240px thumbnails to crisp 976px HD
+  if (url.includes('ichef.bbci.co.uk/ace/standard/240/')) {
+    url = url.replace('/ace/standard/240/', '/ace/standard/976/');
+  }
+  if (!isPublicHttpsUrl(url)) return '';
+  if (/\.(svg|ico)(\?|$)/i.test(url)) return '';
+  return url;
+}
+
+function mapUrlToBanglaCategory(link: string, rawCategoryText: string, sourceKey: 'prothomalo' | 'dhakapost' | 'bbc'): string {
+  const lowLink = link.toLowerCase();
+  const lowCat = rawCategoryText.toLowerCase();
+  if (sourceKey === 'prothomalo' || sourceKey === 'dhakapost') {
+    if (/\/(technology|tech|science)\//.test(lowLink) || /প্রযুক্তি|বিজ্ঞান/.test(lowCat)) return 'প্রযুক্তি';
+    if (/\/(world|international)\//.test(lowLink) || /বিশ্ব|আন্তর্জাতিক|মধ্যপ্রাচ্য|দূর পরবাস/.test(lowCat)) return 'আন্তর্জাতিক';
+    if (/\/(business|economy|trade)\//.test(lowLink) || /বাণিজ্য|অর্থনীতি|ব্যবসা|শেয়ার/.test(lowCat)) return 'ব্যবসা ও অর্থনীতি';
+    if (/\/(sports|cricket|football)\//.test(lowLink) || /খেলা|ক্রিকেট|ফুটবল/.test(lowCat)) return 'খেলা';
+    if (/\/(entertainment|fun|photo)\//.test(lowLink) || /বিনোদন|ঢালিউড|টলিউড|হলিউড/.test(lowCat)) return 'বিনোদন';
+    if (/\/(lifestyle|health|religion|travel)\//.test(lowLink) || /জীবনযাপন|স্বাস্থ্য|ইসলাম|ফ্যাশন|রেসিপি/.test(lowCat)) return 'জীবনযাপন';
+    if (/\/(opinion|editorial)\//.test(lowLink) || /মতামত|কলাম|সম্পাদকীয়/.test(lowCat)) return 'মতামত';
+    if (/\/(chakri|jobs|career)\//.test(lowLink) || /চাকরি|নিয়োগ|ক্যারিয়ার/.test(lowCat)) return 'চাকরি';
+    if (/\/(education|campus|tutorial)\//.test(lowLink) || /শিক্ষা|পরীক্ষা|টিপস/.test(lowCat)) return 'টিপস ও টিউটোরিয়াল';
+    if (/\/(bangladesh|politics|national|country|district)\//.test(lowLink)) return 'বাংলাদেশ';
+  }
+  if (/প্রযুক্তি|এআই|ফোন|অ্যাপ|ইন্টারনেট|টেক/.test(lowCat)) return 'প্রযুক্তি';
+  if (/বিশ্ব|আন্তর্জাতিক|যুক্তরাষ্ট্র|ভারত|পাকিস্তান|চীন|ইসরায়েল|ইউক্রেন/.test(lowCat)) return 'আন্তর্জাতিক';
+  if (/খেলা|ক্রিকেট|ফুটবল|ম্যাচ|টুর্নামেন্ট/.test(lowCat)) return 'খেলা';
+  if (/বিনোদন|সিনেমা|নাটক|গান|অভিনেত্রী|অভিনেতা/.test(lowCat)) return 'বিনোদন';
+  if (/অর্থনীতি|ব্যবসা|ব্যাংক|টাকা|বাজার|ডলার/.test(lowCat)) return 'ব্যবসা ও অর্থনীতি';
+  if (/স্বাস্থ্য|জীবনযাপন|খাবার|রোগ/.test(lowCat)) return 'জীবনযাপন';
+  if (/চাকরি|নিয়োগ|বিসিএস/.test(lowCat)) return 'চাকরি';
+  return 'বাংলাদেশ';
+}
+
+let cachedDirectFeedItems: FreeRssItem[] = [];
+let cachedDirectFeedAt = 0;
+
+async function fetchDirectBanglaFeeds(): Promise<FreeRssItem[]> {
+  if (cachedDirectFeedItems.length > 0 && Date.now() - cachedDirectFeedAt < 3 * 60 * 1000) {
+    return cachedDirectFeedItems;
+  }
+
+  const sources: Array<{ key: 'prothomalo' | 'dhakapost' | 'bbc'; name: string; url: string }> = [
+    { key: 'prothomalo', name: 'প্রথম আলো', url: 'https://www.prothomalo.com/feed/' },
+    { key: 'dhakapost', name: 'ঢাকা পোস্ট', url: 'https://www.dhakapost.com/rss/rss.xml' },
+    { key: 'bbc', name: 'BBC বাংলা', url: 'https://feeds.bbci.co.uk/bengali/rss.xml' },
+  ];
+
+  const collected: FreeRssItem[] = [];
+  const seenTitles = new Set<string>();
+
+  await Promise.all(
+    sources.map(async (src) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6500);
+      try {
+        const res = await fetch(src.url, {
+          method: 'GET',
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; TwingHisabiNewsBot/1.0)',
+            Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const xml = await res.text();
+        const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+        for (const block of blocks) {
+          const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
+          const rawLink = (block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || '';
+          const rawPub = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
+          const rawDesc = (block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || '';
+          const catMatches = [...block.matchAll(/<category[^>]*>([\s\S]*?)<\/category>/gi)]
+            .map((m) => decodeXmlEntities(m[1]))
+            .join(' ');
+
+          const title = cleanRssHeadline(rawTitle, src.name);
+          const link = decodeXmlEntities(rawLink).trim();
+          if (!title || title.length < 10 || !isPublicHttpsUrl(link)) continue;
+          const tKey = title.toLowerCase().replace(/\s+/g, ' ');
+          if (seenTitles.has(tKey)) continue;
+          seenTitles.add(tKey);
+
+          const imageUrl = extractXmlImageUrl(block);
+          const category = mapUrlToBanglaCategory(link, `${catMatches} ${title}`, src.key);
+          collected.push({
+            title,
+            link,
+            sourceName: src.name,
+            pubDate: decodeXmlEntities(rawPub),
+            snippet: decodeXmlEntities(rawDesc).slice(0, 400),
+            category,
+            imageUrl,
+          });
+        }
+      } catch {
+        // ignore single source outage
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  // Prefer items that have crisp real thumbnails
+  collected.sort((a, b) => Number(Boolean(b.imageUrl)) - Number(Boolean(a.imageUrl)));
+  if (collected.length > 0) {
+    cachedDirectFeedItems = collected;
+    cachedDirectFeedAt = Date.now();
+  }
+  return collected;
+}
+
 async function fetchFreeRssForCategory(category: string, topicHint?: string): Promise<FreeRssItem[]> {
+  const items: FreeRssItem[] = [];
+  const seenTitles = new Set<string>();
+  const hintLower = String(topicHint || '').trim().toLowerCase();
+
+  // 1. Primary: Direct Bangladeshi news RSS feeds with 100% real HD thumbnails!
+  const directAll = await fetchDirectBanglaFeeds();
+  for (const item of directAll) {
+    if (item.category !== category && !hintLower) continue;
+    if (hintLower && !`${item.title} ${item.snippet} ${item.category}`.toLowerCase().includes(hintLower)) continue;
+    const key = item.title.toLowerCase().replace(/\s+/g, ' ');
+    if (seenTitles.has(key)) continue;
+    seenTitles.add(key);
+    items.push(item);
+    if (items.length >= 16) return items;
+  }
+
+  // 2. Fallback: Google News Bangladesh Bengali RSS if category has fewer direct items
   const urls: string[] = [];
-  if (topicHint && topicHint.trim()) {
+  if (hintLower) {
     urls.push(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(topicHint.trim())}&hl=bn&gl=BD&ceid=BD:bn`
+      `https://news.google.com/rss/search?q=${encodeURIComponent(topicHint!.trim())}&hl=bn&gl=BD&ceid=BD:bn`
     );
   }
   const catUrls = CATEGORY_RSS_URLS[category] || [
     `https://news.google.com/rss/search?q=${encodeURIComponent(category)}&hl=bn&gl=BD&ceid=BD:bn`,
   ];
   urls.push(...catUrls);
-
-  const items: FreeRssItem[] = [];
-  const seenTitles = new Set<string>();
 
   for (const feedUrl of urls) {
     if (items.length >= 16) break;
@@ -600,6 +741,7 @@ async function fetchFreeRssForCategory(category: string, topicHint?: string): Pr
           pubDate: decodeXmlEntities(rawPub),
           snippet: snippet.slice(0, 400),
           category,
+          imageUrl: extractXmlImageUrl(block),
         });
         if (items.length >= 16) break;
       }
@@ -841,18 +983,24 @@ export async function generateAndPublishViralNews(options?: {
       const slug = slugifyNewsTitle(draft.englishSlug || buildEnglishSlugSeed(draft.title, draft.category, i), id.slice(-6));
 
       let coverImageUrl = '';
-      if (shouldGenerateImages && srcItem?.link) {
-        try {
-          const foundImg = await fetchFreeOgImageFromSources(
-            [{ url: srcItem.link, title: srcItem.title }],
-            usedCoverUrls
-          );
-          if (foundImg) {
-            coverImageUrl = foundImg;
-            imagesCreated += 1;
+      if (shouldGenerateImages) {
+        if (srcItem?.imageUrl && isPublicHttpsUrl(srcItem.imageUrl) && !usedCoverUrls.has(srcItem.imageUrl)) {
+          coverImageUrl = srcItem.imageUrl;
+          usedCoverUrls.add(srcItem.imageUrl);
+          imagesCreated += 1;
+        } else if (srcItem?.link && !srcItem.link.includes('news.google.com')) {
+          try {
+            const foundImg = await fetchFreeOgImageFromSources(
+              [{ url: srcItem.link, title: srcItem.title }],
+              usedCoverUrls
+            );
+            if (foundImg) {
+              coverImageUrl = foundImg;
+              imagesCreated += 1;
+            }
+          } catch {
+            // non-fatal; article still publishes cleanly
           }
-        } catch {
-          // non-fatal; article still publishes cleanly
         }
       }
 
@@ -1016,6 +1164,29 @@ export function startAiNewsScheduler(): void {
       const cfg = await loadAiNewsConfig();
       if (!cfg.enabled) return;
 
+      // Fast initial fill: publish missing categories quickly so ALL 10 categories show live news today!
+      const missingCategories = Object.entries(cfg.categoryQuotas || {})
+        .filter(([cat, rawQuota]) => {
+          const quota = Math.max(0, Math.round(Number(rawQuota) || 0));
+          const done = Math.max(0, Math.round(Number(cfg.todayByCategory?.[cat]) || 0));
+          return quota > 0 && done === 0;
+        })
+        .map(([cat]) => cat);
+
+      if (missingCategories.length > 0) {
+        const fastGapMs = 90 * 1000;
+        if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < fastGapMs) return;
+        const targetCat = missingCategories[0];
+        await generateAndPublishViralNews({
+          count: 1,
+          category: targetCat,
+          autoPublish: cfg.autoPublish,
+          generateImages: cfg.generateImages,
+          isScheduled: true,
+        });
+        return;
+      }
+
       const nextPick = pickNextCategoryWithRemainingQuota(cfg);
       if (!nextPick) return;
 
@@ -1033,7 +1204,7 @@ export function startAiNewsScheduler(): void {
         return;
       }
 
-      // Spread mode: runs unattended 24/7 whenever daily quota remains (15 min pacing)
+      // Spread mode: once all 10 categories have live news today, gently fill remaining quota (15 min pacing)
       const minGapMs = 15 * 60 * 1000;
       if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < minGapMs) return;
 
@@ -1051,8 +1222,8 @@ export function startAiNewsScheduler(): void {
 
   setTimeout(() => {
     tick().catch(() => {});
-  }, 30 * 1000).unref?.();
+  }, 20 * 1000).unref?.();
   setInterval(() => {
     tick().catch(() => {});
-  }, 10 * 60 * 1000).unref?.();
+  }, 2 * 60 * 1000).unref?.();
 }

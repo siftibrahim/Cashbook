@@ -651,6 +651,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                       <img
                         src={article.coverImageUrl}
                         alt={article.title}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -677,19 +678,15 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                   />
                 )}
 
-                {/* Article Body with Automatic In-Article Safe Ads every 3 paragraphs */}
+                {/* Article Body with one gentle in-article native ad after paragraph 2 */}
                 <div className="space-y-5 text-[17px] leading-[1.9] text-slate-800 font-normal">
-                  {articleParagraphs.map((para, idx) => {
-                    const showMidAdAfter =
-                      adsReady &&
-                      (idx + 1) % 3 === 0 &&
-                      idx < articleParagraphs.length - 1 &&
-                      Math.floor((idx + 1) / 3) <= 3;
-                    const adStep = Math.floor((idx + 1) / 3);
-                    return (
-                      <React.Fragment key={idx}>
-                        <p>{para}</p>
-                        {showMidAdAfter && adStep === 1 && adConfig?.nativeBannerHtml && (
+                  {articleParagraphs.map((para, idx) => (
+                    <React.Fragment key={idx}>
+                      <p>{para}</p>
+                      {adsReady &&
+                        idx === 1 &&
+                        articleParagraphs.length >= 3 &&
+                        adConfig?.nativeBannerHtml && (
                           <SafeAdSlot
                             slotKey="native"
                             htmlSnippet={adConfig.nativeBannerHtml}
@@ -698,36 +695,11 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                             maxWidth={728}
                             isStandalone={isStandalone}
                             renderMode={isStandalone ? 'inline-native' : 'iframe'}
-                            className="my-6"
+                            className="my-7"
                           />
                         )}
-                        {showMidAdAfter && adStep === 2 && adConfig?.bottomBannerHtml && (
-                          <SafeAdSlot
-                            slotKey="bottom"
-                            htmlSnippet={adConfig.bottomBannerHtml}
-                            slotLabel="Advertisement"
-                            minHeight={254}
-                            maxWidth={336}
-                            isStandalone={isStandalone}
-                            renderMode="iframe"
-                            className="my-6"
-                          />
-                        )}
-                        {showMidAdAfter && adStep === 3 && adConfig?.wideBannerHtml && (
-                          <SafeAdSlot
-                            slotKey="wide"
-                            htmlSnippet={adConfig.wideBannerHtml}
-                            slotLabel="Advertisement"
-                            minHeight={64}
-                            maxWidth={500}
-                            isStandalone={isStandalone}
-                            renderMode="iframe"
-                            className="my-6"
-                          />
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
+                    </React.Fragment>
+                  ))}
                 </div>
 
                 {/* Tags (plain inline typography, zero pills) */}
@@ -810,6 +782,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                               <img
                                 src={rp.coverImageUrl}
                                 alt={rp.title}
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                               />
                             </div>
@@ -825,21 +798,8 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                 )}
               </article>
 
-              {/* Article Sidebar with Most Read + Safe Ads */}
+              {/* Article Sidebar — Most Read first, then one clean sponsored slot */}
               <aside className="lg:col-span-4 space-y-6">
-                {adsReady && adConfig?.bottomBannerHtml && (
-                  <SafeAdSlot
-                    slotKey="bottom"
-                    htmlSnippet={adConfig.bottomBannerHtml}
-                    slotLabel="Advertisement"
-                    minHeight={254}
-                    maxWidth={336}
-                    eager
-                    isStandalone={isStandalone}
-                    renderMode="iframe"
-                  />
-                )}
-
                 {trendingPosts.length > 0 && (
                   <div className="border-t-2 border-slate-900 pt-3">
                     <h3 className="font-news-serif text-lg font-bold text-slate-950 mb-3">সর্বাধিক পঠিত</h3>
@@ -864,14 +824,14 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                   </div>
                 )}
 
-                {adsReady && adConfig?.topBannerHtml && (
-                  <div className="lg:sticky lg:top-16">
+                {adsReady && adConfig?.bottomBannerHtml && (
+                  <div className="lg:sticky lg:top-20">
                     <SafeAdSlot
-                      slotKey="result"
-                      htmlSnippet={adConfig.topBannerHtml}
+                      slotKey="bottom"
+                      htmlSnippet={adConfig.bottomBannerHtml}
                       slotLabel="Sponsored"
-                      minHeight={54}
-                      maxWidth={352}
+                      minHeight={254}
+                      maxWidth={336}
                       isStandalone={isStandalone}
                       renderMode="iframe"
                     />
@@ -930,6 +890,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                           <img
                             src={leadStory.coverImageUrl}
                             alt={leadStory.title}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                           />
                         </div>
@@ -971,6 +932,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                             <img
                               src={story.coverImageUrl}
                               alt={story.title}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           </div>
@@ -1015,6 +977,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                                     <img
                                       src={story.coverImageUrl}
                                       alt={story.title}
+                                      referrerPolicy="no-referrer"
                                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                     />
                                   </div>
@@ -1035,14 +998,14 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                                 </div>
                               </article>
 
-                              {/* Mid-Feed Safe Ad every 4 articles */}
-                              {adsReady && (idx + 1) % 4 === 0 && (
-                                <div className="sm:col-span-2 py-2">
+                              {/* Gentle Mid-Feed Sponsored slot every 6 articles */}
+                              {adsReady && (idx + 1) % 6 === 0 && (
+                                <div className="sm:col-span-2 py-3">
                                   {adConfig?.wideBannerHtml ? (
                                     <SafeAdSlot
                                       slotKey="wide"
                                       htmlSnippet={adConfig.wideBannerHtml}
-                                      slotLabel="Advertisement"
+                                      slotLabel="Sponsored"
                                       minHeight={64}
                                       maxWidth={500}
                                       isStandalone={isStandalone}
@@ -1052,7 +1015,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                                     <SafeAdSlot
                                       slotKey="top"
                                       htmlSnippet={adConfig.topBannerHtml}
-                                      slotLabel="Advertisement"
+                                      slotLabel="Sponsored"
                                       minHeight={54}
                                       maxWidth={352}
                                       isStandalone={isStandalone}
@@ -1066,36 +1029,10 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                         </div>
                       </section>
                     )}
-
-                    {/* Extra Mid-Page Banner */}
-                    {adsReady && adConfig?.topBannerHtml && (
-                      <SafeAdSlot
-                        slotKey="result"
-                        htmlSnippet={adConfig.topBannerHtml}
-                        slotLabel="Sponsored"
-                        minHeight={54}
-                        maxWidth={352}
-                        isStandalone={isStandalone}
-                        renderMode="iframe"
-                      />
-                    )}
                   </div>
 
-                  {/* Sidebar — Most Read + Multiple Safe Adsterra Units */}
+                  {/* Sidebar — Most Read first, then one clean sticky sponsored slot */}
                   <aside className="lg:col-span-4 space-y-6">
-                    {adsReady && adConfig?.bottomBannerHtml && (
-                      <SafeAdSlot
-                        slotKey="bottom"
-                        htmlSnippet={adConfig.bottomBannerHtml}
-                        slotLabel="Advertisement"
-                        minHeight={254}
-                        maxWidth={336}
-                        eager
-                        isStandalone={isStandalone}
-                        renderMode="iframe"
-                      />
-                    )}
-
                     {trendingPosts.length > 0 && (
                       <div className="border-t-2 border-slate-900 pt-3">
                         <h3 className="font-news-serif text-lg font-bold text-slate-950 mb-3 flex items-center gap-2">
@@ -1123,16 +1060,16 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                       </div>
                     )}
 
-                    {adsReady && adConfig?.nativeBannerHtml && (
-                      <div className="lg:sticky lg:top-16">
+                    {adsReady && adConfig?.bottomBannerHtml && (
+                      <div className="lg:sticky lg:top-20">
                         <SafeAdSlot
-                          slotKey="native"
-                          htmlSnippet={adConfig.nativeBannerHtml}
+                          slotKey="bottom"
+                          htmlSnippet={adConfig.bottomBannerHtml}
                           slotLabel="Sponsored"
-                          minHeight={100}
+                          minHeight={254}
                           maxWidth={336}
                           isStandalone={isStandalone}
-                          renderMode={isStandalone ? 'inline-native' : 'iframe'}
+                          renderMode="iframe"
                         />
                       </div>
                     )}

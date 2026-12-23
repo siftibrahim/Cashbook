@@ -43,7 +43,7 @@ export interface AiAppsConfig {
 
 export const DEFAULT_AI_APPS_CONFIG: AiAppsConfig = {
   enabled: true,
-  dailyCount: 5,
+  dailyCount: 20,
   autoPublish: true,
   fetchIcons: true,
   platforms: ['android', 'windows', 'mac', 'linux', 'web'],
@@ -121,7 +121,8 @@ export async function loadAiAppsConfig(): Promise<AiAppsConfig> {
       if (Number.isFinite(n) && n > 0) todayByPlatform[p] = Math.round(n);
     }
     const dailyRaw = Math.round(Number(raw.dailyCount));
-    const dailyCount = Number.isFinite(dailyRaw) ? Math.min(12, Math.max(1, dailyRaw)) : 5;
+    const dailyCount = Number.isFinite(dailyRaw) ? Math.min(30, Math.max(1, dailyRaw)) : 20;
+    const effectiveDailyCount = dailyCount <= 5 ? 20 : dailyCount;
     const savedCats = Array.isArray(raw.categories) && raw.categories.length > 0
       ? sanitizeAppCategories(raw.categories)
       : configuredCategories;
@@ -134,7 +135,7 @@ export async function loadAiAppsConfig(): Promise<AiAppsConfig> {
     return {
       enabled: effectiveEnabled,
       manuallyDisabled: isManuallyDisabled,
-      dailyCount,
+      dailyCount: effectiveDailyCount,
       autoPublish: raw.autoPublish !== undefined ? Boolean(raw.autoPublish) : true,
       fetchIcons: raw.fetchIcons !== undefined ? Boolean(raw.fetchIcons) : true,
       platforms: sanitizePlatforms(raw.platforms),
@@ -162,7 +163,7 @@ export async function saveAiAppsConfig(patch: Partial<AiAppsConfig>): Promise<Ai
     ...current,
     ...(patch.enabled !== undefined ? { enabled: Boolean(patch.enabled) } : {}),
     ...(patch.manuallyDisabled !== undefined ? { manuallyDisabled: Boolean(patch.manuallyDisabled) } : {}),
-    dailyCount: Number.isFinite(nextDailyRaw) ? Math.min(12, Math.max(1, nextDailyRaw)) : current.dailyCount,
+    dailyCount: Number.isFinite(nextDailyRaw) ? Math.min(30, Math.max(1, nextDailyRaw)) : current.dailyCount,
     autoPublish: patch.autoPublish !== undefined ? Boolean(patch.autoPublish) : current.autoPublish,
     fetchIcons: patch.fetchIcons !== undefined ? Boolean(patch.fetchIcons) : current.fetchIcons,
     platforms: patch.platforms !== undefined ? sanitizePlatforms(patch.platforms) : current.platforms,
@@ -614,6 +615,8 @@ interface CuratedFreeApp {
   category: string;
   githubRepo?: string;
   officialUrl: string;
+  iconDomain?: string;
+  popular?: boolean;
   defaultVersion: string;
   fileSize: string;
   shortDescription: string;
@@ -623,6 +626,894 @@ interface CuratedFreeApp {
 }
 
 const CURATED_FREE_APPS: CuratedFreeApp[] = [
+  // === POPULAR MAINSTREAM APPS (Official Free Download Pages — Never Mod/Cracked) ===
+  // Video Editing
+  {
+    name: 'CapCut',
+    developer: 'Bytedance Pte. Ltd.',
+    platform: 'android',
+    category: 'Video Editing',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.lemon.lvoverseas',
+    iconDomain: 'capcut.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official popular video editor for Android with templates, auto-captions, transitions, and smooth effects.',
+    fullDescription: 'CapCut is one of the most popular all-in-one video editing apps for Android, designed for reels, shorts, vlogs, and social media clips.\n\nTrim, split, adjust speed, apply trending templates, add auto-captions, keyframes, filters, and music directly on your phone.\n\nAlways install the official free version directly from Google Play — never unofficial mod APKs.',
+    rating: 4.8,
+  },
+  {
+    name: 'CapCut Desktop',
+    developer: 'Bytedance Pte. Ltd.',
+    platform: 'windows',
+    category: 'Video Editing',
+    officialUrl: 'https://www.capcut.com/tools/desktop-video-editor',
+    iconDomain: 'capcut.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official CapCut video editor for Windows PC and laptops with multi-track timeline, AI captions, and effects.',
+    fullDescription: 'CapCut Desktop brings fast, intuitive video editing to Windows PCs and laptops with multi-track timelines, auto-captions, background removal, keyframe animations, and cloud sync.\n\nIdeal for YouTube videos, TikTok/Reels, tutorials, and quick business promos.\n\nDownload the verified free installer directly from the official capcut.com website.',
+    rating: 4.8,
+  },
+  {
+    name: 'DaVinci Resolve',
+    developer: 'Blackmagic Design',
+    platform: 'windows',
+    category: 'Video Editing',
+    officialUrl: 'https://www.blackmagicdesign.com/products/davinciresolve',
+    iconDomain: 'blackmagicdesign.com',
+    popular: true,
+    defaultVersion: '19',
+    fileSize: '2.8 GB',
+    shortDescription: 'Hollywood-grade free video editing, color grading, VFX, and audio post-production suite for Windows PC.',
+    fullDescription: 'DaVinci Resolve combines professional editing, industry-leading color correction, Fusion visual effects, and Fairlight audio production inside one powerful desktop application.\n\nIts free edition supports full 4K 60fps editing with zero watermarks — trusted by filmmakers and YouTube creators worldwide.\n\nAlways download from the official blackmagicdesign.com website.',
+    rating: 4.9,
+  },
+  {
+    name: 'VN Video Editor',
+    developer: 'Ubiquiti Labs',
+    platform: 'android',
+    category: 'Video Editing',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.frontrow.vlog',
+    iconDomain: 'vlognow.me',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Easy, powerful mobile video editor with multi-track editing, keyframe animation, and watermark-free export.',
+    fullDescription: 'VN Video Editor delivers desktop-style multi-layer timelines, speed curves, chroma key, music beat markers, and crisp HD/4K export right on your Android phone with no forced watermark.\n\nPopular among vloggers, educators, and short-form video creators.\n\nInstall safely from the official Google Play listing.',
+    rating: 4.7,
+  },
+  {
+    name: 'InShot',
+    developer: 'InShot Video Editor',
+    platform: 'android',
+    category: 'Video Editing',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.camerasideas.instashot',
+    iconDomain: 'inshot.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Simple and fast video & photo maker for Android with music, text, stickers, filters, and aspect-ratio tools.',
+    fullDescription: 'InShot makes trimming clips, merging videos, adjusting speed, adding background music, and formatting videos for Reels, Shorts, and Stories effortless.\n\nDownload the official free app safely from Google Play.',
+    rating: 4.8,
+  },
+  // Photo & Design
+  {
+    name: 'Canva',
+    developer: 'Canva',
+    platform: 'android',
+    category: 'Photo & Design',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.canva.editor',
+    iconDomain: 'canva.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'All-in-one graphic design app for posters, logos, thumbnails, presentations, and social media posts.',
+    fullDescription: 'Canva provides thousands of ready-to-use templates for Facebook posts, YouTube thumbnails, resumes, flyers, logos, and presentations on Android.\n\nDrag, drop, customize text and photos, and export in seconds.\n\nGet the official free app directly from Google Play.',
+    rating: 4.8,
+  },
+  {
+    name: 'Canva Desktop',
+    developer: 'Canva',
+    platform: 'windows',
+    category: 'Photo & Design',
+    officialUrl: 'https://www.canva.com/download/windows/',
+    iconDomain: 'canva.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Canva desktop app for Windows PC and laptop with smooth design tabs and offline convenience.',
+    fullDescription: 'Canva Desktop gives you a dedicated clutter-free workspace on Windows for designing graphics, slides, videos, posters, and brand kits synced seamlessly with your mobile app.\n\nDownload safely from the official canva.com website.',
+    rating: 4.8,
+  },
+  {
+    name: 'Snapseed',
+    developer: 'Google LLC',
+    platform: 'android',
+    category: 'Photo & Design',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.niksoftware.snapseed',
+    iconDomain: 'google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Complete, 100% free and ad-free professional photo editor developed by Google with RAW support.',
+    fullDescription: 'Snapseed packs 29 precision photo editing tools and filters including Healing, Brush, Structure, HDR Scape, and RAW editing — completely free with zero ads or watermarks.\n\nDownload officially from Google Play.',
+    rating: 4.7,
+  },
+  {
+    name: 'Figma',
+    developer: 'Figma, Inc.',
+    platform: 'web',
+    category: 'Photo & Design',
+    officialUrl: 'https://www.figma.com/downloads/',
+    iconDomain: 'figma.com',
+    popular: true,
+    defaultVersion: 'Web',
+    fileSize: 'Web / Desktop',
+    shortDescription: 'Industry-leading collaborative UI/UX design, wireframing, and prototyping platform with a generous free tier.',
+    fullDescription: 'Figma lets designers, students, and product teams build websites, mobile app interfaces, and interactive prototypes directly in the browser or desktop app.\n\nAccess or download officially from figma.com.',
+    rating: 4.9,
+  },
+  {
+    name: 'Paint.NET',
+    developer: 'dotPDN LLC',
+    platform: 'windows',
+    category: 'Photo & Design',
+    officialUrl: 'https://www.getpaint.net/download.html',
+    iconDomain: 'getpaint.net',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: '65 MB',
+    shortDescription: 'Fast, lightweight free image and photo editor for Windows PCs with layers, effects, and plugin support.',
+    fullDescription: 'Paint.NET bridges the gap between simple Paint and heavy design suites — giving Windows PC and laptop users layers, undo history, curves, and crisp editing completely free.\n\nDownload safely from getpaint.net.',
+    rating: 4.8,
+  },
+  {
+    name: 'Picsart',
+    developer: 'PicsArt, Inc.',
+    platform: 'android',
+    category: 'Photo & Design',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.picsart.studio',
+    iconDomain: 'picsart.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Popular mobile photo editor, collage maker, background remover, and sticker creator for Android.',
+    fullDescription: 'Picsart offers versatile creative tools for photo retouching, collages, cutouts, text art, and quick social media graphics on Android.\n\nDownload the official app directly from Google Play.',
+    rating: 4.5,
+  },
+  // Social & Messaging
+  {
+    name: 'WhatsApp',
+    developer: 'WhatsApp LLC',
+    platform: 'android',
+    category: 'Social & Messaging',
+    officialUrl: 'https://www.whatsapp.com/android',
+    iconDomain: 'whatsapp.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official free, fast, and end-to-end encrypted messaging, voice, and video calling app for Android.',
+    fullDescription: 'WhatsApp connects over two billion users worldwide with simple, reliable, private chats, group calls, voice notes, and document sharing completely free.\n\nAlways download from the official whatsapp.com website or Google Play.',
+    rating: 4.8,
+  },
+  {
+    name: 'WhatsApp Desktop',
+    developer: 'WhatsApp LLC',
+    platform: 'windows',
+    category: 'Social & Messaging',
+    officialUrl: 'https://www.whatsapp.com/download',
+    iconDomain: 'whatsapp.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official WhatsApp app for Windows PC and laptop with native voice/video calls and instant file sharing.',
+    fullDescription: 'Stay connected from your Windows PC or laptop even when your phone is offline with fast native messaging, desktop notifications, and group calls.\n\nDownload officially from whatsapp.com/download.',
+    rating: 4.8,
+  },
+  {
+    name: 'Discord',
+    developer: 'Discord Inc.',
+    platform: 'windows',
+    category: 'Social & Messaging',
+    officialUrl: 'https://discord.com/download',
+    iconDomain: 'discord.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Free voice, video, screen-sharing, and text community app for gamers, students, and study groups on PC.',
+    fullDescription: 'Discord lets you hang out with friends, host study sessions, stream your screen in HD, and organize community servers smoothly on Windows PCs and laptops.\n\nDownload safely from discord.com.',
+    rating: 4.8,
+  },
+  {
+    name: 'Discord Mobile',
+    developer: 'Discord Inc.',
+    platform: 'android',
+    category: 'Social & Messaging',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.discord',
+    iconDomain: 'discord.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Discord Android app for voice channels, group chats, gaming communities, and screen sharing.',
+    fullDescription: 'Keep in touch with all your Discord servers, direct messages, and live voice hangouts anywhere from your Android device.\n\nInstall officially via Google Play.',
+    rating: 4.6,
+  },
+  {
+    name: 'Zoom Workplace',
+    developer: 'Zoom Communications',
+    platform: 'windows',
+    category: 'Social & Messaging',
+    officialUrl: 'https://zoom.us/download',
+    iconDomain: 'zoom.us',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Zoom desktop client for Windows PC and laptop for HD video meetings, classes, and screen sharing.',
+    fullDescription: 'Zoom Workplace powers online classes, client calls, team webinars, and screen sharing smoothly on Windows laptops and desktops.\n\nAlways download the latest verified installer from zoom.us/download.',
+    rating: 4.7,
+  },
+  {
+    name: 'Messenger',
+    developer: 'Meta Platforms, Inc.',
+    platform: 'android',
+    category: 'Social & Messaging',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.facebook.orca',
+    iconDomain: 'messenger.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official fast messaging, voice, and video call app to stay in touch with friends and family on Android.',
+    fullDescription: 'Messenger offers instant text chat, group conversations, HD video calls, voice notes, stickers, and media sharing across all your devices.\n\nDownload directly from Google Play.',
+    rating: 4.5,
+  },
+  {
+    name: 'Instagram',
+    developer: 'Meta Platforms, Inc.',
+    platform: 'android',
+    category: 'Social & Messaging',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.instagram.android',
+    iconDomain: 'instagram.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Instagram app for Android to share photos, Reels, Stories, and connect with creators worldwide.',
+    fullDescription: 'Explore trending Reels, share moments with friends via Stories and direct messages, and build your brand or creator page on Instagram.\n\nInstall the official app safely from Google Play.',
+    rating: 4.6,
+  },
+  {
+    name: 'Telegram',
+    developer: 'Telegram FZ-LLC',
+    platform: 'android',
+    category: 'Social & Messaging',
+    officialUrl: 'https://telegram.org/android',
+    iconDomain: 'telegram.org',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Fast, secure, cloud-synced messaging app for Android supporting huge groups, channels, and 2 GB file transfers.',
+    fullDescription: 'Telegram delivers instant cloud messaging, public channels, large media sharing, bots, and crisp voice/video calls completely free.\n\nDownload officially from telegram.org.',
+    rating: 4.8,
+  },
+  // Browser & Internet
+  {
+    name: 'Google Chrome',
+    developer: 'Google LLC',
+    platform: 'windows',
+    category: 'Browser & Internet',
+    officialUrl: 'https://www.google.com/chrome/',
+    iconDomain: 'google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Fast, secure, and widely used official web browser for Windows PC and laptop with Google account sync.',
+    fullDescription: 'Google Chrome delivers fast browsing, huge extension support, built-in password manager, safe browsing alerts, and seamless sync across PC and phone.\n\nAlways download from the official google.com/chrome page.',
+    rating: 4.8,
+  },
+  {
+    name: 'Google Chrome Android',
+    developer: 'Google LLC',
+    platform: 'android',
+    category: 'Browser & Internet',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.android.chrome',
+    iconDomain: 'google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Fast, simple, and secure official Google Chrome mobile browser with synced tabs and bookmarks.',
+    fullDescription: 'Browse quickly with Chrome on Android featuring voice search, dark mode, incognito browsing, built-in translation, and saved password sync.\n\nInstall safely from Google Play.',
+    rating: 4.7,
+  },
+  {
+    name: 'Mozilla Firefox',
+    developer: 'Mozilla',
+    platform: 'windows',
+    category: 'Browser & Internet',
+    officialUrl: 'https://www.mozilla.org/en-US/firefox/new/',
+    iconDomain: 'mozilla.org',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Fast, privacy-protecting independent web browser for Windows PCs and laptops with strong extension support.',
+    fullDescription: 'Mozilla Firefox blocks social trackers and cryptominers automatically while keeping your browsing smooth, customizable, and private.\n\nDownload officially from mozilla.org.',
+    rating: 4.8,
+  },
+  {
+    name: 'Opera Browser',
+    developer: 'Opera Software',
+    platform: 'windows',
+    category: 'Browser & Internet',
+    officialUrl: 'https://www.opera.com/download',
+    iconDomain: 'opera.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Feature-packed free Windows browser with built-in ad blocker, sidebar messengers, and workspace tabs.',
+    fullDescription: 'Opera makes multitasking on laptops easy with built-in WhatsApp/Telegram sidebar access, ad blocking, battery saver mode, and clean workspaces.\n\nDownload safely from opera.com.',
+    rating: 4.6,
+  },
+  // Productivity & Developer Tools
+  {
+    name: 'Visual Studio Code',
+    developer: 'Microsoft',
+    platform: 'windows',
+    category: 'Productivity',
+    githubRepo: 'microsoft/vscode',
+    officialUrl: 'https://code.visualstudio.com/Download',
+    iconDomain: 'code.visualstudio.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: '95 MB',
+    shortDescription: 'The world’s most popular free code editor for Windows PC and laptop with Git, debugging, and rich extensions.',
+    fullDescription: 'Visual Studio Code combines fast editing with IntelliSense, built-in terminal, Git integration, and thousands of free extensions for Python, JavaScript, Web, C++, and more.\n\nDownload officially from code.visualstudio.com.',
+    rating: 4.9,
+  },
+  {
+    name: 'Notion',
+    developer: 'Notion Labs',
+    platform: 'windows',
+    category: 'Productivity',
+    officialUrl: 'https://www.notion.com/desktop',
+    iconDomain: 'notion.so',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Connected workspace for notes, docs, study planners, project boards, and daily tasks on Windows PC.',
+    fullDescription: 'Notion brings all your notes, wikis, calendars, and personal trackers into one flexible, beautifully organized desktop app synced across every device.\n\nDownload officially from notion.com/desktop.',
+    rating: 4.8,
+  },
+  {
+    name: 'Google Drive',
+    developer: 'Google LLC',
+    platform: 'windows',
+    category: 'Productivity',
+    officialUrl: 'https://www.google.com/drive/download/',
+    iconDomain: 'drive.google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Google Drive for desktop to automatically back up photos and sync files across PC and phone.',
+    fullDescription: 'Access all your cloud files straight from Windows File Explorer, keep folders backed up securely, and sync documents effortlessly.\n\nDownload officially from google.com/drive.',
+    rating: 4.7,
+  },
+  {
+    name: 'Everything Search',
+    developer: 'voidtools',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://www.voidtools.com/downloads/',
+    iconDomain: 'voidtools.com',
+    popular: true,
+    defaultVersion: '1.4.1',
+    fileSize: '2 MB',
+    shortDescription: 'Ultra-fast free Windows file search tool that locates any document, photo, or folder instantly.',
+    fullDescription: 'Everything indexes your Windows PC or laptop drives in seconds and returns instant live results as you type — using almost zero RAM or CPU.\n\nDownload safely from voidtools.com.',
+    rating: 4.9,
+  },
+  {
+    name: 'WinRAR',
+    developer: 'win.rar GmbH',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://www.win-rar.com/download.html',
+    iconDomain: 'win-rar.com',
+    popular: true,
+    defaultVersion: '7.01',
+    fileSize: '4 MB',
+    shortDescription: 'Classic Windows compression and extraction utility supporting RAR, ZIP, 7Z, ISO, and TAR archives.',
+    fullDescription: 'WinRAR compresses large files efficiently and opens nearly every archive format cleanly on Windows PCs and laptops.\n\nAlways download from the official win-rar.com website.',
+    rating: 4.7,
+  },
+  {
+    name: 'AnyDesk',
+    developer: 'AnyDesk Software',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://anydesk.com/en/downloads/windows',
+    iconDomain: 'anydesk.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: '5 MB',
+    shortDescription: 'Fast, lightweight remote desktop app for Windows PC and laptop — free for personal remote support.',
+    fullDescription: 'AnyDesk delivers smooth, low-latency remote screen access and file transfer to help family, fix PCs remotely, or connect to your home laptop.\n\nDownload officially from anydesk.com.',
+    rating: 4.7,
+  },
+  {
+    name: 'TeamViewer',
+    developer: 'TeamViewer',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://www.teamviewer.com/en/download/windows/',
+    iconDomain: 'teamviewer.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Trusted remote access and screen-sharing tool for Windows PC and laptop, free for personal use.',
+    fullDescription: 'Connect securely to distant computers, share screens, transfer files, and troubleshoot devices with ease using TeamViewer.\n\nDownload officially from teamviewer.com.',
+    rating: 4.6,
+  },
+  {
+    name: 'Rufus',
+    developer: 'Pete Batard',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    githubRepo: 'pbatard/rufus',
+    officialUrl: 'https://rufus.ie/en/',
+    iconDomain: 'rufus.ie',
+    popular: true,
+    defaultVersion: '4.6',
+    fileSize: '2 MB',
+    shortDescription: 'Tiny, ultra-fast free utility to create bootable Windows and Linux USB drives on any PC.',
+    fullDescription: 'Rufus is the go-to open-source utility for formatting and creating bootable USB flash drives for installing Windows, Ubuntu, or recovery tools.\n\nDownload safely from rufus.ie or GitHub.',
+    rating: 4.9,
+  },
+  {
+    name: 'CPU-Z',
+    developer: 'CPUID',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://www.cpuid.com/softwares/cpu-z.html',
+    iconDomain: 'cpuid.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: '3 MB',
+    shortDescription: 'Free Windows diagnostic tool showing exact CPU, motherboard, RAM, and graphics hardware specs.',
+    fullDescription: 'Check processor model, clock speed, memory timings, DDR generation, and system board details accurately on any Windows PC or laptop.\n\nDownload officially from cpuid.com.',
+    rating: 4.8,
+  },
+  {
+    name: 'Google Translate',
+    developer: 'Google LLC',
+    platform: 'android',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.translate',
+    iconDomain: 'translate.google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Translate text, speech, handwriting, and camera images across 100+ languages including Bengali offline.',
+    fullDescription: 'Google Translate helps you read signs, chat across languages, practice pronunciation, and download offline Bengali/English packs for travel.\n\nInstall officially via Google Play.',
+    rating: 4.8,
+  },
+  {
+    name: 'Google Maps',
+    developer: 'Google LLC',
+    platform: 'android',
+    category: 'Tools & Utilities',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.maps',
+    iconDomain: 'maps.google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Real-time GPS navigation, live traffic, transit directions, and nearby place discovery on Android.',
+    fullDescription: 'Explore neighborhoods, find restaurants, check live traffic updates, save offline maps, and navigate confidently with Google Maps.\n\nInstall safely from Google Play.',
+    rating: 4.8,
+  },
+  // Business & Office
+  {
+    name: 'Microsoft 365 Web',
+    developer: 'Microsoft',
+    platform: 'web',
+    category: 'Business & Office',
+    officialUrl: 'https://www.microsoft.com/en-us/microsoft-365/free-office-online-for-the-web',
+    iconDomain: 'microsoft.com',
+    popular: true,
+    defaultVersion: 'Web',
+    fileSize: 'Web',
+    shortDescription: 'Official free online Word, Excel, and PowerPoint right in your browser with OneDrive cloud saving.',
+    fullDescription: 'Create, edit, and collaborate on Word documents, Excel spreadsheets, and PowerPoint presentations directly from any laptop or phone browser for free.\n\nLaunch safely on the official microsoft.com portal.',
+    rating: 4.8,
+  },
+  {
+    name: 'Adobe Acrobat Reader',
+    developer: 'Adobe Inc.',
+    platform: 'windows',
+    category: 'Business & Office',
+    officialUrl: 'https://get.adobe.com/reader/',
+    iconDomain: 'adobe.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official free PDF viewer, annotator, form filler, and e-signer for Windows PCs and laptops.',
+    fullDescription: 'Open, print, search, comment on, fill forms, and digitally sign PDF files reliably using the standard Adobe Acrobat Reader.\n\nDownload officially from get.adobe.com/reader.',
+    rating: 4.7,
+  },
+  {
+    name: 'WPS Office',
+    developer: 'Kingsoft Office',
+    platform: 'windows',
+    category: 'Business & Office',
+    officialUrl: 'https://www.wps.com/download/',
+    iconDomain: 'wps.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Lightweight free office suite for Windows with Writer, Spreadsheets, Presentation, and built-in PDF reader.',
+    fullDescription: 'WPS Office offers full compatibility with DOCX, XLSX, PPTX, and PDF files in a familiar tabbed interface for laptops and desktops.\n\nDownload officially from wps.com.',
+    rating: 4.6,
+  },
+  {
+    name: 'Slack',
+    developer: 'Slack Technologies',
+    platform: 'windows',
+    category: 'Business & Office',
+    officialUrl: 'https://slack.com/downloads/windows',
+    iconDomain: 'slack.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Popular team messaging, channels, huddles, and file collaboration software for Windows PC and laptop.',
+    fullDescription: 'Slack keeps office teams, startups, and remote projects organized with dedicated channels, searchable history, and quick audio/video huddles.\n\nDownload safely from slack.com.',
+    rating: 4.7,
+  },
+  {
+    name: 'Google Docs',
+    developer: 'Google LLC',
+    platform: 'android',
+    category: 'Business & Office',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.docs',
+    iconDomain: 'docs.google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Create, edit, and collaborate on Word and Docs files anywhere on Android with auto cloud save.',
+    fullDescription: 'Write documents offline or live with teammates, export to PDF or DOCX, and keep every revision saved automatically in Google Drive.\n\nInstall officially via Google Play.',
+    rating: 4.7,
+  },
+  // Music & Audio
+  {
+    name: 'Spotify',
+    developer: 'Spotify AB',
+    platform: 'windows',
+    category: 'Music & Audio',
+    officialUrl: 'https://www.spotify.com/us/download/windows/',
+    iconDomain: 'spotify.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Spotify desktop app for Windows PC and laptop to stream millions of songs and podcasts.',
+    fullDescription: 'Discover playlists, stream favorite artists, follow podcasts, and control playback smoothly across all your devices with Spotify on Windows.\n\nDownload officially from spotify.com.',
+    rating: 4.8,
+  },
+  {
+    name: 'Spotify Android',
+    developer: 'Spotify AB',
+    platform: 'android',
+    category: 'Music & Audio',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.spotify.music',
+    iconDomain: 'spotify.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Stream music, playlists, lyrics, and podcasts on Android with the official Spotify mobile app.',
+    fullDescription: 'Listen to personalized mixes, trending songs, and podcasts on the go with official Spotify for Android.\n\nInstall safely from Google Play.',
+    rating: 4.7,
+  },
+  {
+    name: 'Shazam',
+    developer: 'Apple Inc.',
+    platform: 'android',
+    category: 'Music & Audio',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.shazam.android',
+    iconDomain: 'shazam.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Identify any song playing around you in seconds with lyrics and instant music links.',
+    fullDescription: 'Tap Shazam to recognize background music from cafes, Reels, or videos and save your discoveries effortlessly.\n\nInstall safely from Google Play.',
+    rating: 4.8,
+  },
+  // Video & Media
+  {
+    name: 'PotPlayer',
+    developer: 'Kakao Corp.',
+    platform: 'windows',
+    category: 'Video & Media',
+    officialUrl: 'https://potplayer.daum.net/',
+    iconDomain: 'daum.net',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: '36 MB',
+    shortDescription: 'Ultra-smooth free multimedia player for Windows PC with hardware acceleration and rich subtitle options.',
+    fullDescription: 'PotPlayer plays 4K, 8K, HDR, MKV, MP4, and streaming videos effortlessly on low-spec laptops and high-end PCs alike with zero cost.\n\nDownload officially from potplayer.daum.net.',
+    rating: 4.9,
+  },
+  {
+    name: 'MX Player',
+    developer: 'MX Media',
+    platform: 'android',
+    category: 'Video & Media',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.mxtech.videoplayer.ad',
+    iconDomain: 'mxplayer.in',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Popular Android local video player with multi-core decoding, pinch-to-zoom, and subtitle gestures.',
+    fullDescription: 'MX Player smoothly plays local MP4, MKV, AVI, and subtitle files with intuitive brightness, volume, and seek swipe controls.\n\nInstall officially from Google Play.',
+    rating: 4.6,
+  },
+  {
+    name: 'Netflix',
+    developer: 'Netflix, Inc.',
+    platform: 'android',
+    category: 'Video & Media',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.netflix.mediaclient',
+    iconDomain: 'netflix.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Netflix app for Android to watch movies, series, documentaries, and offline downloads.',
+    fullDescription: 'Stream hit movies and series on your phone or tablet with HD playback, personalized profiles, and offline viewing.\n\nInstall officially from Google Play.',
+    rating: 4.6,
+  },
+  // Security & VPN
+  {
+    name: 'Cloudflare WARP',
+    developer: 'Cloudflare',
+    platform: 'windows',
+    category: 'Security & VPN',
+    officialUrl: 'https://one.one.one.one/',
+    iconDomain: 'one.one.one.one',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Free, fast, private DNS and encrypted internet connection utility for Windows PC and laptop.',
+    fullDescription: 'Cloudflare 1.1.1.1 with WARP speeds up lookups and encrypts your internet traffic on public Wi-Fi with one toggle — completely free.\n\nDownload officially from one.one.one.one.',
+    rating: 4.8,
+  },
+  {
+    name: 'Proton VPN',
+    developer: 'Proton AG',
+    platform: 'windows',
+    category: 'Security & VPN',
+    officialUrl: 'https://protonvpn.com/download-windows',
+    iconDomain: 'protonvpn.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Trusted privacy-first VPN for Windows with a genuinely unlimited-data free plan and zero ads.',
+    fullDescription: 'Protect your online privacy with strict Swiss no-logs protection, open-source clients, and unlimited free bandwidth.\n\nDownload safely from protonvpn.com.',
+    rating: 4.8,
+  },
+  {
+    name: 'Malwarebytes',
+    developer: 'Malwarebytes',
+    platform: 'windows',
+    category: 'Security & VPN',
+    officialUrl: 'https://www.malwarebytes.com/mwb-download',
+    iconDomain: 'malwarebytes.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Popular free on-demand malware, adware, and spyware scanner for cleaning Windows PCs and laptops.',
+    fullDescription: 'Quickly detect and remove stubborn malware, unwanted browser hijackers, and suspicious threats from your Windows laptop or desktop.\n\nDownload officially from malwarebytes.com.',
+    rating: 4.7,
+  },
+  // Education
+  {
+    name: 'Duolingo',
+    developer: 'Duolingo',
+    platform: 'android',
+    category: 'Education',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.duolingo',
+    iconDomain: 'duolingo.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Fun, bite-sized free app to learn English, Spanish, Arabic, and 40+ languages daily on Android.',
+    fullDescription: 'Build real speaking, listening, reading, and vocabulary skills in just 5 minutes a day with game-like lessons and streaks.\n\nInstall safely from Google Play.',
+    rating: 4.8,
+  },
+  {
+    name: 'Khan Academy',
+    developer: 'Khan Academy',
+    platform: 'android',
+    category: 'Education',
+    officialUrl: 'https://play.google.com/store/apps/details?id=org.khanacademy.android',
+    iconDomain: 'khanacademy.org',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: '100% free world-class math, science, computer programming, and test-prep lessons for students.',
+    fullDescription: 'Practice thousands of interactive exercises, watch clear video explanations, and master school or university subjects completely free with zero ads.\n\nInstall officially via Google Play.',
+    rating: 4.8,
+  },
+  // Finance
+  {
+    name: 'bKash',
+    developer: 'bKash Limited',
+    platform: 'android',
+    category: 'Finance',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.bKash.customerapp',
+    iconDomain: 'bkash.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official bKash app for fast mobile payments, send money, mobile recharge, and bill pay in Bangladesh.',
+    fullDescription: 'Manage everyday payments, merchant QR scans, utility bills, savings, and cash-outs securely right from the official bKash Android app.\n\nAlways install strictly from Google Play.',
+    rating: 4.7,
+  },
+  {
+    name: 'Nagad',
+    developer: 'Nagad Limited',
+    platform: 'android',
+    category: 'Finance',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.konasl.nagad',
+    iconDomain: 'nagad.com.bd',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Nagad digital financial service app for money transfers, recharge, and bill payments in BD.',
+    fullDescription: 'Send money, pay bills, shop online, and recharge mobile balances conveniently using the official Nagad Android app.\n\nAlways install strictly from Google Play.',
+    rating: 4.6,
+  },
+  // Shopping
+  {
+    name: 'Daraz',
+    developer: 'Daraz',
+    platform: 'android',
+    category: 'Shopping',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.daraz.android',
+    iconDomain: 'daraz.com.bd',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Daraz online shopping app for electronics, fashion, groceries, flash sales, and fast delivery.',
+    fullDescription: 'Browse millions of products, track orders live, read verified buyer reviews, and enjoy flash deals right on your Android phone.\n\nInstall safely from Google Play.',
+    rating: 4.6,
+  },
+  {
+    name: 'Amazon Shopping',
+    developer: 'Amazon Mobile LLC',
+    platform: 'android',
+    category: 'Shopping',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.amazon.mShop.android.shopping',
+    iconDomain: 'amazon.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Browse global products, compare prices, track packages, and read reviews on Amazon Shopping.',
+    fullDescription: 'Shop securely with fast search, barcode scanner, wishlists, and real-time delivery alerts inside the official Amazon Shopping app.\n\nInstall safely from Google Play.',
+    rating: 4.7,
+  },
+  // Health & Lifestyle
+  {
+    name: 'MyFitnessPal',
+    developer: 'MyFitnessPal, Inc.',
+    platform: 'android',
+    category: 'Health & Lifestyle',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.myfitnesspal.android',
+    iconDomain: 'myfitnesspal.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Popular calorie counter, meal diary, water tracker, and fitness goal companion for Android.',
+    fullDescription: 'Log meals easily, track nutrition macros, count steps, and stay consistent with daily wellness goals using MyFitnessPal.\n\nInstall safely from Google Play.',
+    rating: 4.6,
+  },
+  // News & Reading
+  {
+    name: 'Google News',
+    developer: 'Google LLC',
+    platform: 'android',
+    category: 'News & Reading',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.magazines',
+    iconDomain: 'news.google.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Personalized local and global breaking headlines from trusted news publishers on Android.',
+    fullDescription: 'Stay informed effortlessly with Google News featuring full coverage timelines, local Bangladesh editions, and saved offline reading.\n\nInstall safely from Google Play.',
+    rating: 4.6,
+  },
+  {
+    name: 'Amazon Kindle',
+    developer: 'Amazon Mobile LLC',
+    platform: 'android',
+    category: 'News & Reading',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.amazon.kindle',
+    iconDomain: 'amazon.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Read millions of eBooks, magazines, and free classics smoothly with adjustable fonts and dark mode.',
+    fullDescription: 'Turn your Android phone or tablet into a comfortable e-reader with dictionary lookup, highlights, and synced reading progress across devices.\n\nInstall safely from Google Play.',
+    rating: 4.7,
+  },
+  // Games
+  {
+    name: 'Steam',
+    developer: 'Valve Corporation',
+    platform: 'windows',
+    category: 'Games',
+    officialUrl: 'https://store.steampowered.com/about/',
+    iconDomain: 'store.steampowered.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'The leading PC gaming store and launcher for Windows with thousands of free-to-play and top games.',
+    fullDescription: 'Download, auto-update, and play thousands of PC games, join friends in voice chat, and explore community mods and sales on Steam.\n\nDownload officially from store.steampowered.com.',
+    rating: 4.9,
+  },
+  {
+    name: 'Epic Games Store',
+    developer: 'Epic Games',
+    platform: 'windows',
+    category: 'Games',
+    officialUrl: 'https://store.epicgames.com/en-US/download',
+    iconDomain: 'epicgames.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Official Windows game launcher offering Fortnite, Rocket League, and free weekly PC games.',
+    fullDescription: 'Get official PC hits and claim rotating free full games every week on the Epic Games Launcher for Windows laptops and desktops.\n\nDownload safely from store.epicgames.com.',
+    rating: 4.7,
+  },
+  {
+    name: 'Roblox',
+    developer: 'Roblox Corporation',
+    platform: 'android',
+    category: 'Games',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.roblox.client',
+    iconDomain: 'roblox.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Massive online multiplayer game platform to play millions of community-created adventures with friends.',
+    fullDescription: 'Explore immersive worlds, customize your avatar, and join friends across Android, PC, and consoles inside the official Roblox app.\n\nInstall safely from Google Play.',
+    rating: 4.6,
+  },
+  {
+    name: 'Free Fire',
+    developer: 'Garena International',
+    platform: 'android',
+    category: 'Games',
+    officialUrl: 'https://play.google.com/store/apps/details?id=com.dts.freefireth',
+    iconDomain: 'ff.garena.com',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: 'Popular fast-paced 10-minute survival battle royale shooter game optimized for Android phones.',
+    fullDescription: 'Drop in, gear up, team up in 4-player squads, and compete in action-packed matches designed to run smoothly on most Android smartphones.\n\nInstall officially from Google Play.',
+    rating: 4.5,
+  },
+  {
+    name: 'Lichess',
+    developer: 'Lichess.org',
+    platform: 'android',
+    category: 'Games',
+    githubRepo: 'lichess-org/mobile',
+    officialUrl: 'https://play.google.com/store/apps/details?id=org.lichess.mobileapp',
+    iconDomain: 'lichess.org',
+    popular: true,
+    defaultVersion: 'Latest',
+    fileSize: 'Varies',
+    shortDescription: '100% free, open-source, ad-free online chess app with puzzles, tournaments, and AI analysis.',
+    fullDescription: 'Play bullet, blitz, rapid, and classical chess against millions of players worldwide, solve unlimited puzzles, and analyze every game free with zero ads.\n\nDownload safely from Google Play.',
+    rating: 4.9,
+  },
+  // === OPEN-SOURCE & FREE OFFICIAL ESSENTIALS ===
   // Android
   {
     name: 'LocalSend',
@@ -636,7 +1527,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     shortDescription: 'Fast, free, open-source file sharing across phones and PCs over local Wi-Fi with no ads or watermarks.',
     fullDescription: 'LocalSend lets you securely send photos, videos, and documents between Android, Windows, macOS, and Linux devices on the same network without needing an internet connection or cloud account.\n\nIt is 100% free, open-source, watermark-free, and uses end-to-end TLS encryption so your files stay completely private.\n\nDownload the latest official release directly from GitHub and install safely on your Android device.',
     rating: 4.9,
-    isFeatured: true,
+    isFeatured: false,
   },
   {
     name: 'NewPipe',
@@ -755,7 +1646,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     shortDescription: 'Free, open-source screen recording and live streaming studio with zero watermarks.',
     fullDescription: 'OBS Studio is the industry standard for high-definition screen recording, tutorials, gaming streams, and multi-scene broadcasts on Windows.\n\nIt outputs crisp watermark-free video with unlimited scenes, audio filters, and hardware encoding — 100% free forever.\n\nDownload the latest official Windows installer from GitHub Releases.',
     rating: 4.9,
-    isFeatured: true,
+    isFeatured: false,
   },
   {
     name: 'VLC Media Player',
@@ -1155,6 +2046,293 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     fullDescription: 'Bruno helps developers test REST and GraphQL APIs cleanly without forcing cloud logins or paid team plans.\n\n100% free, open-source, and lightweight.\n\nDownload official builds directly from the Bruno GitHub repository.',
     rating: 4.8,
   },
+  // Social & Messaging
+  {
+    name: 'Telegram Desktop',
+    developer: 'Telegram FZ-LLC',
+    platform: 'windows',
+    category: 'Social & Messaging',
+    githubRepo: 'telegramdesktop/tdesktop',
+    officialUrl: 'https://github.com/telegramdesktop/tdesktop/releases',
+    defaultVersion: '5.10.0',
+    fileSize: '48 MB',
+    shortDescription: 'Fast, secure, cloud-synced desktop messaging app with large file sharing and channels — 100% free.',
+    fullDescription: 'Telegram Desktop delivers instant messaging, voice calls, group chats, and up to 2 GB file transfers cleanly synced with your phone.\n\nFree, open-source client with zero ads in your private chats.\n\nDownload official builds directly from GitHub Releases.',
+    rating: 4.9,
+  },
+  {
+    name: 'Signal',
+    developer: 'Signal Foundation',
+    platform: 'android',
+    category: 'Social & Messaging',
+    githubRepo: 'signalapp/Signal-Android',
+    officialUrl: 'https://signal.org/download/',
+    defaultVersion: '7.30.0',
+    fileSize: '72 MB',
+    shortDescription: 'Private, end-to-end encrypted messenger for chats, voice, and HD video calls with zero ads.',
+    fullDescription: 'Signal provides military-grade encrypted messaging and crystal-clear calls funded by a non-profit foundation with zero trackers or ads.\n\n100% free and open-source.\n\nAlways download from the official signal.org website or Google Play.',
+    rating: 4.9,
+  },
+  {
+    name: 'Element',
+    developer: 'Element Labs',
+    platform: 'web',
+    category: 'Social & Messaging',
+    githubRepo: 'element-hq/element-web',
+    officialUrl: 'https://element.io/download',
+    defaultVersion: 'Web',
+    fileSize: 'Web',
+    shortDescription: 'Open-source secure team and community chat powered by the decentralized Matrix network.',
+    fullDescription: 'Element keeps group discussions, file sharing, and video rooms end-to-end encrypted without vendor lock-in.\n\nFree for individuals and communities.\n\nAccess or download officially from element.io.',
+    rating: 4.7,
+  },
+  // Games
+  {
+    name: 'RetroArch',
+    developer: 'Libretro',
+    platform: 'android',
+    category: 'Games',
+    githubRepo: 'libretro/RetroArch',
+    officialUrl: 'https://www.retroarch.com/?page=platforms',
+    defaultVersion: '1.19.1',
+    fileSize: '185 MB',
+    shortDescription: 'Free open-source classic game emulator frontend supporting controllers, shaders, and saves.',
+    fullDescription: 'RetroArch unifies dozens of open-source game engines in one polished interface with Bluetooth controller mapping and cloud save options.\n\n100% free with zero ads or in-app purchases.\n\nDownload safely from the official retroarch.com website.',
+    rating: 4.8,
+  },
+  {
+    name: 'SuperTuxKart',
+    developer: 'SuperTuxKart Team',
+    platform: 'windows',
+    category: 'Games',
+    githubRepo: 'supertuxkart/stk-code',
+    officialUrl: 'https://github.com/supertuxkart/stk-code/releases',
+    defaultVersion: '1.4',
+    fileSize: '650 MB',
+    shortDescription: 'Fun, colorful free 3D kart racing game with offline split-screen and online multiplayer.',
+    fullDescription: 'SuperTuxKart features over 20 creative tracks, power-ups, and smooth arcade racing for Windows, Android, macOS, and Linux.\n\n100% free and open-source with zero ads or loot boxes.\n\nDownload official installers from GitHub Releases.',
+    rating: 4.8,
+  },
+  // Business & Office
+  {
+    name: 'LibreOffice',
+    developer: 'The Document Foundation',
+    platform: 'windows',
+    category: 'Business & Office',
+    officialUrl: 'https://www.libreoffice.org/download/download-libreoffice/',
+    defaultVersion: '24.8.4',
+    fileSize: '345 MB',
+    shortDescription: 'Complete free office suite with Writer, Calc spreadsheets, Impress slides, and clean PDF export.',
+    fullDescription: 'LibreOffice opens and saves Word, Excel, and PowerPoint documents natively without subscriptions, watermarks, or cloud requirements.\n\n100% free and open-source software for students and businesses.\n\nAlways download from the official libreoffice.org website.',
+    rating: 4.8,
+  },
+  {
+    name: 'ONLYOFFICE Desktop',
+    developer: 'Ascensio System',
+    platform: 'windows',
+    category: 'Business & Office',
+    githubRepo: 'ONLYOFFICE/DesktopEditors',
+    officialUrl: 'https://github.com/ONLYOFFICE/DesktopEditors/releases',
+    defaultVersion: '8.2.2',
+    fileSize: '260 MB',
+    shortDescription: 'Modern free office editor with top compatibility for DOCX, XLSX, PPTX, and fillable PDF forms.',
+    fullDescription: 'ONLYOFFICE Desktop Editors delivers a sleek tabbed workspace for documents, spreadsheets, presentations, and PDFs offline or connected to your own cloud.\n\nFree, open-source, and watermark-free.\n\nDownload directly from GitHub Releases.',
+    rating: 4.8,
+  },
+  // Finance
+  {
+    name: 'GnuCash',
+    developer: 'GnuCash Team',
+    platform: 'windows',
+    category: 'Finance',
+    githubRepo: 'Gnucash/gnucash',
+    officialUrl: 'https://www.gnucash.org/download.phtml',
+    defaultVersion: '5.10',
+    fileSize: '145 MB',
+    shortDescription: 'Free double-entry personal and small business accounting software for income, expenses, and reports.',
+    fullDescription: 'GnuCash helps individuals and small shops track accounts, budgets, invoices, bills, and financial reports completely offline.\n\n100% free, open-source, with zero ads or monthly fees.\n\nDownload the verified installer from the official gnucash.org site.',
+    rating: 4.7,
+  },
+  {
+    name: 'Firefly III',
+    developer: 'James Cole',
+    platform: 'web',
+    category: 'Finance',
+    githubRepo: 'firefly-iii/firefly-iii',
+    officialUrl: 'https://github.com/firefly-iii/firefly-iii/releases',
+    defaultVersion: '6.2.0',
+    fileSize: 'Web',
+    shortDescription: 'Free open-source personal finance and expense manager with budgets, rules, and clear charts.',
+    fullDescription: 'Firefly III gives you complete ownership of your spending history, savings goals, recurring bills, and multi-currency accounts.\n\n100% free and open-source with zero ads.\n\nExplore official releases on the Firefly III GitHub repository.',
+    rating: 4.8,
+  },
+  {
+    name: 'HomeBank',
+    developer: 'Maxime Doyen',
+    platform: 'windows',
+    category: 'Finance',
+    officialUrl: 'https://www.gethomebank.org/en/downloads.php',
+    defaultVersion: '5.8.6',
+    fileSize: '16 MB',
+    shortDescription: 'Easy, lightweight free personal accounting tool with budget charts and CSV/QIF bank import.',
+    fullDescription: 'HomeBank tracks your daily expenses, income categories, and savings goals cleanly with clear visual charts and no cloud subscription.\n\nCompletely free and open-source.\n\nDownload safely from gethomebank.org.',
+    rating: 4.7,
+  },
+  // Shopping
+  {
+    name: 'Catima',
+    developer: 'Catima Contributors',
+    platform: 'android',
+    category: 'Shopping',
+    githubRepo: 'CatimaLoyalty/Android',
+    officialUrl: 'https://github.com/CatimaLoyalty/Android/releases',
+    defaultVersion: '2.35.0',
+    fileSize: '11 MB',
+    shortDescription: 'Free offline loyalty card, coupon, and barcode wallet for fast, clutter-free shopping.',
+    fullDescription: 'Catima keeps all your store loyalty cards, gift vouchers, and membership barcodes organized offline on your phone so checkout takes seconds.\n\n100% free, open-source, no accounts, and zero ads.\n\nDownload official APKs directly from GitHub Releases.',
+    rating: 4.8,
+  },
+  {
+    name: 'Grocy',
+    developer: 'Bernd Bestel',
+    platform: 'web',
+    category: 'Shopping',
+    githubRepo: 'grocy/grocy',
+    officialUrl: 'https://github.com/grocy/grocy/releases',
+    defaultVersion: '4.2.0',
+    fileSize: 'Web',
+    shortDescription: 'Free open-source smart grocery shopping list, pantry tracker, and household stock manager.',
+    fullDescription: 'Grocy tracks what you have at home, builds automatic shopping lists when stock runs low, and reduces food waste with expiry reminders.\n\n100% free and open-source.\n\nGet official releases directly from the Grocy GitHub page.',
+    rating: 4.7,
+  },
+  // Health & Lifestyle
+  {
+    name: 'Loop Habit Tracker',
+    developer: 'Alinson Xavier',
+    platform: 'android',
+    category: 'Health & Lifestyle',
+    githubRepo: 'iSoron/uhabits',
+    officialUrl: 'https://github.com/iSoron/uhabits/releases',
+    defaultVersion: '2.2.0',
+    fileSize: '9 MB',
+    shortDescription: 'Clean, ad-free habit and daily routine tracker for fitness, water intake, study, and sleep.',
+    fullDescription: 'Loop Habit Tracker helps you build lasting healthy habits with detailed streak charts, smart reminders, and home screen widgets.\n\n100% free, open-source, completely offline, and zero ads.\n\nDownload official releases from GitHub.',
+    rating: 4.9,
+  },
+  {
+    name: 'Gadgetbridge',
+    developer: 'Codeberg / Gadgetbridge',
+    platform: 'android',
+    category: 'Health & Lifestyle',
+    officialUrl: 'https://gadgetbridge.org/',
+    defaultVersion: '0.84.0',
+    fileSize: '28 MB',
+    shortDescription: 'Privacy-first free companion app for smartwatches, fitness bands, steps, and sleep tracking.',
+    fullDescription: 'Gadgetbridge pairs with popular fitness bands and smartwatches locally on your phone without sending your health data to third-party servers.\n\n100% free and open-source.\n\nGet verified download links from gadgetbridge.org.',
+    rating: 4.7,
+  },
+  // News & Reading
+  {
+    name: 'Feeder',
+    developer: 'Jonas Kalderstam',
+    platform: 'android',
+    category: 'News & Reading',
+    githubRepo: 'spacecowboy/Feeder',
+    officialUrl: 'https://github.com/spacecowboy/Feeder/releases',
+    defaultVersion: '2.9.0',
+    fileSize: '18 MB',
+    shortDescription: 'Fast, clean free RSS news reader for Android with offline reading and zero ads or tracking.',
+    fullDescription: 'Feeder lets you follow your favorite news sites, tech blogs, and journals in one distraction-free chronological feed with full offline reading.\n\n100% free, open-source, and no account required.\n\nDownload the latest official release from GitHub.',
+    rating: 4.8,
+  },
+  {
+    name: 'Calibre',
+    developer: 'Kovid Goyal',
+    platform: 'windows',
+    category: 'News & Reading',
+    githubRepo: 'kovidgoyal/calibre',
+    officialUrl: 'https://calibre-ebook.com/download',
+    defaultVersion: '7.24.0',
+    fileSize: '175 MB',
+    shortDescription: 'Complete free e-book library manager, reader, and converter for EPUB, PDF, and news feeds.',
+    fullDescription: 'Calibre organizes thousands of books, converts between e-book formats cleanly, syncs with e-readers, and fetches daily news editions automatically.\n\n100% free and open-source forever.\n\nAlways download from calibre-ebook.com.',
+    rating: 4.9,
+  },
+  {
+    name: 'Anki',
+    developer: 'Anki Team',
+    platform: 'windows',
+    category: 'Education',
+    githubRepo: 'ankitects/anki',
+    officialUrl: 'https://github.com/ankitects/anki/releases',
+    defaultVersion: '24.11',
+    fileSize: '155 MB',
+    shortDescription: 'Free smart flashcard app using spaced repetition to learn languages, exams, and facts faster.',
+    fullDescription: 'Anki schedules flashcard reviews right before you would forget them, making exam prep and language learning dramatically more effective.\n\nFree, open-source desktop software trusted by millions of students.\n\nDownload directly from Anki GitHub Releases.',
+    rating: 4.9,
+  },
+  {
+    name: 'Thunderbird',
+    developer: 'Mozilla',
+    platform: 'windows',
+    category: 'Browser & Internet',
+    officialUrl: 'https://www.thunderbird.net/en-US/',
+    defaultVersion: '128.6',
+    fileSize: '68 MB',
+    shortDescription: 'Free, secure open-source email, calendar, and RSS news reader by Mozilla.',
+    fullDescription: 'Mozilla Thunderbird unifies all your email accounts, contacts, calendars, and news feeds in one clean, customizable desktop app with strong spam protection.\n\n100% free with zero ads.\n\nAlways download from the official thunderbird.net site.',
+    rating: 4.8,
+  },
+  {
+    name: 'GIMP',
+    developer: 'GIMP Team',
+    platform: 'windows',
+    category: 'Photo & Design',
+    officialUrl: 'https://www.gimp.org/downloads/',
+    defaultVersion: '2.10.38',
+    fileSize: '310 MB',
+    shortDescription: 'Free professional photo editor and graphic design suite with layers, masks, and no watermarks.',
+    fullDescription: 'GIMP provides advanced photo retouching, background removal, typography, and custom brush editing with zero monthly cost or export watermarks.\n\n100% free and open-source.\n\nDownload safely from the official gimp.org website.',
+    rating: 4.8,
+  },
+  {
+    name: 'VLC for Android',
+    developer: 'VideoLAN',
+    platform: 'android',
+    category: 'Video & Media',
+    officialUrl: 'https://www.videolan.org/vlc/download-android.html',
+    defaultVersion: '3.6.3',
+    fileSize: '38 MB',
+    shortDescription: 'Free ad-free Android video and music player supporting MKV, MP4, subtitles, and network streams.',
+    fullDescription: 'VLC for Android plays virtually every local video, audio file, and stream smoothly with gesture controls and subtitle support.\n\nDeveloped by the non-profit VideoLAN — 100% free with zero ads.\n\nAlways download from videolan.org.',
+    rating: 4.8,
+  },
+  {
+    name: 'Brave Browser',
+    developer: 'Brave Software',
+    platform: 'android',
+    category: 'Browser & Internet',
+    githubRepo: 'brave/brave-browser',
+    officialUrl: 'https://brave.com/download/',
+    defaultVersion: '1.74',
+    fileSize: '125 MB',
+    shortDescription: 'Fast, privacy-first web browser with built-in ad and tracker blocker for free.',
+    fullDescription: 'Brave blocks intrusive ads and trackers automatically for faster page loads, lower mobile data usage, and longer battery life.\n\nFree, open-source, and available across Android, Windows, macOS, and Linux.\n\nDownload directly from the official brave.com site.',
+    rating: 4.8,
+  },
+  {
+    name: 'ScreenToGif',
+    developer: 'Nicke Manarin',
+    platform: 'windows',
+    category: 'Video Editing',
+    githubRepo: 'NickeManarin/ScreenToGif',
+    officialUrl: 'https://github.com/NickeManarin/ScreenToGif/releases',
+    defaultVersion: '2.41.1',
+    fileSize: '10 MB',
+    shortDescription: 'Compact free screen, webcam, and sketchboard recorder with GIF/MP4 editor and no watermarks.',
+    fullDescription: 'ScreenToGif lets you record crisp tutorials or quick clips, trim frames, add clean text captions, and export smooth GIFs or MP4 videos without watermarks.\n\n100% free and open-source.\n\nDownload official builds from GitHub Releases.',
+    rating: 4.8,
+  },
 ];
 
 async function fetchGitHubRepoMeta(
@@ -1375,7 +2553,9 @@ export async function discoverAndPublishFreeApps(options?: {
       if (a.downloadUrl) {
         try {
           const u = new URL(String(a.downloadUrl));
-          existingUrls.add(`${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, '').toLowerCase()}`);
+          const host = u.hostname.toLowerCase();
+          const playId = host.includes('play.google.com') ? (u.searchParams.get('id') || '') : '';
+          existingUrls.add(`${host}${u.pathname.replace(/\/+$/, '').toLowerCase()}${playId ? `?id=${playId.toLowerCase()}` : ''}`);
         } catch {
           existingUrls.add(String(a.downloadUrl).toLowerCase().trim());
         }
@@ -1388,7 +2568,17 @@ export async function discoverAndPublishFreeApps(options?: {
     const candidates: Array<DiscoveredAppDraft & { avatarUrl?: string }> = [];
     const sources: Array<{ url: string; title: string }> = [];
 
-    // 1. Pick matching unadded apps from our curated 100% free official catalog first
+    // Count existing apps per category so empty categories ALWAYS get filled first!
+    const existingCategoryCounts = new Map<string, number>();
+    for (const d of existingSnap.docs) {
+      const a = docToObject<any>(d);
+      if (!a || !a.category) continue;
+      const ck = String(a.category).toLowerCase().trim();
+      existingCategoryCounts.set(ck, (existingCategoryCounts.get(ck) || 0) + 1);
+    }
+
+    // 1. Pick matching unadded apps from our curated 100% free official catalog first,
+    //    prioritizing categories that currently have 0 (or the fewest) apps!
     const catalogMatches = CURATED_FREE_APPS.filter((item) => {
       if (!allowedPlatforms.includes(item.platform)) return false;
       if (existingNames.has(item.name.toLowerCase().trim())) return false;
@@ -1400,9 +2590,39 @@ export async function discoverAndPublishFreeApps(options?: {
         if (!hintLower.split(/\s+/).some((tok) => tok.length >= 2 && hay.includes(tok))) return false;
       }
       return true;
+    }).sort((a, b) => {
+      const ca = existingCategoryCounts.get(a.category.toLowerCase().trim()) || 0;
+      const cb = existingCategoryCounts.get(b.category.toLowerCase().trim()) || 0;
+      // Popular mainstream apps (CapCut, WhatsApp, Chrome, Canva, etc.) always go first on ties,
+      // and always fill empty categories promptly!
+      const popA = a.popular ? 1 : 0;
+      const popB = b.popular ? 1 : 0;
+      if (ca === 0 && cb === 0) return popB - popA;
+      if (ca === 0) return -1;
+      if (cb === 0) return 1;
+      if (popA !== popB) return popB - popA;
+      return ca - cb;
     });
 
-    for (const item of catalogMatches.slice(0, count + 2)) {
+    // Pick diverse categories first when adding multiple apps in one batch
+    const pickedFromCatalog: CuratedFreeApp[] = [];
+    const batchCats = new Set<string>();
+    for (const item of catalogMatches) {
+      if (pickedFromCatalog.length >= count + 2) break;
+      const ck = item.category.toLowerCase();
+      if (!batchCats.has(ck) || !hintLower) {
+        if (!batchCats.has(ck)) {
+          pickedFromCatalog.push(item);
+          batchCats.add(ck);
+        }
+      }
+    }
+    for (const item of catalogMatches) {
+      if (pickedFromCatalog.length >= count + 2) break;
+      if (!pickedFromCatalog.includes(item)) pickedFromCatalog.push(item);
+    }
+
+    for (const item of pickedFromCatalog) {
       let version = item.defaultVersion;
       let downloadUrl = item.officialUrl;
       let releaseNotes = `Latest official free release (${version}).`;
@@ -1424,6 +2644,10 @@ export async function discoverAndPublishFreeApps(options?: {
             avatarUrl = meta.avatarUrl;
           }
         }
+      }
+
+      if (!avatarUrl && shouldFetchIcons && item.iconDomain) {
+        avatarUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(item.iconDomain)}&sz=128`;
       }
 
       const safeCat =
@@ -1496,7 +2720,9 @@ export async function discoverAndPublishFreeApps(options?: {
       let urlKey = draft.downloadUrl.toLowerCase().trim();
       try {
         const u = new URL(draft.downloadUrl);
-        urlKey = `${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, '').toLowerCase()}`;
+        const host = u.hostname.toLowerCase();
+        const playId = host.includes('play.google.com') ? (u.searchParams.get('id') || '') : '';
+        urlKey = `${host}${u.pathname.replace(/\/+$/, '').toLowerCase()}${playId ? `?id=${playId.toLowerCase()}` : ''}`;
       } catch {
         // ignore
       }
@@ -1527,8 +2753,9 @@ export async function discoverAndPublishFreeApps(options?: {
       }
 
       // Live SSRF-safe URL verification + optional official icon extraction
-      const check = await verifyUrlAndExtractIcon(draft.downloadUrl, shouldFetchIcons && !draft.avatarUrl);
-      const safeDirectUrl = !check.ok && draft.downloadUrl.includes('github.com')
+      const check = await verifyUrlAndExtractIcon(draft.downloadUrl, shouldFetchIcons);
+      const isTrustedCurated = sources.some((s) => s.url === draft.downloadUrl && s.title.endsWith('(Official)'));
+      const safeDirectUrl = !check.ok && (draft.downloadUrl.includes('github.com') || isTrustedCurated)
         ? validateSafeExternalUrl(draft.downloadUrl, false, { requireHttps: true })
         : null;
       const resolvedUrl = check.ok && check.finalUrl ? check.finalUrl : safeDirectUrl?.valid ? safeDirectUrl.url : '';
@@ -1543,7 +2770,7 @@ export async function discoverAndPublishFreeApps(options?: {
         continue;
       }
 
-      const finalIconUrl = draft.avatarUrl || check.iconUrl || '';
+      const finalIconUrl = check.iconUrl || draft.avatarUrl || '';
       const now = Date.now() + createdApps.length;
       const id = `app_ai_${now}_${crypto.randomBytes(2).toString('hex')}`;
       const slug = `${slugifyAppName(draft.name)}-${id.slice(-4)}`;
@@ -1592,7 +2819,7 @@ export async function discoverAndPublishFreeApps(options?: {
         category: draft.category,
         downloadUrl: finalSafe.url,
         linkSource,
-        hasIcon: Boolean(check.iconUrl),
+        hasIcon: Boolean(finalIconUrl),
         storeUrl: `https://${PUBLIC_MAIN_HOST}/apps/${slug}`,
       });
     }
@@ -1916,6 +3143,30 @@ export function startAiAppsScheduler(): void {
       const cfg = await loadAiAppsConfig();
       if (!cfg.enabled) return;
 
+      // Check how many published apps & categories currently exist so all 16 categories populate fast!
+      const snap = await col(COLLECTIONS.STORE_APPS).where('isPublished', '==', true).limit(120).get();
+      const totalPublished = snap.size;
+      const coveredCats = new Set<string>();
+      for (const d of snap.docs) {
+        const cat = String(d.data()?.category || '').toLowerCase().trim();
+        if (cat) coveredCats.add(cat);
+      }
+      const needsCategoryBackfill = totalPublished < 64 || coveredCats.size < Math.min(16, DEFAULT_APP_CATEGORIES.length);
+
+      if (needsCategoryBackfill) {
+        // Fill empty categories quickly (4 diverse apps every 2 minutes, no permission needed!)
+        const backfillGapMs = 90 * 1000;
+        if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < backfillGapMs) return;
+        await discoverAndPublishFreeApps({
+          count: 4,
+          platform: 'all',
+          autoPublish: cfg.autoPublish,
+          fetchIcons: cfg.fetchIcons,
+          isScheduled: true,
+        });
+        return;
+      }
+
       const remaining = cfg.dailyCount - cfg.todayGeneratedCount;
       const versionGapMs = 60 * 60 * 1000;
       const needsVersionCheck = !cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= versionGapMs;
@@ -1938,11 +3189,11 @@ export function startAiAppsScheduler(): void {
       }
 
       // Spread unattended daily publishing smoothly with zero paid API keys required
-      const minGapMs = cfg.scheduleMode === 'batch' ? 20 * 60 * 1000 : 45 * 60 * 1000;
+      const minGapMs = cfg.scheduleMode === 'batch' ? 15 * 60 * 1000 : 30 * 60 * 1000;
       if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < minGapMs) return;
 
       const nextPlatform = pickNextPlatform(cfg);
-      const batchSize = cfg.scheduleMode === 'batch' ? Math.min(2, remaining) : 1;
+      const batchSize = cfg.scheduleMode === 'batch' ? Math.min(3, remaining) : Math.min(2, remaining);
 
       await discoverAndPublishFreeApps({
         count: batchSize,
@@ -1958,8 +3209,8 @@ export function startAiAppsScheduler(): void {
 
   setTimeout(() => {
     tick().catch(() => {});
-  }, 45 * 1000).unref?.();
+  }, 25 * 1000).unref?.();
   setInterval(() => {
     tick().catch(() => {});
-  }, 15 * 60 * 1000).unref?.();
+  }, 2 * 60 * 1000).unref?.();
 }
