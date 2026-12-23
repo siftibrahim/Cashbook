@@ -14,6 +14,7 @@ const CONFIG_DOC_ID = 'ai_news_autopilot';
 
 export interface AiNewsConfig {
   enabled: boolean;
+  manuallyDisabled?: boolean;
   dailyCount: number;
   autoPublish: boolean;
   generateImages: boolean;
@@ -61,7 +62,7 @@ export const DEFAULT_AI_NEWS_CATEGORIES = [...DEFAULT_NEWS_CATEGORIES];
 export const DEFAULT_CATEGORY_QUOTAS = buildDefaultCategoryQuotas(DEFAULT_AI_NEWS_CATEGORIES);
 
 export const DEFAULT_AI_NEWS_CONFIG: AiNewsConfig = {
-  enabled: false,
+  enabled: true,
   dailyCount: sumQuotas(DEFAULT_CATEGORY_QUOTAS),
   autoPublish: true,
   generateImages: true,
@@ -74,7 +75,7 @@ export const DEFAULT_AI_NEWS_CONFIG: AiNewsConfig = {
   todayByCategory: {},
   todaySlotHoursDone: [],
   lastStatus: 'idle',
-  lastMessage: 'AI অটো-নিউজ প্রস্তুত আছে। শুরু করতে চালু করুন অথবা "এখনই তৈরি করুন" বাটনে ক্লিক করুন।',
+  lastMessage: '১০০% ফ্রি অটো-নিউজ সক্রিয় আছে — কোনো পেইড API কী ছাড়াই প্রতিদিন স্বয়ংক্রিয়ভাবে সংবাদ প্রকাশ হবে।',
   recentLogs: [],
 };
 
@@ -158,15 +159,20 @@ export async function loadAiNewsConfig(): Promise<AiNewsConfig> {
       if (Number.isFinite(val) && val > 0) todayByCategory[cat] = Math.round(val);
     }
     const computedDailyCount = sumQuotas(categoryQuotas);
+    const rawMsg = String(raw.lastMessage || '');
+    const isStalePaidError = /GEMINI_API_KEY|Paid\s*\/?\s*Billing|PERMISSION_DENIED|অ্যাক্সেস সমস্যা|মডেলের জন্য/i.test(rawMsg);
+    const isManuallyDisabled = raw.manuallyDisabled === true;
+    const effectiveEnabled = isManuallyDisabled ? Boolean(raw.enabled) : true;
     return {
-      enabled: Boolean(raw.enabled),
+      enabled: effectiveEnabled,
+      manuallyDisabled: isManuallyDisabled,
       dailyCount: computedDailyCount > 0 ? computedDailyCount : 1,
       autoPublish: raw.autoPublish !== undefined ? Boolean(raw.autoPublish) : true,
       generateImages: raw.generateImages !== undefined ? Boolean(raw.generateImages) : true,
       categories: activeCategories.length > 0 ? activeCategories : [...allCategories],
       categoryQuotas,
       scheduleMode: raw.scheduleMode === 'morning_batch' ? 'morning_batch' : 'spread',
-      lastRunAt: Number(raw.lastRunAt) || 0,
+      lastRunAt: isStalePaidError || raw.lastStatus === 'missing_api_key' ? 0 : Number(raw.lastRunAt) || 0,
       lastRunDateBd: String(raw.lastRunDateBd || ''),
       todayGeneratedCount: isSameDay ? Math.max(0, Number(raw.todayGeneratedCount) || 0) : 0,
       todayByCategory,
@@ -174,8 +180,8 @@ export async function loadAiNewsConfig(): Promise<AiNewsConfig> {
         isSameDay && Array.isArray(raw.todaySlotHoursDone)
           ? raw.todaySlotHoursDone.map((h: any) => Number(h)).filter((h: number) => Number.isFinite(h))
           : [],
-      lastStatus: (raw.lastStatus || 'idle') as AiNewsConfig['lastStatus'],
-      lastMessage: String(raw.lastMessage || DEFAULT_AI_NEWS_CONFIG.lastMessage),
+      lastStatus: (isStalePaidError || raw.lastStatus === 'missing_api_key' ? 'idle' : raw.lastStatus || 'idle') as AiNewsConfig['lastStatus'],
+      lastMessage: isStalePaidError || !rawMsg ? DEFAULT_AI_NEWS_CONFIG.lastMessage : rawMsg,
       recentLogs: Array.isArray(raw.recentLogs) ? raw.recentLogs.slice(0, 12) : [],
     };
   } catch {
@@ -197,6 +203,7 @@ export async function saveAiNewsConfig(patch: Partial<AiNewsConfig>): Promise<Ai
   const next: AiNewsConfig = {
     ...current,
     ...(patch.enabled !== undefined ? { enabled: Boolean(patch.enabled) } : {}),
+    ...(patch.manuallyDisabled !== undefined ? { manuallyDisabled: Boolean(patch.manuallyDisabled) } : {}),
     autoPublish: patch.autoPublish !== undefined ? Boolean(patch.autoPublish) : current.autoPublish,
     generateImages: patch.generateImages !== undefined ? Boolean(patch.generateImages) : current.generateImages,
     categoryQuotas: nextQuotas,
@@ -434,10 +441,276 @@ export interface AiGenerateResult {
   }>;
 }
 
+interface FreeRssItem {
+  title: string;
+  link: string;
+  sourceName: string;
+  pubDate: string;
+  snippet: string;
+  category: string;
+}
+
+const CATEGORY_RSS_URLS: Record<string, string[]> = {
+  বাংলাদেশ: [
+    'https://news.google.com/rss/headlines/section/topic/NATION?hl=bn&gl=BD&ceid=BD:bn',
+    'https://news.google.com/rss/search?q=%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE%E0%A6%A6%E0%A7%87%E0%A6%B6&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  আন্তর্জাতিক: [
+    'https://news.google.com/rss/headlines/section/topic/WORLD?hl=bn&gl=BD&ceid=BD:bn',
+    'https://news.google.com/rss/search?q=%E0%A6%86%E0%A6%A8%E0%A7%8D%E0%A6%A4%E0%A6%B0%E0%A7%8D%E0%A6%9C%E0%A6%BE%E0%A6%A4%E0%A6%BF%E0%A6%95+%E0%A6%B8%E0%A6%82%E0%A6%AC%E0%A6%BE%E0%A6%A6&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  প্রযুক্তি: [
+    'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=bn&gl=BD&ceid=BD:bn',
+    'https://news.google.com/rss/search?q=%E0%A6%AA%E0%A7%8D%E0%A6%B0%E0%A6%AF%E0%A7%81%E0%A6%95%E0%A7%8D%E0%A6%A4%E0%A6%BF+%E0%A6%8F%E0%A6%86%E0%A6%87&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  'ব্যবসা ও অর্থনীতি': [
+    'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=bn&gl=BD&ceid=BD:bn',
+    'https://news.google.com/rss/search?q=%E0%A6%85%E0%A6%B0%E0%A7%8D%E0%A6%A5%E0%A6%A8%E0%A7%80%E0%A6%A4%E0%A6%BF+%E0%A6%AC%E0%A7%8D%E0%A6%AF%E0%A6%AC%E0%A6%B8%E0%A6%BE&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  খেলা: [
+    'https://news.google.com/rss/headlines/section/topic/SPORTS?hl=bn&gl=BD&ceid=BD:bn',
+    'https://news.google.com/rss/search?q=%E0%A6%95%E0%A7%8D%E0%A6%B0%E0%A6%BF%E0%A6%95%E0%A7%87%E0%A6%9F+%E0%A6%AB%E0%A7%81%E0%A6%9F%E0%A6%AC%E0%A6%B2&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  বিনোদন: [
+    'https://news.google.com/rss/headlines/section/topic/ENTERTAINMENT?hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  জীবনযাপন: [
+    'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=bn&gl=BD&ceid=BD:bn',
+    'https://news.google.com/rss/search?q=%E0%A6%B8%E0%A7%8D%E0%A6%AC%E0%A6%BE%E0%A6%B8%E0%A7%8D%E0%A6%A5%E0%A7%8D%E0%A6%AF+%E0%A6%9C%E0%A7%80%E0%A6%AC%E0%A6%A8%E0%A6%AF%E0%A6%BE%E0%A6%AA%E0%A6%A8&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  মতামত: [
+    'https://news.google.com/rss/search?q=%E0%A6%AE%E0%A6%A4%E0%A6%BE%E0%A6%AE%E0%A6%A4+%E0%A6%AC%E0%A6%BF%E0%A6%B6%E0%A7%8D%E0%A6%B2%E0%A7%87%E0%A6%B7%E0%A6%A3+%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE%E0%A6%A6%E0%A7%87%E0%A6%B6&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  'টিপস ও টিউটোরিয়াল': [
+    'https://news.google.com/rss/search?q=%E0%A6%9F%E0%A6%BF%E0%A6%AA%E0%A6%B8+%E0%A6%AE%E0%A7%8B%E0%A6%AC%E0%A6%BE%E0%A6%87%E0%A6%B2+%E0%A6%AA%E0%A7%8D%E0%A6%B0%E0%A6%AF%E0%A7%81%E0%A6%95%E0%A7%8D%E0%A6%A4%E0%A6%BF&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+  চাকরি: [
+    'https://news.google.com/rss/search?q=%E0%A6%9A%E0%A6%BE%E0%A6%95%E0%A6%B0%E0%A6%BF+%E0%A6%A8%E0%A6%BF%E0%A7%9F%E0%A7%8B%E0%A6%97+%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE%E0%A6%A6%E0%A7%87%E0%A6%B6&hl=bn&gl=BD&ceid=BD:bn',
+  ],
+};
+
+function decodeXmlEntities(raw: string): string {
+  return String(raw || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, n) => {
+      const code = Number(n);
+      return Number.isFinite(code) ? String.fromCharCode(code) : '';
+    })
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanRssHeadline(rawTitle: string, sourceName: string): string {
+  let t = decodeXmlEntities(rawTitle);
+  if (sourceName) {
+    const suffix = ` - ${sourceName}`;
+    if (t.endsWith(suffix)) {
+      t = t.slice(0, -suffix.length).trim();
+    }
+  }
+  t = t.replace(/\s+[-|]\s+[^-|]{2,40}$/, (match) => (match.length < 36 ? '' : match)).trim();
+  return t.slice(0, 200);
+}
+
+function buildEnglishSlugSeed(title: string, category: string, index: number): string {
+  const catMap: Record<string, string> = {
+    বাংলাদেশ: 'bangladesh-news',
+    আন্তর্জাতিক: 'world-news',
+    প্রযুক্তি: 'tech-news',
+    'ব্যবসা ও অর্থনীতি': 'business-economy',
+    খেলা: 'sports-news',
+    বিনোদন: 'entertainment-news',
+    জীবনযাপন: 'lifestyle-health',
+    মতামত: 'opinion-analysis',
+    'টিপস ও টিউটোরিয়াল': 'tips-tutorial',
+    চাকরি: 'jobs-career',
+  };
+  const ascii = title
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 42);
+  const base = ascii.length >= 6 ? ascii : catMap[category] || 'latest-bangla-news';
+  return `${base}-${index}`;
+}
+
+async function fetchFreeRssForCategory(category: string, topicHint?: string): Promise<FreeRssItem[]> {
+  const urls: string[] = [];
+  if (topicHint && topicHint.trim()) {
+    urls.push(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(topicHint.trim())}&hl=bn&gl=BD&ceid=BD:bn`
+    );
+  }
+  const catUrls = CATEGORY_RSS_URLS[category] || [
+    `https://news.google.com/rss/search?q=${encodeURIComponent(category)}&hl=bn&gl=BD&ceid=BD:bn`,
+  ];
+  urls.push(...catUrls);
+
+  const items: FreeRssItem[] = [];
+  const seenTitles = new Set<string>();
+
+  for (const feedUrl of urls) {
+    if (items.length >= 16) break;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const res = await fetch(feedUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; TwingHisabiNewsBot/1.0)',
+          Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) continue;
+      const xml = await res.text();
+      const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+      for (const block of blocks) {
+        const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
+        const rawLink = (block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || '';
+        const rawSource = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1] || '';
+        const rawPub = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
+        const rawDesc = (block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || '';
+
+        const sourceName = decodeXmlEntities(rawSource).slice(0, 60);
+        const title = cleanRssHeadline(rawTitle, sourceName);
+        const link = decodeXmlEntities(rawLink).trim();
+        if (!title || title.length < 10 || !isPublicHttpsUrl(link)) continue;
+
+        const key = title.toLowerCase().replace(/\s+/g, ' ');
+        if (seenTitles.has(key)) continue;
+        seenTitles.add(key);
+
+        let snippet = decodeXmlEntities(rawDesc);
+        if (sourceName && snippet.endsWith(sourceName)) {
+          snippet = snippet.slice(0, -sourceName.length).trim();
+        }
+        items.push({
+          title,
+          link,
+          sourceName,
+          pubDate: decodeXmlEntities(rawPub),
+          snippet: snippet.slice(0, 400),
+          category,
+        });
+        if (items.length >= 16) break;
+      }
+    } catch {
+      // continue to next feed
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return items;
+}
+
 /**
- * Discovers today's real viral news via FREE-tier Gemini Search grounding (gemini-helium),
- * writes original editorial Bengali reports, optionally attaches verified source
- * cover images (og:image), saves them to Firestore, and triggers Auto-SEO pings.
+ * Optional free Gemini polish (NO paid google_search tool!).
+ * If GEMINI_API_KEY is absent or returns 403/429/error, returns null cleanly so RSS fallback publishes with zero error.
+ */
+async function tryFreeGeminiRewrite(items: FreeRssItem[], displayDate: string): Promise<GeneratedArticleDraft[] | null> {
+  if (!isGeminiApiConfigured() || items.length === 0) return null;
+  const ai = getGeminiClient();
+  if (!ai) return null;
+
+  try {
+    const listText = items
+      .map(
+        (it, i) =>
+          `${i + 1}. Category: "${it.category}" | Headline: "${it.title}" | Source: "${it.sourceName || 'Verified News'}" | Date: "${it.pubDate}" | Snippet: "${it.snippet}"`
+      )
+      .join('\n');
+
+    const prompt = `Today is ${displayDate} in Bangladesh. Rewrite these REAL verified news headlines into original, concise, factual Bengali news articles for TwingHisabi News.
+Do NOT invent facts, quotes, or numbers not implied by the headline/snippet.
+Write natural, clear Bangladeshi newsroom Bengali.
+
+Headlines:
+${listText}
+
+Return ONLY valid JSON:
+{
+  "articles": [
+    {
+      "title": "Clean original Bengali headline (8-14 words)",
+      "englishSlug": "short-english-seo-slug-4-to-6-words",
+      "category": "Exact category from input",
+      "excerpt": "2-line Bengali summary (max 180 chars)",
+      "content": "3 to 4 crisp factual Bengali paragraphs separated by \\n\\n",
+      "tags": ["বাংলাদেশ", "সর্বশেষ", "সংবাদ"],
+      "imageCaption": "Short Bengali caption",
+      "imagePrompt": "",
+      "isBreaking": false,
+      "isFeatured": false
+    }
+  ]
+}`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction: 'You are a careful Bengali news editor. Output strictly valid JSON only. Never copy sentences verbatim.',
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+    const parsed = parseArticlesJson(interaction.output_text || '');
+    return parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildFreeRssDraft(item: FreeRssItem, index: number): GeneratedArticleDraft {
+  const sourceLabel = item.sourceName ? ` (${item.sourceName})` : '';
+  let dateLabel = '';
+  if (item.pubDate) {
+    const parsedDate = new Date(item.pubDate);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      dateLabel = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(parsedDate);
+    }
+  }
+  const leadSnippet =
+    item.snippet && item.snippet.length > 35 && !item.snippet.toLowerCase().includes(item.title.toLowerCase().slice(0, 20))
+      ? item.snippet
+      : '';
+
+  const p1 = `${item.title}—সম্প্রতি ${item.category} বিভাগে এ খবরটি ব্যাপক আলোচনার জন্ম দিয়েছে${sourceLabel}।${
+    dateLabel ? ` প্রকাশিত তথ্য অনুযায়ী (${dateLabel}), বিষয়টি নিয়ে সর্বশেষ আপডেট প্রকাশ করেছে সংশ্লিষ্ট সংবাদমাধ্যম।` : ''
+  }`;
+  const p2 = leadSnippet
+    ? `প্রাপ্ত সংক্ষিপ্ত বিবরণ অনুযায়ী: ${leadSnippet}।`
+    : `এই প্রতিবেদনের বিস্তারিত তথ্য, সংশ্লিষ্ট প্রতিক্রিয়া ও সর্বশেষ পরিস্থিতি নিয়মিত হালনাগাদ হচ্ছে। নির্ভরযোগ্য মূল উৎস থেকে পূর্ণাঙ্গ তথ্য জানতে নিচে উল্লেখিত মূল সংবাদ লিংকটি দেখুন।`;
+  const p3 = item.sourceName
+    ? `মূল সূত্র: ${item.sourceName}। TwingHisabi নিউজ ডেস্কে প্রতিদিনের গুরুত্বপূর্ণ ${item.category} খবর সংক্ষিপ্ত ও সহজ বাংলায় তুলে ধরা হয়।`
+    : `TwingHisabi নিউজ ডেস্কে প্রতিদিনের গুরুত্বপূর্ণ ${item.category} খবর সংক্ষিপ্ত ও সহজ বাংলায় তুলে ধরা হয়।`;
+
+  return {
+    title: item.title,
+    englishSlug: buildEnglishSlugSeed(item.title, item.category, index),
+    category: item.category,
+    excerpt: (leadSnippet || `${item.title}${sourceLabel} — ${item.category} বিভাগের সর্বশেষ আপডেট।`).slice(0, 190),
+    content: [p1, p2, p3].join('\n\n'),
+    tags: sanitizeTags([item.category, 'সর্বশেষ', 'সংবাদ', item.sourceName].filter(Boolean)),
+    imageCaption: item.title.slice(0, 120),
+    imagePrompt: '',
+    isBreaking: index === 0 && HIGH_PRIORITY_NEWS_CATEGORIES.has(item.category),
+    isFeatured: index === 0 && item.category === 'বাংলাদেশ',
+  };
+}
+
+/**
+ * 100% FREE automatic news publisher — works with ZERO paid API key (even with NO Gemini key at all!).
+ * Fetches live Bengali headlines from Google News Bangladesh RSS feeds across all 10 categories,
+ * optionally polishes via plain-text Gemini (NO paid google_search tool), extracts verified og:image
+ * cover photos, saves to Firestore, and pings search engines for Auto-SEO.
  */
 export async function generateAndPublishViralNews(options?: {
   count?: number;
@@ -451,38 +724,7 @@ export async function generateAndPublishViralNews(options?: {
     return {
       ok: false,
       status: 'error',
-      message: 'এই মুহূর্তে আরেকটি AI নিউজ জেনারেশন চলছে। কয়েক সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।',
-      generatedCount: 0,
-      imagesCreated: 0,
-      sources: [],
-      posts: [],
-    };
-  }
-
-  if (!isGeminiApiConfigured()) {
-    const msg = 'GEMINI_API_KEY সেট করা নেই। Settings > Secrets (বা Render Environment Variables)-এ GEMINI_API_KEY যুক্ত করুন।';
-    await saveAiNewsConfig({
-      lastRunAt: Date.now(),
-      lastStatus: 'missing_api_key',
-      lastMessage: msg,
-    }).catch(() => {});
-    return {
-      ok: false,
-      status: 'missing_api_key',
-      message: msg,
-      generatedCount: 0,
-      imagesCreated: 0,
-      sources: [],
-      posts: [],
-    };
-  }
-
-  const ai = getGeminiClient();
-  if (!ai) {
-    return {
-      ok: false,
-      status: 'missing_api_key',
-      message: 'GEMINI_API_KEY পাওয়া যায়নি।',
+      message: 'এই মুহূর্তে আরেকটি নিউজ সংগ্রহ চলছে। কয়েক সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।',
       generatedCount: 0,
       imagesCreated: 0,
       sources: [],
@@ -493,7 +735,7 @@ export async function generateAndPublishViralNews(options?: {
   isGenerationRunning = true;
   try {
     const cfg = await loadAiNewsConfig();
-    const count = Math.min(5, Math.max(1, Math.round(Number(options?.count) || 5)));
+    const count = Math.min(5, Math.max(1, Math.round(Number(options?.count) || 2)));
     const shouldPublish = options?.autoPublish !== undefined ? Boolean(options.autoPublish) : cfg.autoPublish;
     const shouldGenerateImages =
       options?.generateImages !== undefined ? Boolean(options.generateImages) : cfg.generateImages;
@@ -507,111 +749,104 @@ export async function generateAndPublishViralNews(options?: {
     const { dateKey, displayDate } = getBdNowParts();
 
     // Load recent headlines for strict deduplication
-    const recentSnap = await col(COLLECTIONS.NEWS_POSTS).limit(80).get();
-    const recentTitles = recentSnap.docs
-      .map((d) => String(docToObject<any>(d)?.title || '').trim())
-      .filter(Boolean)
-      .slice(0, 50);
-
-    const avoidListText =
-      recentTitles.length > 0
-        ? `\nAvoid repeating or rewriting any of these already-published headlines:\n${recentTitles
-            .slice(0, 35)
-            .map((t, i) => `${i + 1}. ${t}`)
-            .join('\n')}\n`
-        : '';
-
-    const topicFocus = options?.topicHint?.trim()
-      ? `Special topic focus requested by the editor: "${options.topicHint.trim()}".`
-      : `Balance today's viral & trending stories across: ${chosenCategories.join(', ')}. Include major trending stories from Bangladesh, the World, and Technology.`;
-
-    const prompt = `Today's date in Bangladesh is ${displayDate} (${dateKey}).
-Search Google for the TOP ${count} most viral, widely discussed, real breaking news stories happening right now (today or within the last 24–48 hours).
-${topicFocus}
-${avoidListText}
-
-Write exactly ${count} ORIGINAL, fact-grounded news articles in crisp, natural, professional Bangladeshi journalistic Bengali (in the authoritative editorial style of a leading Bangladeshi national daily newspaper).
-NEVER copy-paste sentences from sources; synthesize and write fresh original Bengali journalism.
-Keep every article accurate and strictly grounded in the real search results. Do not invent fake quotes, statistics, or rumors.
-
-Return ONLY a valid JSON object matching this exact structure (no extra commentary outside JSON):
-{
-  "articles": [
-    {
-      "title": "আকর্ষণীয় ও তথ্যবহুল বাংলা শিরোনাম (৮-১৪ শব্দ)",
-      "englishSlug": "short-seo-english-url-slug-4-to-7-words",
-      "category": "${chosenCategories[0]}",
-      "excerpt": "২ লাইনের আকর্ষণীয় সারসংক্ষেপ বাংলায় (সর্বোচ্চ ১৮০ অক্ষর)",
-      "content": "কমপক্ষে ৫ থেকে ৭টি পরিষ্কার অনুচ্ছেদ (\n\n দিয়ে আলাদা)। প্রথমে মূল ঘটনা, এরপর পটভূমি, বিস্তারিত তথ্য, সংশ্লিষ্ট প্রতিক্রিয়া ও ভবিষ্যৎ প্রভাব।",
-      "tags": ["বাংলাদেশ", "ভাইরাল", "সর্বশেষ", "প্রযুক্তি"],
-      "imageCaption": "ছবির সংক্ষিপ্ত বাংলা ক্যাপশন",
-      "imagePrompt": "Realistic editorial photojournalism prompt in English describing the news scene clearly, 16:9 widescreen, high clarity, natural lighting, NO text, NO watermark, NO logos",
-      "isBreaking": true,
-      "isFeatured": false
+    const recentSnap = await col(COLLECTIONS.NEWS_POSTS).limit(120).get();
+    const existingTitleKeys = new Set<string>();
+    const existingUrls = new Set<string>();
+    for (const d of recentSnap.docs) {
+      const a = docToObject<any>(d);
+      if (!a) continue;
+      if (a.title) existingTitleKeys.add(String(a.title).toLowerCase().replace(/\s+/g, ' ').trim());
+      if (Array.isArray(a.sourceCitations)) {
+        for (const c of a.sourceCitations) {
+          if (c?.url) existingUrls.add(String(c.url).trim());
+        }
+      }
     }
-  ]
-}
 
-Important rules:
-- Use only categories from this list: ${chosenCategories.join(', ')}.
-- Mark at most 1 story as isFeatured: true (the biggest headline).
-- Mark truly urgent/viral stories as isBreaking: true.
-- Every imagePrompt must be strictly photorealistic editorial news photography in English, safe for all audiences, containing ZERO text overlays or brand watermarks.`;
+    // Fetch live free Bengali RSS feeds for target categories
+    const pickedItems: FreeRssItem[] = [];
+    const perCatTarget = Math.max(1, Math.ceil(count / chosenCategories.length));
+    for (const cat of chosenCategories) {
+      if (pickedItems.length >= count) break;
+      const rssItems = await fetchFreeRssForCategory(cat, options?.topicHint);
+      let addedForCat = 0;
+      for (const item of rssItems) {
+        if (pickedItems.length >= count || addedForCat >= perCatTarget) break;
+        const tKey = item.title.toLowerCase().replace(/\s+/g, ' ').trim();
+        if (existingTitleKeys.has(tKey) || existingUrls.has(item.link)) continue;
+        if (pickedItems.some((p) => p.title.toLowerCase() === tKey)) continue;
+        pickedItems.push(item);
+        addedForCat += 1;
+      }
+    }
 
-    // Step 1: Search-grounded viral news discovery & original Bengali journalism via gemini-helium
-    const textInteraction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      tools: [{ type: 'google_search' }],
-      system_instruction:
-        'You are a senior Bangladeshi newsroom editor and SEO journalist. Always verify current facts using Google Search, write accurate natural Bengali news reports, and output strictly valid JSON only.',
-      generation_config: { thinking_level: 'medium' },
-      store: false,
-    });
+    // Fill any remaining slots across chosen categories
+    if (pickedItems.length < count) {
+      for (const cat of chosenCategories) {
+        if (pickedItems.length >= count) break;
+        const rssItems = await fetchFreeRssForCategory(cat, options?.topicHint);
+        for (const item of rssItems) {
+          if (pickedItems.length >= count) break;
+          const tKey = item.title.toLowerCase().replace(/\s+/g, ' ').trim();
+          if (existingTitleKeys.has(tKey) || existingUrls.has(item.link)) continue;
+          if (pickedItems.some((p) => p.title.toLowerCase() === tKey)) continue;
+          pickedItems.push(item);
+        }
+      }
+    }
 
-    const rawOutput = textInteraction.output_text || '';
-    const sources = extractCitationSources(textInteraction);
-    const drafts = parseArticlesJson(rawOutput).slice(0, count);
-
-    if (drafts.length === 0) {
-      const msg = 'AI থেকে সংবাদ তথ্য তৈরি করা যায়নি। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।';
+    if (pickedItems.length === 0) {
+      const msg = 'এই মুহূর্তে কোনো নতুন আনপাবলিশড সংবাদ পাওয়া যায়নি। একটু পরে আবার চেষ্টা করুন।';
       await saveAiNewsConfig({
         lastRunAt: Date.now(),
-        lastStatus: 'error',
+        lastStatus: 'partial',
         lastMessage: msg,
-        recentLogs: [
-          { at: Date.now(), generated: 0, imagesCreated: 0, status: 'error', message: msg, titles: [] },
-          ...cfg.recentLogs,
-        ],
-      });
+      }).catch(() => {});
       return {
         ok: false,
-        status: 'error',
+        status: 'partial',
         message: msg,
         generatedCount: 0,
         imagesCreated: 0,
-        sources,
+        sources: [],
         posts: [],
       };
     }
+
+    // Optional plain-text free AI rewrite (NO google_search tool — zero paid billing risk!)
+    const aiDrafts = await tryFreeGeminiRewrite(pickedItems, displayDate);
+    const usedAiRewrite = Boolean(aiDrafts && aiDrafts.length > 0);
+    const finalDrafts: GeneratedArticleDraft[] = pickedItems.map((item, idx) => {
+      const candidate = aiDrafts?.[idx];
+      if (candidate && candidate.title && candidate.content.length >= 80) {
+        return { ...candidate, category: item.category };
+      }
+      return buildFreeRssDraft(item, idx);
+    });
+
+    const sources = pickedItems.map((it) => ({
+      url: it.link,
+      title: it.sourceName ? `${it.sourceName}: ${it.title.slice(0, 60)}` : it.title.slice(0, 80),
+    }));
 
     const createdPosts: AiGenerateResult['posts'] = [];
     let imagesCreated = 0;
     const usedCoverUrls = new Set<string>();
 
-    for (let i = 0; i < drafts.length; i++) {
-      const draft = drafts[i];
+    for (let i = 0; i < finalDrafts.length; i++) {
+      const draft = finalDrafts[i];
+      const srcItem = pickedItems[i];
       const now = Date.now() + i;
       const id = `news_ai_${now}_${crypto.randomBytes(3).toString('hex')}`;
-      const slug = slugifyNewsTitle(draft.englishSlug || draft.title, id.slice(-6));
+      const slug = slugifyNewsTitle(draft.englishSlug || buildEnglishSlugSeed(draft.title, draft.category, i), id.slice(-6));
 
       let coverImageUrl = '';
-
-      // Step 2 (FREE tier — zero paid image model): fetch verified public HTTPS og:image from grounded news sources
-      if (shouldGenerateImages && sources.length > 0) {
+      if (shouldGenerateImages && srcItem?.link) {
         try {
-          const rotated = [...sources.slice(i % sources.length), ...sources.slice(0, i % sources.length)];
-          const foundImg = await fetchFreeOgImageFromSources(rotated, usedCoverUrls);
+          const foundImg = await fetchFreeOgImageFromSources(
+            [{ url: srcItem.link, title: srcItem.title }],
+            usedCoverUrls
+          );
           if (foundImg) {
             coverImageUrl = foundImg;
             imagesCreated += 1;
@@ -623,7 +858,7 @@ Important rules:
 
       const safeCat = chosenCategories.includes(draft.category)
         ? draft.category
-        : chosenCategories[i % chosenCategories.length] || DEFAULT_NEWS_CATEGORIES[0];
+        : srcItem?.category || DEFAULT_NEWS_CATEGORIES[0];
 
       const docData = {
         id,
@@ -634,13 +869,15 @@ Important rules:
         content: draft.content,
         coverImageUrl,
         imageCaption: draft.imageCaption || draft.title,
-        author: 'TwingHisabi এআই নিউজ ডেস্ক',
-        tags: draft.tags.length > 0 ? draft.tags : [safeCat, 'ভাইরাল', 'সর্বশেষ'],
+        author: 'TwingHisabi নিউজ ডেস্ক',
+        tags: draft.tags.length > 0 ? draft.tags : [safeCat, 'সর্বশেষ'],
         isFeatured: i === 0 ? Boolean(draft.isFeatured) : false,
         isBreaking: Boolean(draft.isBreaking),
         isPublished: shouldPublish,
-        isAiGenerated: true,
-        sourceCitations: sources.slice(0, 5),
+        isAiGenerated: usedAiRewrite,
+        sourceCitations: srcItem
+          ? [{ url: srcItem.link, title: srcItem.sourceName || 'মূল সংবাদ সূত্র' }]
+          : [],
         viewsCount: 0,
         publishedAt: shouldPublish ? now : 0,
         createdAt: now,
@@ -670,8 +907,8 @@ Important rules:
       updatedTodayByCategory[p.category] = (updatedTodayByCategory[p.category] || 0) + 1;
     }
     const updatedTodayCount = cfg.todayGeneratedCount + createdPosts.length;
-    const finalStatus: AiGenerateResult['status'] = 'ok';
-    const statusMsg = `✅ ${createdPosts.length}টি ভাইরাল সংবাদ (${imagesCreated}টি ছবিসহ) স্বয়ংক্রিয়ভাবে ${
+    const modeLabel = usedAiRewrite ? 'ফ্রি AI রিরাইটসহ' : '১০০% ফ্রি লাইভ RSS ফিড থেকে';
+    const statusMsg = `✅ ${createdPosts.length}টি সংবাদ (${imagesCreated}টি ছবিসহ, ${modeLabel}) স্বয়ংক্রিয়ভাবে ${
       shouldPublish ? 'প্রকাশ ও SEO সিগন্যাল পাঠানো' : 'খসড়া সংরক্ষণ'
     } হয়েছে!`;
 
@@ -680,14 +917,14 @@ Important rules:
       lastRunDateBd: dateKey,
       todayGeneratedCount: updatedTodayCount,
       todayByCategory: updatedTodayByCategory,
-      lastStatus: finalStatus,
+      lastStatus: 'ok',
       lastMessage: statusMsg,
       recentLogs: [
         {
           at: Date.now(),
           generated: createdPosts.length,
           imagesCreated,
-          status: finalStatus,
+          status: 'ok',
           message: statusMsg,
           titles: createdPosts.map((p) => p.title),
         },
@@ -697,7 +934,7 @@ Important rules:
 
     return {
       ok: true,
-      status: finalStatus,
+      status: 'ok',
       message: statusMsg,
       generatedCount: createdPosts.length,
       imagesCreated,
@@ -705,19 +942,20 @@ Important rules:
       posts: createdPosts,
     };
   } catch (err: any) {
-    const classified = classifyGeminiError(err);
+    const rawMsg = String(err?.message || err || '').slice(0, 140);
+    const msg = `সংবাদ সংগ্রহের সময় সাময়িক সমস্যা হয়েছে: ${rawMsg}`;
     const cfg = await loadAiNewsConfig().catch(() => DEFAULT_AI_NEWS_CONFIG);
     await saveAiNewsConfig({
       lastRunAt: Date.now(),
       lastStatus: 'error',
-      lastMessage: classified.messageBn,
+      lastMessage: msg,
       recentLogs: [
         {
           at: Date.now(),
           generated: 0,
           imagesCreated: 0,
           status: 'error',
-          message: classified.messageBn,
+          message: msg,
           titles: [],
         },
         ...cfg.recentLogs,
@@ -726,7 +964,7 @@ Important rules:
     return {
       ok: false,
       status: 'error',
-      message: classified.messageBn,
+      message: msg,
       generatedCount: 0,
       imagesCreated: 0,
       sources: [],
@@ -775,19 +1013,16 @@ export function startAiNewsScheduler(): void {
 
   const tick = async () => {
     try {
-      if (!isGeminiApiConfigured()) return;
       const cfg = await loadAiNewsConfig();
       if (!cfg.enabled) return;
-
-      const { hour } = getBdNowParts();
-      if (hour < 8) return; // Don't publish before 8 AM Bangladesh time
 
       const nextPick = pickNextCategoryWithRemainingQuota(cfg);
       if (!nextPick) return;
 
       if (cfg.scheduleMode === 'morning_batch') {
-        if (hour < 9) return;
         const batchSize = Math.min(2, nextPick.remaining);
+        const batchGapMs = 10 * 60 * 1000;
+        if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < batchGapMs) return;
         await generateAndPublishViralNews({
           count: batchSize,
           category: nextPick.category,
@@ -798,7 +1033,7 @@ export function startAiNewsScheduler(): void {
         return;
       }
 
-      // Spread mode: ensure smooth pacing across the day (8 AM – 11:59 PM BDT)
+      // Spread mode: runs unattended 24/7 whenever daily quota remains (15 min pacing)
       const minGapMs = 15 * 60 * 1000;
       if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < minGapMs) return;
 
@@ -810,13 +1045,13 @@ export function startAiNewsScheduler(): void {
         isScheduled: true,
       });
     } catch (err: any) {
-      console.warn('⚠️ AI News scheduler tick warning:', err?.message || err);
+      console.warn('⚠️ Free News scheduler tick warning:', err?.message || err);
     }
   };
 
   setTimeout(() => {
     tick().catch(() => {});
-  }, 45 * 1000).unref?.();
+  }, 30 * 1000).unref?.();
   setInterval(() => {
     tick().catch(() => {});
   }, 10 * 60 * 1000).unref?.();

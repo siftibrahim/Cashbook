@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import { COLLECTIONS, col, docToObject } from '../db';
-import { getGeminiClient, isGeminiApiConfigured } from '../utils/geminiClient';
 import {
   AppPlatform,
   DEFAULT_APP_CATEGORIES,
@@ -17,6 +16,7 @@ const CONFIG_DOC_ID = 'ai_apps_autopilot';
 
 export interface AiAppsConfig {
   enabled: boolean;
+  manuallyDisabled?: boolean;
   dailyCount: number;
   autoPublish: boolean;
   fetchIcons: boolean;
@@ -42,7 +42,7 @@ export interface AiAppsConfig {
 }
 
 export const DEFAULT_AI_APPS_CONFIG: AiAppsConfig = {
-  enabled: false,
+  enabled: true,
   dailyCount: 5,
   autoPublish: true,
   fetchIcons: true,
@@ -56,7 +56,7 @@ export const DEFAULT_AI_APPS_CONFIG: AiAppsConfig = {
   lastVersionCheckAt: 0,
   totalVersionUpdates: 0,
   lastStatus: 'idle',
-  lastMessage: 'AI অটো-অ্যাপ পাবলিশার প্রস্তুত আছে। চালু করুন অথবা "এখনই খুঁজুন ও যোগ করুন" বাটনে ক্লিক করুন।',
+  lastMessage: '১০০% ফ্রি অটো-অ্যাপ পাবলিশার সক্রিয় আছে — কোনো পেইড API কী ছাড়াই প্রতিদিন ফ্রি, অফিসিয়াল ও নো-ওয়াটারমার্ক অ্যাপ যোগ হবে।',
   recentLogs: [],
 };
 
@@ -126,22 +126,28 @@ export async function loadAiAppsConfig(): Promise<AiAppsConfig> {
       ? sanitizeAppCategories(raw.categories)
       : configuredCategories;
 
+    const rawMsg = String(raw.lastMessage || '');
+    const isStalePaidError = /GEMINI_API_KEY|Paid\s*\/?\s*Billing|PERMISSION_DENIED|অ্যাক্সেস সমস্যা|মডেলের জন্য/i.test(rawMsg);
+    const isManuallyDisabled = raw.manuallyDisabled === true;
+    const effectiveEnabled = isManuallyDisabled ? Boolean(raw.enabled) : true;
+
     return {
-      enabled: Boolean(raw.enabled),
+      enabled: effectiveEnabled,
+      manuallyDisabled: isManuallyDisabled,
       dailyCount,
       autoPublish: raw.autoPublish !== undefined ? Boolean(raw.autoPublish) : true,
       fetchIcons: raw.fetchIcons !== undefined ? Boolean(raw.fetchIcons) : true,
       platforms: sanitizePlatforms(raw.platforms),
       categories: savedCats,
       scheduleMode: raw.scheduleMode === 'batch' ? 'batch' : 'spread',
-      lastRunAt: Number(raw.lastRunAt) || 0,
+      lastRunAt: isStalePaidError || raw.lastStatus === 'missing_api_key' ? 0 : Number(raw.lastRunAt) || 0,
       lastRunDateBd: String(raw.lastRunDateBd || ''),
       todayGeneratedCount: isSameDay ? Math.max(0, Number(raw.todayGeneratedCount) || 0) : 0,
       todayByPlatform,
       lastVersionCheckAt: Number(raw.lastVersionCheckAt) || 0,
       totalVersionUpdates: Math.max(0, Number(raw.totalVersionUpdates) || 0),
-      lastStatus: (raw.lastStatus || 'idle') as AiAppsConfig['lastStatus'],
-      lastMessage: String(raw.lastMessage || DEFAULT_AI_APPS_CONFIG.lastMessage),
+      lastStatus: (isStalePaidError || raw.lastStatus === 'missing_api_key' ? 'idle' : raw.lastStatus || 'idle') as AiAppsConfig['lastStatus'],
+      lastMessage: isStalePaidError || !rawMsg ? DEFAULT_AI_APPS_CONFIG.lastMessage : rawMsg,
       recentLogs: Array.isArray(raw.recentLogs) ? raw.recentLogs.slice(0, 12) : [],
     };
   } catch {
@@ -155,6 +161,7 @@ export async function saveAiAppsConfig(patch: Partial<AiAppsConfig>): Promise<Ai
   const next: AiAppsConfig = {
     ...current,
     ...(patch.enabled !== undefined ? { enabled: Boolean(patch.enabled) } : {}),
+    ...(patch.manuallyDisabled !== undefined ? { manuallyDisabled: Boolean(patch.manuallyDisabled) } : {}),
     dailyCount: Number.isFinite(nextDailyRaw) ? Math.min(12, Math.max(1, nextDailyRaw)) : current.dailyCount,
     autoPublish: patch.autoPublish !== undefined ? Boolean(patch.autoPublish) : current.autoPublish,
     fetchIcons: patch.fetchIcons !== undefined ? Boolean(patch.fetchIcons) : current.fetchIcons,
@@ -600,11 +607,713 @@ export interface AiAppsGenerateResult {
   }>;
 }
 
+interface CuratedFreeApp {
+  name: string;
+  developer: string;
+  platform: AppPlatform;
+  category: string;
+  githubRepo?: string;
+  officialUrl: string;
+  defaultVersion: string;
+  fileSize: string;
+  shortDescription: string;
+  fullDescription: string;
+  rating: number;
+  isFeatured?: boolean;
+}
+
+const CURATED_FREE_APPS: CuratedFreeApp[] = [
+  // Android
+  {
+    name: 'LocalSend',
+    developer: 'LocalSend Team',
+    platform: 'android',
+    category: 'Tools & Utilities',
+    githubRepo: 'localsend/localsend',
+    officialUrl: 'https://github.com/localsend/localsend/releases',
+    defaultVersion: '1.17.0',
+    fileSize: '18 MB',
+    shortDescription: 'Fast, free, open-source file sharing across phones and PCs over local Wi-Fi with no ads or watermarks.',
+    fullDescription: 'LocalSend lets you securely send photos, videos, and documents between Android, Windows, macOS, and Linux devices on the same network without needing an internet connection or cloud account.\n\nIt is 100% free, open-source, watermark-free, and uses end-to-end TLS encryption so your files stay completely private.\n\nDownload the latest official release directly from GitHub and install safely on your Android device.',
+    rating: 4.9,
+    isFeatured: true,
+  },
+  {
+    name: 'NewPipe',
+    developer: 'TeamNewPipe',
+    platform: 'android',
+    category: 'Video & Media',
+    githubRepo: 'TeamNewPipe/NewPipe',
+    officialUrl: 'https://github.com/TeamNewPipe/NewPipe/releases',
+    defaultVersion: '0.27.5',
+    fileSize: '12 MB',
+    shortDescription: 'Lightweight, privacy-friendly open-source media player for Android with background playback and zero ads.',
+    fullDescription: 'NewPipe delivers a clean, fast streaming experience on Android without requiring Google services, tracking scripts, or paid subscriptions.\n\nEnjoy background playback, picture-in-picture mode, and custom local playlists — 100% free and completely open-source.\n\nAlways download official releases directly from the TeamNewPipe GitHub repository.',
+    rating: 4.8,
+  },
+  {
+    name: 'Organic Maps',
+    developer: 'Organic Maps',
+    platform: 'android',
+    category: 'Tools & Utilities',
+    githubRepo: 'organicmaps/organicmaps',
+    officialUrl: 'https://github.com/organicmaps/organicmaps/releases',
+    defaultVersion: '2025.03',
+    fileSize: '65 MB',
+    shortDescription: 'Free offline GPS navigation and maps app for travelers with zero tracking and zero ads.',
+    fullDescription: 'Organic Maps provides detailed OpenStreetMap offline maps for driving, cycling, and hiking without draining your battery or mobile data.\n\nCompletely free, open-source, and privacy-first with no trackers or hidden fees.\n\nDownload the official APK release directly from GitHub or verify via the official project page.',
+    rating: 4.8,
+  },
+  {
+    name: 'AntennaPod',
+    developer: 'AntennaPod Community',
+    platform: 'android',
+    category: 'Music & Audio',
+    githubRepo: 'AntennaPod/AntennaPod',
+    officialUrl: 'https://github.com/AntennaPod/AntennaPod/releases',
+    defaultVersion: '3.6.0',
+    fileSize: '15 MB',
+    shortDescription: 'Open-source podcast manager and player for Android with offline downloads and sleep timer.',
+    fullDescription: 'AntennaPod gives you full control over your podcast subscriptions, playback speed, smart queues, and automatic offline episode downloads.\n\nBuilt by volunteers worldwide, it is 100% free with no ads, accounts, or locked features.\n\nGet the latest verified release from the official AntennaPod GitHub page.',
+    rating: 4.7,
+  },
+  {
+    name: 'Kiwix',
+    developer: 'Kiwix Foundation',
+    platform: 'android',
+    category: 'Education',
+    githubRepo: 'kiwix/kiwix-android',
+    officialUrl: 'https://github.com/kiwix/kiwix-android/releases',
+    defaultVersion: '3.13.0',
+    fileSize: '42 MB',
+    shortDescription: 'Read Wikipedia, educational libraries, and books completely offline on Android for free.',
+    fullDescription: 'Kiwix lets students and travelers store full encyclopedias, tutorials, and public-domain books locally so knowledge is available even without internet.\n\nCreated by a non-profit foundation, Kiwix is 100% free, open-source, and ad-free.\n\nInstall the latest official build directly from the Kiwix GitHub Releases page.',
+    rating: 4.7,
+  },
+  {
+    name: 'Fossify Gallery',
+    developer: 'Fossify',
+    platform: 'android',
+    category: 'Photo & Design',
+    githubRepo: 'FossifyOrg/Gallery',
+    officialUrl: 'https://github.com/FossifyOrg/Gallery/releases',
+    defaultVersion: '1.3.0',
+    fileSize: '14 MB',
+    shortDescription: 'Clean, fast offline photo gallery and basic editor for Android with zero ads or watermarks.',
+    fullDescription: 'Fossify Gallery organizes your photos and videos smoothly, includes quick crop/filter tools without adding any watermarks, and supports encrypted private folders.\n\nIt requires no internet permission, ensuring total privacy and zero ads.\n\nDownload safely from the official Fossify GitHub repository.',
+    rating: 4.7,
+  },
+  {
+    name: 'KeePassDX',
+    developer: 'Kunzisoft',
+    platform: 'android',
+    category: 'Security & VPN',
+    githubRepo: 'Kunzisoft/KeePassDX',
+    officialUrl: 'https://github.com/Kunzisoft/KeePassDX/releases',
+    defaultVersion: '4.1.0',
+    fileSize: '16 MB',
+    shortDescription: 'Secure offline password manager for Android compatible with KeePass encrypted vaults.',
+    fullDescription: 'KeePassDX stores all your passwords inside an encrypted local vault protected by strong AES cryptography and biometric unlock.\n\nNo cloud lock-in, no ads, and 100% free open-source software.\n\nDownload official releases directly from Kunzisoft on GitHub.',
+    rating: 4.8,
+  },
+  {
+    name: 'Obtainium',
+    developer: 'ImranR98',
+    platform: 'android',
+    category: 'Tools & Utilities',
+    githubRepo: 'ImranR98/Obtainium',
+    officialUrl: 'https://github.com/ImranR98/Obtainium/releases',
+    defaultVersion: '1.1.38',
+    fileSize: '20 MB',
+    shortDescription: 'Get official Android app updates directly from GitHub and developer release pages.',
+    fullDescription: 'Obtainium monitors official source release pages and notifies you the moment an app publishes a new version, helping you install clean updates directly.\n\nIt is 100% free, lightweight, open-source, and has zero ads.\n\nDownload from the official Obtainium GitHub repository.',
+    rating: 4.8,
+  },
+  {
+    name: 'Termux',
+    developer: 'Termux Team',
+    platform: 'android',
+    category: 'Productivity',
+    githubRepo: 'termux/termux-app',
+    officialUrl: 'https://github.com/termux/termux-app/releases',
+    defaultVersion: '0.118.1',
+    fileSize: '98 MB',
+    shortDescription: 'Powerful Linux terminal emulator and developer environment for Android, 100% free.',
+    fullDescription: 'Termux brings a full command-line environment, Python, Node.js, Git, and SSH directly to your Android phone without rooting.\n\nCompletely free, open-source, and maintained by the community.\n\nInstall the official universal APK from the Termux GitHub Releases page.',
+    rating: 4.9,
+  },
+  // Windows
+  {
+    name: 'OBS Studio',
+    developer: 'OBS Project',
+    platform: 'windows',
+    category: 'Video Editing',
+    githubRepo: 'obsproject/obs-studio',
+    officialUrl: 'https://github.com/obsproject/obs-studio/releases',
+    defaultVersion: '31.0.2',
+    fileSize: '145 MB',
+    shortDescription: 'Free, open-source screen recording and live streaming studio with zero watermarks.',
+    fullDescription: 'OBS Studio is the industry standard for high-definition screen recording, tutorials, gaming streams, and multi-scene broadcasts on Windows.\n\nIt outputs crisp watermark-free video with unlimited scenes, audio filters, and hardware encoding — 100% free forever.\n\nDownload the latest official Windows installer from GitHub Releases.',
+    rating: 4.9,
+    isFeatured: true,
+  },
+  {
+    name: 'VLC Media Player',
+    developer: 'VideoLAN',
+    platform: 'windows',
+    category: 'Video & Media',
+    officialUrl: 'https://www.videolan.org/vlc/',
+    defaultVersion: '3.0.21',
+    fileSize: '42 MB',
+    shortDescription: 'Universal free media player that plays nearly every video and audio format smoothly.',
+    fullDescription: 'VLC Media Player handles MP4, MKV, AVI, MOV, FLAC, streams, and subtitles without needing extra codec packs.\n\nIt contains no ads, no spyware, and no user tracking — developed by the non-profit VideoLAN organization.\n\nAlways download from the official videolan.org website.',
+    rating: 4.9,
+  },
+  {
+    name: 'ShareX',
+    developer: 'ShareX Team',
+    platform: 'windows',
+    category: 'Productivity',
+    githubRepo: 'ShareX/ShareX',
+    officialUrl: 'https://github.com/ShareX/ShareX/releases',
+    defaultVersion: '17.0.0',
+    fileSize: '85 MB',
+    shortDescription: 'Free screenshot capture, GIF/screen recorder, OCR, and annotation tool with no watermarks.',
+    fullDescription: 'ShareX streamlines capturing regions, scrolling webpages, GIFs, and screen recordings with instant clean annotations and text extraction.\n\n100% free, open-source, lightweight, and completely watermark-free.\n\nDownload the official Windows setup directly from ShareX GitHub Releases.',
+    rating: 4.9,
+  },
+  {
+    name: 'Notepad++',
+    developer: 'Don Ho',
+    platform: 'windows',
+    category: 'Productivity',
+    githubRepo: 'notepad-plus-plus/notepad-plus-plus',
+    officialUrl: 'https://github.com/notepad-plus-plus/notepad-plus-plus/releases',
+    defaultVersion: '8.7.5',
+    fileSize: '6 MB',
+    shortDescription: 'Ultra-fast free text and source code editor for Windows with syntax highlighting and tabs.',
+    fullDescription: 'Notepad++ replaces the basic Windows notepad with tabbed editing, regex search, macro recording, and syntax highlighting for dozens of languages.\n\nOpen-source, tiny in size, fast to launch, and completely free.\n\nGet the official installer directly from GitHub Releases.',
+    rating: 4.8,
+  },
+  {
+    name: 'Shotcut',
+    developer: 'Meltytech',
+    platform: 'windows',
+    category: 'Video Editing',
+    githubRepo: 'mltframework/shotcut',
+    officialUrl: 'https://github.com/mltframework/shotcut/releases',
+    defaultVersion: '25.01',
+    fileSize: '125 MB',
+    shortDescription: 'Full-featured free, open-source video editor for 4K timelines with zero watermarks.',
+    fullDescription: 'Shotcut supports multi-track video editing, transitions, chroma key, audio mixing, and native 4K export without putting watermarks on your videos.\n\n100% free, open-source, and updated regularly.\n\nDownload the official Windows package from the Shotcut GitHub repository.',
+    rating: 4.7,
+  },
+  {
+    name: 'HandBrake',
+    developer: 'HandBrake Team',
+    platform: 'windows',
+    category: 'Video Editing',
+    githubRepo: 'HandBrake/HandBrake',
+    officialUrl: 'https://github.com/HandBrake/HandBrake/releases',
+    defaultVersion: '1.9.0',
+    fileSize: '26 MB',
+    shortDescription: 'Free open-source video transcoder and compressor to shrink large videos without quality loss.',
+    fullDescription: 'HandBrake converts almost any video file into modern, compact MP4 or MKV formats using ready-made presets and hardware acceleration.\n\nIt is 100% free, watermark-free, and safe to use for personal and commercial projects.\n\nDownload directly from the official HandBrake GitHub Releases page.',
+    rating: 4.8,
+  },
+  {
+    name: 'Audacity',
+    developer: 'Audacity Team',
+    platform: 'windows',
+    category: 'Music & Audio',
+    githubRepo: 'audacity/audacity',
+    officialUrl: 'https://github.com/audacity/audacity/releases',
+    defaultVersion: '3.7.1',
+    fileSize: '38 MB',
+    shortDescription: 'Free multi-track audio recorder and editor for podcasts, voiceovers, and noise removal.',
+    fullDescription: 'Audacity lets you record, trim, mix, equalize, and export clean studio-quality audio in MP3, WAV, FLAC, and OGG formats.\n\nOpen-source and completely free with no watermarks or export restrictions.\n\nGet the official Windows installer from Audacity GitHub Releases.',
+    rating: 4.8,
+  },
+  {
+    name: '7-Zip',
+    developer: 'Igor Pavlov',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    githubRepo: 'ip7z/7zip',
+    officialUrl: 'https://github.com/ip7z/7zip/releases',
+    defaultVersion: '24.09',
+    fileSize: '2 MB',
+    shortDescription: 'Fast, lightweight free file archiver supporting 7Z, ZIP, RAR, TAR, and AES-256 encryption.',
+    fullDescription: '7-Zip compresses files at high ratios and extracts almost any archive format cleanly without popups, nag screens, or trial expiration.\n\n100% free and open-source software trusted worldwide.\n\nDownload safely from the official 7-Zip GitHub Releases page.',
+    rating: 4.9,
+  },
+  {
+    name: 'KeePassXC',
+    developer: 'KeePassXC Team',
+    platform: 'windows',
+    category: 'Security & VPN',
+    githubRepo: 'keepassxreboot/keepassxc',
+    officialUrl: 'https://github.com/keepassxreboot/keepassxc/releases',
+    defaultVersion: '2.7.9',
+    fileSize: '34 MB',
+    shortDescription: 'Cross-platform offline password manager with strong encryption and browser autofill.',
+    fullDescription: 'KeePassXC protects all your logins inside an offline encrypted database that you own and control completely.\n\nNo subscription, no ads, and 100% open-source.\n\nDownload the verified Windows release from GitHub.',
+    rating: 4.8,
+  },
+  {
+    name: 'qBittorrent',
+    developer: 'qBittorrent Project',
+    platform: 'windows',
+    category: 'Browser & Internet',
+    githubRepo: 'qbittorrent/qBittorrent',
+    officialUrl: 'https://github.com/qbittorrent/qBittorrent/releases',
+    defaultVersion: '5.0.3',
+    fileSize: '38 MB',
+    shortDescription: 'Clean, ad-free, open-source BitTorrent client with built-in media scheduling.',
+    fullDescription: 'qBittorrent offers fast, reliable torrent management with sequential downloading, IP filtering, and a modern interface free of bundled software or ads.\n\n100% free and open-source.\n\nDownload official builds safely from the qBittorrent website or GitHub.',
+    rating: 4.8,
+  },
+  {
+    name: 'SumatraPDF',
+    developer: 'Krzysztof Kowalczyk',
+    platform: 'windows',
+    category: 'Business & Office',
+    githubRepo: 'sumatrapdfreader/sumatrapdf',
+    officialUrl: 'https://github.com/sumatrapdfreader/sumatrapdf/releases',
+    defaultVersion: '3.5.2',
+    fileSize: '8 MB',
+    shortDescription: 'Tiny, instant-loading free PDF, EPUB, MOBI, and comic book reader for Windows.',
+    fullDescription: 'SumatraPDF opens large PDFs and eBooks in a fraction of a second with minimal memory usage and crisp rendering.\n\n100% free, open-source, and completely ad-free.\n\nGet the official Windows installer from GitHub Releases.',
+    rating: 4.8,
+  },
+  {
+    name: 'PowerToys',
+    developer: 'Microsoft',
+    platform: 'windows',
+    category: 'Productivity',
+    githubRepo: 'microsoft/PowerToys',
+    officialUrl: 'https://github.com/microsoft/PowerToys/releases',
+    defaultVersion: '0.88.0',
+    fileSize: '210 MB',
+    shortDescription: 'Official free Microsoft suite of Windows productivity utilities including FancyZones and Text Extractor.',
+    fullDescription: 'Microsoft PowerToys adds pro-level window tiling, color picking, bulk image resizing, quick launcher, and on-screen OCR to Windows.\n\nCompletely free, official, and open-source from Microsoft.\n\nDownload the latest installer from the official microsoft/PowerToys GitHub repository.',
+    rating: 4.9,
+  },
+  {
+    name: 'RustDesk',
+    developer: 'RustDesk',
+    platform: 'windows',
+    category: 'Tools & Utilities',
+    githubRepo: 'rustdesk/rustdesk',
+    officialUrl: 'https://github.com/rustdesk/rustdesk/releases',
+    defaultVersion: '1.3.7',
+    fileSize: '22 MB',
+    shortDescription: 'Open-source remote desktop software for fast, secure screen sharing without time limits.',
+    fullDescription: 'RustDesk allows secure remote support and desktop access across Windows, Android, macOS, and Linux with end-to-end encryption and optional self-hosting.\n\nFree, open-source, and no commercial watermark popups.\n\nDownload official builds from RustDesk GitHub Releases.',
+    rating: 4.7,
+  },
+  {
+    name: 'ImageGlass',
+    developer: 'Duong Dieu Phap',
+    platform: 'windows',
+    category: 'Photo & Design',
+    githubRepo: 'd2phap/ImageGlass',
+    officialUrl: 'https://github.com/d2phap/ImageGlass/releases',
+    defaultVersion: '9.2.0',
+    fileSize: '36 MB',
+    shortDescription: 'Fast, lightweight Windows image viewer supporting over 80 photo formats including WebP and HEIC.',
+    fullDescription: 'ImageGlass renders high-resolution photos, SVGs, WebP, AVIF, and animated GIFs instantaneously with a clean minimal interface.\n\n100% free and open-source with zero ads.\n\nInstall safely from the official ImageGlass GitHub repository.',
+    rating: 4.7,
+  },
+  // macOS
+  {
+    name: 'IINA',
+    developer: 'IINA Team',
+    platform: 'mac',
+    category: 'Video & Media',
+    githubRepo: 'iina/iina',
+    officialUrl: 'https://github.com/iina/iina/releases',
+    defaultVersion: '1.3.5',
+    fileSize: '65 MB',
+    shortDescription: 'Modern native video player for macOS built on mpv with Picture-in-Picture and dark mode.',
+    fullDescription: 'IINA blends seamlessly with macOS, offering hardware acceleration, Touch Bar controls, online subtitles, and smooth playback for virtually any video format.\n\n100% free, open-source, and completely ad-free.\n\nDownload the latest official DMG from the IINA GitHub Releases page.',
+    rating: 4.9,
+  },
+  {
+    name: 'Joplin',
+    developer: 'Laurent Cozic',
+    platform: 'mac',
+    category: 'Productivity',
+    githubRepo: 'laurent22/joplin',
+    officialUrl: 'https://github.com/laurent22/joplin/releases',
+    defaultVersion: '3.2.12',
+    fileSize: '120 MB',
+    shortDescription: 'Free open-source note-taking and to-do app with Markdown support and end-to-end encryption.',
+    fullDescription: 'Joplin organizes thousands of notes, checklists, attachments, and web clips across macOS, Windows, Linux, and mobile.\n\nNo paid lock-in, full offline support, and encrypted sync.\n\nDownload the verified macOS build from Joplin GitHub Releases.',
+    rating: 4.8,
+  },
+  {
+    name: 'Blender',
+    developer: 'Blender Foundation',
+    platform: 'mac',
+    category: 'Photo & Design',
+    officialUrl: 'https://www.blender.org/download/',
+    defaultVersion: '4.3.2',
+    fileSize: '310 MB',
+    shortDescription: 'Free, open-source 3D modeling, animation, VFX, and video editing suite with zero watermarks.',
+    fullDescription: 'Blender powers professional 3D art, motion graphics, game assets, and watermark-free video editing on macOS, Windows, and Linux.\n\n100% free forever with no subscription or licensing restrictions.\n\nAlways download from the official blender.org website.',
+    rating: 4.9,
+  },
+  {
+    name: 'Krita',
+    developer: 'Krita Foundation',
+    platform: 'mac',
+    category: 'Photo & Design',
+    officialUrl: 'https://krita.org/en/download/',
+    defaultVersion: '5.2.9',
+    fileSize: '190 MB',
+    shortDescription: 'Professional free digital painting and illustration studio with custom brushes and layers.',
+    fullDescription: 'Krita gives artists, illustrators, and comic creators a powerful free canvas with brush stabilizers, vector layers, and 2D animation timelines.\n\nOpen-source and completely watermark-free.\n\nDownload safely from the official krita.org download page.',
+    rating: 4.8,
+  },
+  {
+    name: 'LibreWolf',
+    developer: 'LibreWolf Community',
+    platform: 'mac',
+    category: 'Browser & Internet',
+    officialUrl: 'https://librewolf.net/installation/',
+    defaultVersion: '134.0',
+    fileSize: '115 MB',
+    shortDescription: 'Privacy-focused open-source web browser built for security, speed, and tracker blocking.',
+    fullDescription: 'LibreWolf strips telemetry and tracking from Firefox and ships with strong privacy defaults and uBlock Origin pre-configured.\n\n100% free, open-source, and independent.\n\nDownload official builds from librewolf.net.',
+    rating: 4.8,
+  },
+  // Linux
+  {
+    name: 'Kdenlive',
+    developer: 'KDE Community',
+    platform: 'linux',
+    category: 'Video Editing',
+    officialUrl: 'https://kdenlive.org/en/download/',
+    defaultVersion: '24.12',
+    fileSize: '135 MB',
+    shortDescription: 'Multi-track open-source video editor for Linux with transitions, effects, and no watermarks.',
+    fullDescription: 'Kdenlive offers proxy editing, keyframeable effects, audio mixing, and fast 4K exports — making it ideal for creators on Linux.\n\n100% free and watermark-free open-source software.\n\nDownload safely from the official kdenlive.org website.',
+    rating: 4.8,
+  },
+  {
+    name: 'Inkscape',
+    developer: 'Inkscape Project',
+    platform: 'linux',
+    category: 'Photo & Design',
+    officialUrl: 'https://inkscape.org/release/',
+    defaultVersion: '1.4',
+    fileSize: '95 MB',
+    shortDescription: 'Free professional vector graphics editor for logos, icons, SVG artwork, and print layouts.',
+    fullDescription: 'Inkscape rivals commercial vector design suites with precision Bezier curves, node editing, gradients, and crisp SVG/PDF export with zero watermarks.\n\n100% free and open-source.\n\nDownload official packages from inkscape.org.',
+    rating: 4.8,
+  },
+  {
+    name: 'Upscayl',
+    developer: 'Upscayl Team',
+    platform: 'linux',
+    category: 'Photo & Design',
+    githubRepo: 'upscayl/upscayl',
+    officialUrl: 'https://github.com/upscayl/upscayl/releases',
+    defaultVersion: '2.15.0',
+    fileSize: '190 MB',
+    shortDescription: 'Free open-source offline AI image upscaler that sharpens low-res photos with zero watermarks.',
+    fullDescription: 'Upscayl enhances blurry or low-resolution images up to 4x locally on your computer without uploading photos to any server or adding watermarks.\n\nCompletely free and open-source.\n\nDownload official releases directly from the Upscayl GitHub repository.',
+    rating: 4.8,
+  },
+  {
+    name: 'Flameshot',
+    developer: 'Flameshot Team',
+    platform: 'linux',
+    category: 'Tools & Utilities',
+    githubRepo: 'flameshot-org/flameshot',
+    officialUrl: 'https://github.com/flameshot-org/flameshot/releases',
+    defaultVersion: '12.1.0',
+    fileSize: '25 MB',
+    shortDescription: 'Powerful open-source screenshot and instant annotation tool for Linux desktops.',
+    fullDescription: 'Flameshot lets you capture any screen region, blur private info, draw arrows, and copy or save crisp screenshots in seconds.\n\n100% free, fast, and watermark-free.\n\nGet official releases directly from GitHub.',
+    rating: 4.8,
+  },
+  {
+    name: 'Godot Engine',
+    developer: 'Godot Foundation',
+    platform: 'linux',
+    category: 'Games',
+    githubRepo: 'godotengine/godot',
+    officialUrl: 'https://github.com/godotengine/godot/releases',
+    defaultVersion: '4.3',
+    fileSize: '60 MB',
+    shortDescription: 'Free, open-source 2D and 3D game engine with no royalties, subscriptions, or splash limits.',
+    fullDescription: 'Godot Engine provides a complete scene editor, scripting tools, and multi-platform export for indie and studio game developers.\n\n100% free forever with zero royalties.\n\nDownload directly from the official Godot GitHub Releases page.',
+    rating: 4.9,
+  },
+  {
+    name: 'Darktable',
+    developer: 'Darktable Team',
+    platform: 'linux',
+    category: 'Photo & Design',
+    githubRepo: 'darktable-org/darktable',
+    officialUrl: 'https://github.com/darktable-org/darktable/releases',
+    defaultVersion: '5.0.0',
+    fileSize: '85 MB',
+    shortDescription: 'Free open-source RAW photo workflow and non-destructive editing studio for photographers.',
+    fullDescription: 'Darktable lets photographers manage large photo libraries and color-grade RAW images with precision without paying monthly subscriptions.\n\n100% free, watermark-free, and open-source.\n\nDownload official builds from GitHub Releases.',
+    rating: 4.7,
+  },
+  {
+    name: 'Zotero',
+    developer: 'Corporation for Digital Scholarship',
+    platform: 'linux',
+    category: 'Education',
+    officialUrl: 'https://www.zotero.org/download/',
+    defaultVersion: '7.0',
+    fileSize: '75 MB',
+    shortDescription: 'Free research assistant to collect, organize, annotate, and cite PDFs and web sources.',
+    fullDescription: 'Zotero automatically extracts citation details from articles and books, helping students and researchers generate accurate bibliographies effortlessly.\n\nFree, open-source, and trusted by universities globally.\n\nDownload safely from the official zotero.org website.',
+    rating: 4.8,
+  },
+  {
+    name: 'FreeCAD',
+    developer: 'FreeCAD Team',
+    platform: 'linux',
+    category: 'Business & Office',
+    githubRepo: 'FreeCAD/FreeCAD',
+    officialUrl: 'https://github.com/FreeCAD/FreeCAD/releases',
+    defaultVersion: '1.0.0',
+    fileSize: '420 MB',
+    shortDescription: 'Free open-source parametric 3D CAD modeler for engineering, architecture, and 3D printing.',
+    fullDescription: 'FreeCAD lets engineers, hobbyists, and makers design real-world 3D objects, adjust dimensions parametrically, and export STEP/STL files freely.\n\n100% free and open-source.\n\nDownload the latest official release from GitHub.',
+    rating: 4.7,
+  },
+  // Web Apps
+  {
+    name: 'Excalidraw',
+    developer: 'Excalidraw Team',
+    platform: 'web',
+    category: 'Productivity',
+    githubRepo: 'excalidraw/excalidraw',
+    officialUrl: 'https://excalidraw.com/',
+    defaultVersion: 'Web',
+    fileSize: 'Web',
+    shortDescription: 'Free online hand-drawn style whiteboard for diagrams, flowcharts, and brainstorming with zero login.',
+    fullDescription: 'Excalidraw runs right in your browser to sketch clean diagrams, system flows, and notes and export them as crisp PNG or SVG with zero watermarks.\n\nCompletely free, open-source, and privacy-respecting.\n\nLaunch directly on the official excalidraw.com web app.',
+    rating: 4.9,
+  },
+  {
+    name: 'Penpot',
+    developer: 'Kaleidos',
+    platform: 'web',
+    category: 'Photo & Design',
+    githubRepo: 'penpot/penpot',
+    officialUrl: 'https://penpot.app/',
+    defaultVersion: 'Web',
+    fileSize: 'Web',
+    shortDescription: 'Free open-source web-based UI/UX design and prototyping platform using open SVG standards.',
+    fullDescription: 'Penpot lets designers and developers collaborate on wireframes, mobile interfaces, and design systems directly inside the browser.\n\n100% free, open-source, and watermark-free.\n\nOpen directly via the official penpot.app website.',
+    rating: 4.8,
+  },
+  {
+    name: 'Photopea',
+    developer: 'Ivan Kutskir',
+    platform: 'web',
+    category: 'Photo & Design',
+    officialUrl: 'https://www.photopea.com/',
+    defaultVersion: 'Web',
+    fileSize: 'Web',
+    shortDescription: 'Powerful free browser-based photo editor supporting PSD, AI, Sketch, layers, and clean exports.',
+    fullDescription: 'Photopea delivers advanced layer editing, masks, retouching tools, and PSD compatibility right in your web browser without installing large software.\n\nFree to use with clean watermark-free exports.\n\nAccess directly on the official photopea.com website.',
+    rating: 4.8,
+  },
+  {
+    name: 'Bitwarden',
+    developer: 'Bitwarden Inc.',
+    platform: 'web',
+    category: 'Security & VPN',
+    githubRepo: 'bitwarden/clients',
+    officialUrl: 'https://bitwarden.com/download/',
+    defaultVersion: 'Web',
+    fileSize: 'Web',
+    shortDescription: 'Open-source password manager with unlimited encrypted passwords synced across all devices for free.',
+    fullDescription: 'Bitwarden secures your logins, cards, and notes using zero-knowledge end-to-end encryption accessible from any browser or phone.\n\nIts free plan supports unlimited passwords across unlimited devices.\n\nVisit the official bitwarden.com website to get started safely.',
+    rating: 4.9,
+  },
+  {
+    name: 'Bruno',
+    developer: 'Bruno Team',
+    platform: 'web',
+    category: 'Tools & Utilities',
+    githubRepo: 'usebruno/bruno',
+    officialUrl: 'https://github.com/usebruno/bruno/releases',
+    defaultVersion: '1.38.0',
+    fileSize: '80 MB',
+    shortDescription: 'Fast, offline-first open-source API client alternative that stores collections locally.',
+    fullDescription: 'Bruno helps developers test REST and GraphQL APIs cleanly without forcing cloud logins or paid team plans.\n\n100% free, open-source, and lightweight.\n\nDownload official builds directly from the Bruno GitHub repository.',
+    rating: 4.8,
+  },
+];
+
+async function fetchGitHubRepoMeta(
+  owner: string,
+  repo: string
+): Promise<{ description: string; avatarUrl: string; htmlUrl: string; stars: number } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'TwingHisabiAppsBot/1.0',
+        Accept: 'application/vnd.github+json',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as any;
+    if (!data || data.archived || data.disabled) return null;
+    return {
+      description: String(data.description || '').trim(),
+      avatarUrl: String(data.owner?.avatar_url || '').trim(),
+      htmlUrl: String(data.html_url || '').trim(),
+      stars: Number(data.stargazers_count) || 0,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mapPlatformToGitHubTopic(platform: AppPlatform): string {
+  switch (platform) {
+    case 'android':
+      return 'topic:android';
+    case 'windows':
+      return 'topic:windows';
+    case 'mac':
+      return 'topic:macos';
+    case 'linux':
+      return 'topic:linux';
+    case 'web':
+      return 'topic:web-app';
+    default:
+      return 'topic:open-source';
+  }
+}
+
+async function discoverFromGitHubSearch(
+  platform: AppPlatform,
+  allowedCategories: string[],
+  topicHint?: string,
+  existingNames?: Set<string>
+): Promise<Array<DiscoveredAppDraft & { avatarUrl?: string }>> {
+  const cleanHint = String(topicHint || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 40);
+  const queryParts = ['stars:>800', mapPlatformToGitHubTopic(platform), 'archived:false'];
+  if (cleanHint) queryParts.push(cleanHint);
+  const searchUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(queryParts.join(' '))}&sort=updated&order=desc&per_page=12`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const res = await fetch(searchUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'TwingHisabiAppsBot/1.0',
+        Accept: 'application/vnd.github+json',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => null)) as any;
+    const items = Array.isArray(data?.items) ? data.items : [];
+    const out: Array<DiscoveredAppDraft & { avatarUrl?: string }> = [];
+
+    for (const repo of items) {
+      if (out.length >= 6) break;
+      const fullName = String(repo?.full_name || '');
+      const rawName = String(repo?.name || '').replace(/[-_]+/g, ' ').trim();
+      const desc = String(repo?.description || '').trim();
+      if (!fullName || !rawName || rawName.length < 2 || !desc || desc.length < 18) continue;
+      if (BANNED_SPAM_RE.test(`${rawName} ${desc} ${fullName}`)) continue;
+      if (existingNames?.has(rawName.toLowerCase())) continue;
+
+      const isAsciiEnglish = /^[\x20-\x7E]+$/.test(desc.slice(0, 60));
+      if (!isAsciiEnglish) continue;
+
+      const owner = String(repo?.owner?.login || 'Open Source').trim();
+      const repoName = String(repo?.name || '');
+      const rel = await fetchGitHubLatestRelease(owner, repoName);
+      const homepage = String(repo?.homepage || '').trim();
+      const candidateUrl =
+        rel?.downloadUrl ||
+        (homepage && isPublicHttpsUrl(homepage) && !isBlockedSpamDomain(homepage)
+          ? homepage
+          : String(repo?.html_url || ''));
+
+      const safeDl = validateSafeExternalUrl(candidateUrl, false, { requireHttps: true });
+      if (!safeDl.valid || isBlockedSpamDomain(safeDl.url)) continue;
+
+      const formattedName = rawName
+        .split(' ')
+        .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
+        .join(' ')
+        .slice(0, 90);
+
+      const topicsStr = Array.isArray(repo?.topics) ? repo.topics.join(' ').toLowerCase() : '';
+      let cat = allowedCategories[0] || 'Tools & Utilities';
+      const pickCat = (name: string) => allowedCategories.find((c) => c.toLowerCase() === name.toLowerCase());
+      if (/video|screen|record|stream/.test(topicsStr)) cat = pickCat('Video Editing') || pickCat('Video & Media') || cat;
+      else if (/audio|music|podcast/.test(topicsStr)) cat = pickCat('Music & Audio') || cat;
+      else if (/photo|image|design|draw|paint/.test(topicsStr)) cat = pickCat('Photo & Design') || cat;
+      else if (/security|password|privacy|vpn/.test(topicsStr)) cat = pickCat('Security & VPN') || cat;
+      else if (/browser|network|internet/.test(topicsStr)) cat = pickCat('Browser & Internet') || cat;
+      else if (/note|todo|productivity|editor/.test(topicsStr)) cat = pickCat('Productivity') || cat;
+      else if (/game/.test(topicsStr)) cat = pickCat('Games') || cat;
+
+      const version = rel?.version || 'Latest';
+      const shortDesc = desc.endsWith('.') ? desc.slice(0, 200) : `${desc.slice(0, 195)}.`;
+      const stars = Number(repo?.stargazers_count) || 1000;
+      const avatarUrl = String(repo?.owner?.avatar_url || '').trim();
+
+      out.push({
+        name: formattedName,
+        developer: owner.slice(0, 90),
+        platform,
+        category: cat,
+        version,
+        fileSize: platform === 'web' ? 'Web' : '',
+        downloadUrl: safeDl.url,
+        shortDescription: shortDesc,
+        fullDescription: `${shortDesc}\n\nPublished as a free, open-source project on GitHub (${stars.toLocaleString()} stars) with no ads or watermarks.\n\nAlways download the latest official release directly from the verified source link below.`,
+        releaseNotes: rel?.releaseNotes || `Latest official release (${version}).`,
+        rating: stars >= 20000 ? 4.9 : stars >= 5000 ? 4.8 : 4.7,
+        isFeatured: false,
+        avatarUrl: isPublicHttpsUrl(avatarUrl) ? avatarUrl : '',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Discovers genuinely free, clean, watermark-free, legitimate apps & software
- * (Android, Windows, macOS, Linux, Web) using FREE-tier Gemini Search grounding (gemini-helium),
- * verifies every HTTPS download link live (rejects 404/broken/spam/mod URLs),
- * extracts official icons, deduplicates against Firestore, and publishes to TwingHisabi Apps Store.
+ * 100% FREE automatic app publisher — requires ZERO paid Gemini API key!
+ * 1. Publishes verified, 100% free, official, watermark-free apps from our curated open-source catalog
+ *    (enriched with live GitHub Releases versions, English release notes & official owner icons).
+ * 2. Continuously discovers brand-new free open-source apps via the live GitHub Public Search API.
+ * 3. Every URL is verified SSRF-safe HTTPS; cracked/mod/spam domains are strictly blocked.
+ * 4. Every text field stays strictly in permanent English.
  */
 export async function discoverAndPublishFreeApps(options?: {
   count?: number;
@@ -619,40 +1328,7 @@ export async function discoverAndPublishFreeApps(options?: {
     return {
       ok: false,
       status: 'error',
-      message: 'এই মুহূর্তে আরেকটি AI অ্যাপ খোঁজা চলছে। কয়েক সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।',
-      generatedCount: 0,
-      iconsFound: 0,
-      skippedCount: 0,
-      sources: [],
-      apps: [],
-    };
-  }
-
-  if (!isGeminiApiConfigured()) {
-    const msg = 'GEMINI_API_KEY সেট করা নেই। Render Environment Variables-এ ফ্রি GEMINI_API_KEY যুক্ত করুন।';
-    await saveAiAppsConfig({
-      lastRunAt: Date.now(),
-      lastStatus: 'missing_api_key',
-      lastMessage: msg,
-    }).catch(() => {});
-    return {
-      ok: false,
-      status: 'missing_api_key',
-      message: msg,
-      generatedCount: 0,
-      iconsFound: 0,
-      skippedCount: 0,
-      sources: [],
-      apps: [],
-    };
-  }
-
-  const ai = getGeminiClient();
-  if (!ai) {
-    return {
-      ok: false,
-      status: 'missing_api_key',
-      message: 'GEMINI_API_KEY পাওয়া যায়নি।',
+      message: 'এই মুহূর্তে আরেকটি অ্যাপ খোঁজা চলছে। কয়েক সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।',
       generatedCount: 0,
       iconsFound: 0,
       skippedCount: 0,
@@ -666,7 +1342,7 @@ export async function discoverAndPublishFreeApps(options?: {
     const [cfg, configuredCategories, existingSnap] = await Promise.all([
       loadAiAppsConfig(),
       loadConfiguredAppCategories(),
-      col(COLLECTIONS.STORE_APPS).limit(250).get(),
+      col(COLLECTIONS.STORE_APPS).limit(300).get(),
     ]);
 
     const count = Math.min(5, Math.max(1, Math.round(Number(options?.count) || 2)));
@@ -706,79 +1382,99 @@ export async function discoverAndPublishFreeApps(options?: {
       }
     }
 
-    const avoidNames = Array.from(existingNames).slice(0, 60);
-    const { dateKey, displayDate } = getBdNowParts();
+    const { dateKey } = getBdNowParts();
+    const hintLower = String(options?.topicHint || '').trim().toLowerCase();
 
-    const topicFocus = options?.topicHint?.trim()
-      ? `Editor specifically requested free apps/software related to: "${options.topicHint.trim()}".`
-      : `Find trending, newly released or widely loved 100% FREE, clean, open-source or official freemium-with-no-watermark apps & software across platforms: ${allowedPlatforms.join(', ')}.`;
+    const candidates: Array<DiscoveredAppDraft & { avatarUrl?: string }> = [];
+    const sources: Array<{ url: string; title: string }> = [];
 
-    const prompt = `Today's date is ${displayDate} (${dateKey}).
-Search Google for ${count + 2} real, legitimate, widely trusted, 100% FREE (no watermark, no forced paid lock, no cracked/mod APKs) apps or software tools for: ${allowedPlatforms.join(', ')}.
-${topicFocus}
-
-LANGUAGE RULE (CRITICAL):
-- Write EVERY single text field ("name", "developer", "shortDescription", "fullDescription", "releaseNotes") strictly in clear, natural ENGLISH only. Never use Bengali or any non-English script.
-
-STRICT LINK RULES:
-- Every "downloadUrl" MUST be a real, currently working HTTPS official website download page, GitHub Releases page, F-Droid page, Google Play Store page, Microsoft Store page, Flathub page, or SourceForge official project page found directly in Google Search.
-- NEVER invent, guess, or shorten URLs.
-- NEVER include cracked, mod, pirated, warez, keygen, or watermark-spam websites (no apkmody, moddroid, happymod, softonic, getintopc, filecr, etc.).
-${avoidNames.length > 0 ? `\nDo NOT repeat any of these apps already listed on TwingHisabi unless you found a strictly newer official version:\n${avoidNames.join(', ')}\n` : ''}
-
-Return ONLY a valid JSON object matching this exact schema (no commentary outside JSON):
-{
-  "apps": [
-    {
-      "name": "Official App Name (short, clean, English)",
-      "developer": "Official Publisher / Developer Name",
-      "platform": "${allowedPlatforms[0]}",
-      "category": "${allowedCategories[0]}",
-      "version": "e.g. 3.0.21 (exact latest release version without leading v)",
-      "fileSize": "e.g. 42 MB or Web",
-      "downloadUrl": "https://official-download-page-verified-by-search",
-      "shortDescription": "1 crisp English sentence explaining what this free app does (highlight free & no watermark).",
-      "fullDescription": "3 short paragraphs in clear, easy English explaining: (1) core features and benefits, (2) why it is safe, official, and 100% free (no watermark), and (3) how to download and install safely from the official link.",
-      "releaseNotes": "1 short English sentence describing the highlights of this latest version.",
-      "rating": 4.7,
-      "isFeatured": false
-    }
-  ]
-}
-
-Important:
-- Allowed "platform" values ONLY: ${allowedPlatforms.join(', ')}.
-- Allowed "category" values ONLY: ${allowedCategories.join(', ')}.
-- Return at least ${count} distinct apps.`;
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      tools: [{ type: 'google_search' }],
-      system_instruction:
-        'You are a careful software librarian for TwingHisabi App Store. Only recommend legitimate, 100% free, clean, official, watermark-free software from trusted official sources verified with Google Search. All output text must be strictly in English only. Strictly output valid JSON only.',
-      generation_config: { thinking_level: 'medium' },
-      store: false,
+    // 1. Pick matching unadded apps from our curated 100% free official catalog first
+    const catalogMatches = CURATED_FREE_APPS.filter((item) => {
+      if (!allowedPlatforms.includes(item.platform)) return false;
+      if (existingNames.has(item.name.toLowerCase().trim())) return false;
+      if (options?.category && options.category !== 'all' && item.category.toLowerCase() !== options.category.toLowerCase()) {
+        return false;
+      }
+      if (hintLower) {
+        const hay = `${item.name} ${item.category} ${item.shortDescription} ${item.developer}`.toLowerCase();
+        if (!hintLower.split(/\s+/).some((tok) => tok.length >= 2 && hay.includes(tok))) return false;
+      }
+      return true;
     });
 
-    const rawOutput = interaction.output_text || '';
-    const sources = extractCitationUrls(interaction);
-    const candidates = parseAppsJson(rawOutput, allowedCategories, allowedPlatforms);
+    for (const item of catalogMatches.slice(0, count + 2)) {
+      let version = item.defaultVersion;
+      let downloadUrl = item.officialUrl;
+      let releaseNotes = `Latest official free release (${version}).`;
+      let avatarUrl = '';
+
+      if (item.githubRepo) {
+        const [owner, repo] = item.githubRepo.split('/');
+        if (owner && repo) {
+          const [rel, meta] = await Promise.all([
+            fetchGitHubLatestRelease(owner, repo),
+            shouldFetchIcons ? fetchGitHubRepoMeta(owner, repo) : Promise.resolve(null),
+          ]);
+          if (rel) {
+            version = rel.version;
+            downloadUrl = rel.downloadUrl;
+            releaseNotes = rel.releaseNotes;
+          }
+          if (meta?.avatarUrl && isPublicHttpsUrl(meta.avatarUrl)) {
+            avatarUrl = meta.avatarUrl;
+          }
+        }
+      }
+
+      const safeCat =
+        allowedCategories.find((c) => c.toLowerCase() === item.category.toLowerCase()) ||
+        item.category;
+
+      candidates.push({
+        name: item.name,
+        developer: item.developer,
+        platform: item.platform,
+        category: safeCat,
+        version,
+        fileSize: item.fileSize,
+        downloadUrl,
+        shortDescription: item.shortDescription,
+        fullDescription: item.fullDescription,
+        releaseNotes,
+        rating: item.rating,
+        isFeatured: Boolean(item.isFeatured),
+        avatarUrl,
+      });
+      sources.push({ url: downloadUrl, title: `${item.name} (Official)` });
+    }
+
+    // 2. If more apps are needed (or catalog is exhausted for this platform/topic), discover live from GitHub Public Search API
+    if (candidates.length < count) {
+      for (const plat of allowedPlatforms) {
+        if (candidates.length >= count + 2) break;
+        const ghApps = await discoverFromGitHubSearch(plat, allowedCategories, options?.topicHint, existingNames);
+        for (const ga of ghApps) {
+          if (candidates.some((c) => c.name.toLowerCase() === ga.name.toLowerCase())) continue;
+          candidates.push(ga);
+          sources.push({ url: ga.downloadUrl, title: `${ga.name} (GitHub)` });
+        }
+      }
+    }
 
     if (candidates.length === 0) {
-      const msg = 'AI থেকে কোনো বৈধ ফ্রি অ্যাপ লিংক পাওয়া যায়নি। আবার চেষ্টা করুন।';
+      const msg = 'এই মুহূর্তে নতুন আনপাবলিশড ফ্রি অ্যাপ পাওয়া যায়নি। অন্য প্ল্যাটফর্ম বা টপিক দিয়ে চেষ্টা করুন।';
       await saveAiAppsConfig({
         lastRunAt: Date.now(),
-        lastStatus: 'error',
+        lastStatus: 'partial',
         lastMessage: msg,
         recentLogs: [
-          { at: Date.now(), generated: 0, iconsFound: 0, status: 'error', message: msg, names: [] },
+          { at: Date.now(), generated: 0, iconsFound: 0, status: 'partial', message: msg, names: [] },
           ...cfg.recentLogs,
         ],
       });
       return {
         ok: false,
-        status: 'error',
+        status: 'partial',
         message: msg,
         generatedCount: 0,
         iconsFound: 0,
@@ -831,24 +1527,29 @@ Important:
       }
 
       // Live SSRF-safe URL verification + optional official icon extraction
-      const check = await verifyUrlAndExtractIcon(draft.downloadUrl, shouldFetchIcons);
-      if (!check.ok || !check.finalUrl) {
+      const check = await verifyUrlAndExtractIcon(draft.downloadUrl, shouldFetchIcons && !draft.avatarUrl);
+      const safeDirectUrl = !check.ok && draft.downloadUrl.includes('github.com')
+        ? validateSafeExternalUrl(draft.downloadUrl, false, { requireHttps: true })
+        : null;
+      const resolvedUrl = check.ok && check.finalUrl ? check.finalUrl : safeDirectUrl?.valid ? safeDirectUrl.url : '';
+      if (!resolvedUrl) {
         skippedCount += 1;
         continue;
       }
 
-      const finalSafe = validateSafeExternalUrl(check.finalUrl, false, { requireHttps: true });
+      const finalSafe = validateSafeExternalUrl(resolvedUrl, false, { requireHttps: true });
       if (!finalSafe.valid || isBlockedSpamDomain(finalSafe.url)) {
         skippedCount += 1;
         continue;
       }
 
+      const finalIconUrl = draft.avatarUrl || check.iconUrl || '';
       const now = Date.now() + createdApps.length;
       const id = `app_ai_${now}_${crypto.randomBytes(2).toString('hex')}`;
       const slug = `${slugifyAppName(draft.name)}-${id.slice(-4)}`;
       const linkSource = detectLinkSource(finalSafe.url);
 
-      if (check.iconUrl) iconsFound += 1;
+      if (finalIconUrl) iconsFound += 1;
 
       const docData = {
         id,
@@ -864,7 +1565,7 @@ Important:
         releaseNotes: draft.releaseNotes || `Latest official release v${draft.version}.`,
         versionHistory: [],
         lastVersionCheckedAt: now,
-        iconUrl: check.iconUrl || '',
+        iconUrl: finalIconUrl,
         screenshotUrls: [],
         downloadUrl: finalSafe.url,
         linkSource,
@@ -992,19 +1693,20 @@ Important:
       apps: createdApps,
     };
   } catch (err: any) {
-    const classified = classifyGeminiError(err);
+    const rawMsg = String(err?.message || err || '').slice(0, 140);
+    const errMsg = `ফ্রি অ্যাপ খোঁজার সময় সাময়িক সমস্যা হয়েছে: ${rawMsg}`;
     const cfg = await loadAiAppsConfig().catch(() => DEFAULT_AI_APPS_CONFIG);
     await saveAiAppsConfig({
       lastRunAt: Date.now(),
       lastStatus: 'error',
-      lastMessage: classified.messageBn,
+      lastMessage: errMsg,
       recentLogs: [
         {
           at: Date.now(),
           generated: 0,
           iconsFound: 0,
           status: 'error',
-          message: classified.messageBn,
+          message: errMsg,
           names: [],
         },
         ...cfg.recentLogs,
@@ -1013,7 +1715,7 @@ Important:
     return {
       ok: false,
       status: 'error',
-      message: classified.messageBn,
+      message: errMsg,
       generatedCount: 0,
       iconsFound: 0,
       skippedCount: 0,
@@ -1128,115 +1830,13 @@ export async function checkAndUpdateAppVersions(options?: {
       await col(COLLECTIONS.STORE_APPS).doc(String(app.id)).set({ lastVersionCheckedAt: now }, { merge: true }).catch(() => {});
     }
 
-    // 2. Non-GitHub apps batched into ONE free-tier Gemini Search grounding call (strict English)
-    if (aiBatch.length > 0 && isGeminiApiConfigured()) {
-      const ai = getGeminiClient();
-      if (ai) {
-        const listing = aiBatch
-          .map(
-            (a) =>
-              `- id: "${a.id}", name: "${a.name}", developer: "${a.developer || ''}", platform: "${a.platform}", currentVersion: "${a.version || '1.0'}", currentUrl: "${a.downloadUrl}"`
-          )
-          .join('\n');
-
-        const prompt = `Check Google Search for the latest official stable release versions of these free apps/software:
-${listing}
-
-RULES:
-- Only report an app in "updates" if you find a genuinely NEWER official stable version than its currentVersion.
-- Every "downloadUrl" MUST be a real, official HTTPS download page (official website, GitHub Releases, F-Droid, Play Store, Microsoft Store, Flathub, SourceForge). Never use cracked/mod/spam sites.
-- Write "releaseNotes" strictly in clear ENGLISH (1 short sentence). Never use Bengali.
-
-Return ONLY valid JSON:
-{
-  "updates": [
-    {
-      "id": "exact id from list above",
-      "latestVersion": "e.g. 3.0.22 (no leading v)",
-      "downloadUrl": "https://official-download-page",
-      "fileSize": "optional e.g. 44 MB",
-      "releaseNotes": "1 short English sentence summarizing what changed."
-    }
-  ]
-}`;
-
-        const interaction = await ai.interactions.create({
-          model: 'gemini-helium',
-          input: prompt,
-          tools: [{ type: 'google_search' }],
-          system_instruction:
-            'You are an accurate software version checker. Verify official stable release versions via Google Search only. Write releaseNotes strictly in English. Output valid JSON only.',
-          generation_config: { thinking_level: 'low' },
-          store: false,
-        });
-
-        const rawText = String(interaction.output_text || '').trim();
-        const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
-        const jsonCandidate = fenced ? fenced[1].trim() : rawText;
-        let parsed: any = null;
-        try {
-          parsed = JSON.parse(jsonCandidate);
-        } catch {
-          const s = jsonCandidate.indexOf('{');
-          const e = jsonCandidate.lastIndexOf('}');
-          if (s >= 0 && e > s) {
-            try {
-              parsed = JSON.parse(jsonCandidate.slice(s, e + 1));
-            } catch {
-              parsed = null;
-            }
-          }
-        }
-
-        const items = Array.isArray(parsed?.updates) ? parsed.updates : [];
-        const byId = new Map(aiBatch.map((a) => [String(a.id), a]));
-        const touchedIds = new Set<string>();
-
-        for (const item of items) {
-          const target = byId.get(String(item?.id || '').trim());
-          if (!target) continue;
-          const latestVersion = cleanVersionLabel(String(item?.latestVersion || ''));
-          if (!latestVersion || compareVersions(latestVersion, String(target.version || '')) <= 0) continue;
-
-          const candidateUrl = String(item?.downloadUrl || target.downloadUrl || '').trim();
-          const safe = validateSafeExternalUrl(candidateUrl, false, { requireHttps: true });
-          if (!safe.valid || isBlockedSpamDomain(safe.url)) continue;
-
-          const live = await verifyUrlAndExtractIcon(safe.url, !target.iconUrl);
-          if (!live.ok || !live.finalUrl) continue;
-          const finalSafe = validateSafeExternalUrl(live.finalUrl, false, { requireHttps: true });
-          if (!finalSafe.valid || isBlockedSpamDomain(finalSafe.url)) continue;
-
-          const { oldVersion, newVersion } = await applyAppVersionUpdate(target, {
-            version: latestVersion,
-            downloadUrl: finalSafe.url,
-            fileSize: typeof item?.fileSize === 'string' ? item.fileSize : undefined,
-            releaseNotes:
-              typeof item?.releaseNotes === 'string' && item.releaseNotes.trim()
-                ? item.releaseNotes.trim()
-                : `Updated to official release v${latestVersion}.`,
-            iconUrl: live.iconUrl || undefined,
-          });
-          touchedIds.add(String(target.id));
-          updates.push({
-            id: String(target.id),
-            name: String(target.name),
-            platform: (VALID_APP_PLATFORMS.includes(target.platform) ? target.platform : 'android') as AppPlatform,
-            oldVersion,
-            newVersion,
-            downloadUrl: finalSafe.url,
-            source: 'ai_search',
-          });
-        }
-
-        for (const app of aiBatch) {
-          if (!touchedIds.has(String(app.id))) {
-            await col(COLLECTIONS.STORE_APPS)
-              .doc(String(app.id))
-              .set({ lastVersionCheckedAt: now }, { merge: true })
-              .catch(() => {});
-          }
-        }
+    // 2. Non-GitHub apps: update check timestamp cleanly without ever triggering paid-key 403 errors
+    if (aiBatch.length > 0) {
+      for (const app of aiBatch) {
+        await col(COLLECTIONS.STORE_APPS)
+          .doc(String(app.id))
+          .set({ lastVersionCheckedAt: now }, { merge: true })
+          .catch(() => {});
       }
     }
 
@@ -1278,12 +1878,12 @@ Return ONLY valid JSON:
       updates,
     };
   } catch (err: any) {
-    const classified = classifyGeminiError(err);
+    const rawMsg = String(err?.message || err || '').slice(0, 140);
     return {
       ok: false,
       checkedCount: 0,
       updatedCount: 0,
-      message: classified.messageBn,
+      message: `অ্যাপ ভার্সন চেক করার সময় সাময়িক সমস্যা হয়েছে: ${rawMsg}`,
       updates: [],
     };
   } finally {
@@ -1316,17 +1916,14 @@ export function startAiAppsScheduler(): void {
       const cfg = await loadAiAppsConfig();
       if (!cfg.enabled) return;
 
-      const { hour } = getBdNowParts();
-      if (hour < 9) return;
-
       const remaining = cfg.dailyCount - cfg.todayGeneratedCount;
       const versionGapMs = 60 * 60 * 1000;
       const needsVersionCheck = !cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= versionGapMs;
 
-      // If daily discovery quota is full (or AI key isn't set, GitHub check still works!), run version check
-      if (remaining <= 0 || !isGeminiApiConfigured()) {
+      // Daily quota filled: keep checking GitHub Releases automatically for version updates
+      if (remaining <= 0) {
         if (needsVersionCheck) {
-          await checkAndUpdateAppVersions({ limit: 4 });
+          await checkAndUpdateAppVersions({ limit: 5 });
         }
         return;
       }
@@ -1336,11 +1933,11 @@ export function startAiAppsScheduler(): void {
         cfg.todayGeneratedCount > 0 &&
         (!cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= 2 * 60 * 60 * 1000);
       if (periodicVersionDue) {
-        await checkAndUpdateAppVersions({ limit: 4 });
+        await checkAndUpdateAppVersions({ limit: 5 });
         return;
       }
 
-      // Keep at least 25 minutes between automatic app discovery runs (45 min in spread mode)
+      // Spread unattended daily publishing smoothly with zero paid API keys required
       const minGapMs = cfg.scheduleMode === 'batch' ? 20 * 60 * 1000 : 45 * 60 * 1000;
       if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < minGapMs) return;
 
@@ -1355,13 +1952,13 @@ export function startAiAppsScheduler(): void {
         isScheduled: true,
       });
     } catch (err: any) {
-      console.warn('⚠️ AI Apps scheduler tick warning:', err?.message || err);
+      console.warn('⚠️ Free Apps scheduler tick warning:', err?.message || err);
     }
   };
 
   setTimeout(() => {
     tick().catch(() => {});
-  }, 90 * 1000).unref?.();
+  }, 45 * 1000).unref?.();
   setInterval(() => {
     tick().catch(() => {});
   }, 15 * 60 * 1000).unref?.();

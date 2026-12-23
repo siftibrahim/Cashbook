@@ -90,12 +90,11 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [geminiReady, setGeminiReady] = useState<boolean>(true);
   const [config, setConfig] = useState<AiNewsConfigState>(() => {
     const q = buildDefaultQuotas(FALLBACK_CATEGORIES);
     const total = Object.values(q).reduce((a, b) => a + b, 0);
     return {
-      enabled: false,
+      enabled: true,
       dailyCount: total,
       autoPublish: true,
       generateImages: true,
@@ -134,7 +133,6 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
       const data = await res.json();
       if (res.ok && data.config) {
         setConfig(data.config);
-        setGeminiReady(Boolean(data.geminiKeyConfigured));
       }
     } catch {
       // silent
@@ -171,8 +169,7 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'সংরক্ষণ করা যায়নি।');
       setConfig(data.config);
-      setGeminiReady(Boolean(data.geminiKeyConfigured));
-      onShowToast(data.message || '✅ AI অটো-নিউজ সেটিংস সেভ হয়েছে!');
+      onShowToast(data.message || '✅ অটো-নিউজ সেটিংস সেভ হয়েছে!');
     } catch (err: any) {
       onShowToast(`⚠️ ${err?.message || 'সেটিংস সেভ করতে সমস্যা হয়েছে।'}`);
     } finally {
@@ -209,7 +206,6 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
       });
       const data = await res.json();
       if (data.config) setConfig(data.config);
-      if (typeof data.geminiKeyConfigured === 'boolean') setGeminiReady(data.geminiKeyConfigured);
       if (!res.ok || !data.ok) {
         onShowToast(`⚠️ ${data?.message || data?.error || 'AI নিউজ তৈরি করতে সমস্যা হয়েছে।'}`);
         return;
@@ -282,16 +278,12 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
         </div>
       </div>
 
-      {!geminiReady && (
-        <div className="mx-4 sm:mx-5 mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-200">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <div>
-            অটোমেটিক নিউজ চালু করতে Render-এর Environment Variables-এ ফ্রি AI কী যুক্ত করুন।
-          </div>
-        </div>
-      )}
+      <div className="mx-4 sm:mx-5 mt-4 p-2.5 sm:p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2 text-xs text-emerald-200 font-semibold">
+        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <span>১০০% ফ্রি · পেইড API কী লাগে না · অনুমতি ছাড়াই প্রতিদিন অটো-পাবলিশ সক্রিয়</span>
+      </div>
 
-      {config.lastMessage && (config.lastStatus === 'error' || config.lastStatus === 'partial' || config.lastStatus === 'missing_api_key') && (
+      {config.lastMessage && (config.lastStatus === 'error' || config.lastStatus === 'partial') && (
         <div className="mx-4 sm:mx-5 mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2.5 text-xs text-rose-200">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
           <div className="break-words min-w-0">{config.lastMessage}</div>

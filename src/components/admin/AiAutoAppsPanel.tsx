@@ -69,10 +69,9 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
-  const [geminiReady, setGeminiReady] = useState(true);
   const [expanded, setExpanded] = useState(true);
   const [config, setConfig] = useState<AiAppsConfigState>({
-    enabled: false,
+    enabled: true,
     dailyCount: 5,
     autoPublish: true,
     fetchIcons: true,
@@ -134,7 +133,6 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
       const data = await res.json();
       if (res.ok && data.config) {
         setConfig(data.config);
-        setGeminiReady(Boolean(data.geminiKeyConfigured));
       }
     } catch {
       // silent
@@ -167,8 +165,7 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'সংরক্ষণ করা যায়নি।');
       setConfig(data.config);
-      setGeminiReady(Boolean(data.geminiKeyConfigured));
-      onShowToast(data.message || '✅ AI অটো-অ্যাপ সেটিংস সেভ হয়েছে!');
+      onShowToast(data.message || '✅ অটো-অ্যাপ সেটিংস সেভ হয়েছে!');
     } catch (err: any) {
       onShowToast(`⚠️ ${err?.message || 'সেটিংস সেভ করতে সমস্যা হয়েছে।'}`);
     } finally {
@@ -206,7 +203,6 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
       });
       const data = await res.json();
       if (data.config) setConfig(data.config);
-      if (typeof data.geminiKeyConfigured === 'boolean') setGeminiReady(data.geminiKeyConfigured);
       if (!res.ok || !data.ok) {
         onShowToast(`⚠️ ${data?.message || data?.error || 'নতুন অ্যাপ খোঁজা যায়নি।'}`);
         return;
@@ -237,7 +233,6 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
       });
       const data = await res.json();
       if (data.config) setConfig(data.config);
-      if (typeof data.geminiKeyConfigured === 'boolean') setGeminiReady(data.geminiKeyConfigured);
       if (!res.ok || !data.ok) {
         onShowToast(`⚠️ ${data?.message || data?.error || 'ভার্সন চেক করা যায়নি।'}`);
         return;
@@ -310,16 +305,12 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
         </div>
       </div>
 
-      {!geminiReady && (
-        <div className="mx-4 sm:mx-5 mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-200">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <div>
-            অটোমেটিক অ্যাপ পাবলিশ চালু করতে Render-এর Environment Variables-এ ফ্রি AI কী যুক্ত করুন।
-          </div>
-        </div>
-      )}
+      <div className="mx-4 sm:mx-5 mt-4 p-2.5 sm:p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2 text-xs text-emerald-200 font-semibold">
+        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <span>১০০% ফ্রি · পেইড API কী লাগে না · অনুমতি ছাড়াই প্রতিদিন অটো-পাবলিশ সক্রিয়</span>
+      </div>
 
-      {config.lastMessage && (config.lastStatus === 'error' || config.lastStatus === 'partial' || config.lastStatus === 'missing_api_key') && (
+      {config.lastMessage && (config.lastStatus === 'error' || config.lastStatus === 'partial') && (
         <div className="mx-4 sm:mx-5 mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2.5 text-xs text-rose-200">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
           <div className="break-words min-w-0">{config.lastMessage}</div>

@@ -3917,6 +3917,7 @@ router.get('/apps/ai-config', requireSuperAdmin, async (_req: AuthenticatedReque
     return res.json({
       ok: true,
       config,
+      freeModeReady: true,
       geminiKeyConfigured: isGeminiApiConfigured(),
     });
   } catch (err: any) {
@@ -3929,7 +3930,9 @@ router.put('/apps/ai-config', requireSuperAdmin, async (req: AuthenticatedReques
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const prev = await loadAiAppsConfig();
     const config = await saveAiAppsConfig({
-      ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+      ...(body.enabled !== undefined
+        ? { enabled: Boolean(body.enabled), manuallyDisabled: !Boolean(body.enabled) }
+        : {}),
       ...(body.dailyCount !== undefined ? { dailyCount: Number(body.dailyCount) } : {}),
       ...(body.autoPublish !== undefined ? { autoPublish: Boolean(body.autoPublish) } : {}),
       ...(body.fetchIcons !== undefined ? { fetchIcons: Boolean(body.fetchIcons) } : {}),
@@ -3939,8 +3942,7 @@ router.put('/apps/ai-config', requireSuperAdmin, async (req: AuthenticatedReques
         : {}),
     });
     const justEnabled = !prev.enabled && config.enabled;
-    const triggeredNow =
-      justEnabled && isGeminiApiConfigured() && config.todayGeneratedCount < config.dailyCount;
+    const triggeredNow = justEnabled && config.todayGeneratedCount < config.dailyCount;
     if (triggeredNow) {
       setImmediate(() => {
         discoverAndPublishFreeApps({
@@ -3949,18 +3951,19 @@ router.put('/apps/ai-config', requireSuperAdmin, async (req: AuthenticatedReques
           autoPublish: config.autoPublish,
           fetchIcons: config.fetchIcons,
           isScheduled: true,
-        }).catch((e) => console.warn('⚠️ Immediate AI App run warning:', e?.message || e));
+        }).catch((e) => console.warn('⚠️ Immediate Free App run warning:', e?.message || e));
       });
     }
     return res.json({
       ok: true,
       config,
+      freeModeReady: true,
       geminiKeyConfigured: isGeminiApiConfigured(),
       message: config.enabled
         ? triggeredNow
-          ? `✅ AI অটো-অ্যাপ চালু হয়েছে! প্রথম ফ্রি অ্যাপটি এখনই ব্যাকগ্রাউন্ডে খোঁজা হচ্ছে (১ মিনিটের মধ্যে দেখা যাবে)।`
-          : `✅ AI অটো-অ্যাপ চালু হয়েছে! প্রতিদিন ${config.dailyCount}টি ফ্রি ও অফিসিয়াল অ্যাপ স্বয়ংক্রিয়ভাবে যোগ হবে।`
-        : '⏸️ AI অটো-অ্যাপ সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+          ? `✅ ১০০% ফ্রি অটো-অ্যাপ চালু হয়েছে! প্রথম অ্যাপটি এখনই ব্যাকগ্রাউন্ডে যোগ হচ্ছে (১ মিনিটের মধ্যে দেখা যাবে)।`
+          : `✅ ১০০% ফ্রি অটো-অ্যাপ চালু হয়েছে! প্রতিদিন ${config.dailyCount}টি ফ্রি ও অফিসিয়াল অ্যাপ স্বয়ংক্রিয়ভাবে যোগ হবে।`
+        : '⏸️ অটো-অ্যাপ সাময়িকভাবে বন্ধ রাখা হয়েছে।',
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'AI অ্যাপ সেটিংস সংরক্ষণ করতে সমস্যা হয়েছে।' });
@@ -4260,6 +4263,7 @@ router.get('/news/ai-config', requireSuperAdmin, async (_req: AuthenticatedReque
     return res.json({
       ok: true,
       config,
+      freeModeReady: true,
       geminiKeyConfigured: isGeminiApiConfigured(),
     });
   } catch (err: any) {
@@ -4272,7 +4276,9 @@ router.put('/news/ai-config', requireSuperAdmin, async (req: AuthenticatedReques
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const prev = await loadAiNewsConfig();
     const config = await saveAiNewsConfig({
-      ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+      ...(body.enabled !== undefined
+        ? { enabled: Boolean(body.enabled), manuallyDisabled: !Boolean(body.enabled) }
+        : {}),
       ...(body.autoPublish !== undefined ? { autoPublish: Boolean(body.autoPublish) } : {}),
       ...(body.generateImages !== undefined ? { generateImages: Boolean(body.generateImages) } : {}),
       ...(body.categoryQuotas && typeof body.categoryQuotas === 'object' ? { categoryQuotas: body.categoryQuotas } : {}),
@@ -4281,8 +4287,7 @@ router.put('/news/ai-config', requireSuperAdmin, async (req: AuthenticatedReques
         : {}),
     });
     const justEnabled = !prev.enabled && config.enabled;
-    const triggeredNow =
-      justEnabled && isGeminiApiConfigured() && config.todayGeneratedCount < config.dailyCount;
+    const triggeredNow = justEnabled && config.todayGeneratedCount < config.dailyCount;
     if (triggeredNow) {
       setImmediate(() => {
         generateAndPublishViralNews({
@@ -4291,18 +4296,19 @@ router.put('/news/ai-config', requireSuperAdmin, async (req: AuthenticatedReques
           autoPublish: config.autoPublish,
           generateImages: config.generateImages,
           isScheduled: true,
-        }).catch((e) => console.warn('⚠️ Immediate AI News run warning:', e?.message || e));
+        }).catch((e) => console.warn('⚠️ Immediate Free News run warning:', e?.message || e));
       });
     }
     return res.json({
       ok: true,
       config,
+      freeModeReady: true,
       geminiKeyConfigured: isGeminiApiConfigured(),
       message: config.enabled
         ? triggeredNow
-          ? `✅ AI অটো-নিউজ চালু হয়েছে! প্রথম খবরটি এখনই ব্যাকগ্রাউন্ডে তৈরি হচ্ছে (১ মিনিটের মধ্যে দেখা যাবে)।`
-          : `✅ AI অটো-নিউজ চালু হয়েছে! প্রতিদিন মোট ${config.dailyCount}টি সংবাদ সব ক্যাটাগরিতে স্বয়ংক্রিয়ভাবে তৈরি হবে।`
-        : '⏸️ AI অটো-নিউজ সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+          ? `✅ ১০০% ফ্রি অটো-নিউজ চালু হয়েছে! প্রথম খবরটি এখনই ব্যাকগ্রাউন্ডে তৈরি হচ্ছে (১ মিনিটের মধ্যে দেখা যাবে)।`
+          : `✅ ১০০% ফ্রি অটো-নিউজ চালু হয়েছে! প্রতিদিন মোট ${config.dailyCount}টি সংবাদ সব ক্যাটাগরিতে স্বয়ংক্রিয়ভাবে প্রকাশ হবে।`
+        : '⏸️ অটো-নিউজ সাময়িকভাবে বন্ধ রাখা হয়েছে।',
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'AI সেটিংস সংরক্ষণ করতে সমস্যা হয়েছে।' });
