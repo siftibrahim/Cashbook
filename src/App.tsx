@@ -132,7 +132,7 @@ import { NetworkStatusBanner } from './components/animations/NetworkStatusBanner
 import { AnimatedToastContainer } from './components/animations/AnimatedToastContainer';
 import { CelebrationOverlay, CelebrationData } from './components/animations/CelebrationOverlay';
 
-export const App: React.FC = () => {
+export const App: React.FC<{ embeddedInUnifiedShell?: boolean }> = ({ embeddedInUnifiedShell = false }) => {
   const [store, setStore] = useState<StoreProfile>(() => {
     const token = getAuthToken();
     const user = getStoredUser();
@@ -2703,7 +2703,7 @@ export const App: React.FC = () => {
   // Unauthenticated TWING Hisabi Merchant: Show TWING Hisabi AuthScreen
   if (!isLoggedIn) {
     return (
-      <div className="w-full h-full min-h-[100dvh] flex flex-col items-center justify-start p-0 text-slate-100 font-sans antialiased overflow-y-auto smooth-scroll-container selection:bg-teal-500 selection:text-white bg-[#030712]">
+      <div className="w-full min-h-full flex flex-col items-center justify-start p-0 text-slate-100 font-sans antialiased selection:bg-teal-500 selection:text-white bg-[#030712]">
         {/* Animated Toast Notifications */}
         <AnimatedToastContainer
           toasts={toasts}
@@ -2737,7 +2737,11 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="w-full h-full min-h-full flex flex-col items-center justify-start p-0 text-slate-800 font-sans antialiased overflow-hidden selection:bg-teal-500 selection:text-white bg-[#004D40]">
+    <div
+      className={`w-full flex flex-col items-center justify-start p-0 text-slate-800 font-sans antialiased overflow-hidden selection:bg-teal-500 selection:text-white bg-[#004D40] ${
+        embeddedInUnifiedShell ? 'h-[calc(100dvh-98px)] min-h-[420px]' : 'h-full min-h-full'
+      }`}
+    >
       {/* Animated Toast Notifications */}
       <AnimatedToastContainer
         toasts={toasts}
@@ -2839,6 +2843,7 @@ export const App: React.FC = () => {
               smsBalance={userSmsBalance}
               isFieldOfficer={isFieldOfficer}
               officerName={currentUser?.name}
+              hideBackToPortal={embeddedInUnifiedShell}
             />
 
             {/* Everything below Header is zoomed slightly for clear, modern legibility */}

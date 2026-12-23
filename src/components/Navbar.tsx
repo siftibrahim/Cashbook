@@ -44,6 +44,7 @@ interface NavbarProps {
   smsBalance?: number;
   isFieldOfficer?: boolean;
   officerName?: string;
+  hideBackToPortal?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -58,6 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   smsBalance,
   isFieldOfficer = false,
   officerName,
+  hideBackToPortal = false,
 }) => {
   const [platformCfg, setPlatformCfg] = useState<PlatformControlConfig>(() => getActivePlatformConfig());
   const biz = getBusinessProfile(store.businessType, platformCfg);
@@ -219,16 +221,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {/* Back to Main Public Portal Button */}
-          <a
-            href="/news"
-            id="nav-back-home-btn"
-            title="মূল পেজে ফিরুন (নিউজ / অ্যাপ স্টোর / ডাউনলোডার)"
-            aria-label="মূল পেজে ফিরুন"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/10 text-emerald-200 hover:text-white flex items-center justify-center transition"
-          >
-            <Home className="w-4.5 h-4.5" />
-          </a>
+          {/* Back to Main Public Portal Button (hidden inside unified single-window header) */}
+          {!hideBackToPortal && (
+            <a
+              href="/news"
+              id="nav-back-home-btn"
+              title="মূল পেজে ফিরুন (নিউজ / অ্যাপ স্টোর / ডাউনলোডার)"
+              aria-label="মূল পেজে ফিরুন"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/10 text-emerald-200 hover:text-white flex items-center justify-center transition"
+            >
+              <Home className="w-4.5 h-4.5" />
+            </a>
+          )}
 
           {/* Notifications Button */}
           {onOpenNotifications && (
@@ -323,47 +327,49 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Menu Options List */}
               <div className="mt-4 space-y-2">
-                {/* Back to Main Public Portal Card */}
-                <div className="p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
-                  <a
-                    href="/news"
-                    id="drawer-back-home-btn"
-                    className="w-full px-2.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 hover:text-white flex items-center justify-between transition"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <ArrowLeft className="w-4 h-4 text-emerald-300 shrink-0" />
-                      <div>
-                        <span className="text-xs font-black block leading-tight">
-                          মূল পেজে ফিরুন
-                        </span>
-                        <span className="text-[10px] text-emerald-200/80 block">
-                          লগআউট না করেই নিউজ ও টুলসে যান
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-emerald-300 shrink-0" />
-                  </a>
-                  <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
+                {/* Back to Main Public Portal Card (hidden inside unified single-window header) */}
+                {!hideBackToPortal && (
+                  <div className="p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 space-y-2">
                     <a
                       href="/news"
-                      className="text-center py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 border border-white/5 transition"
+                      id="drawer-back-home-btn"
+                      className="w-full px-2.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 hover:text-white flex items-center justify-between transition"
                     >
-                      নিউজ
+                      <div className="flex items-center gap-2.5">
+                        <ArrowLeft className="w-4 h-4 text-emerald-300 shrink-0" />
+                        <div>
+                          <span className="text-xs font-black block leading-tight">
+                            মূল পেজে ফিরুন
+                          </span>
+                          <span className="text-[10px] text-emerald-200/80 block">
+                            লগআউট না করেই নিউজ ও টুলসে যান
+                          </span>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-emerald-300 shrink-0" />
                     </a>
-                    <a
-                      href="/apps"
-                      className="text-center py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 border border-white/5 transition"
-                    >
-                      অ্যাপ স্টোর
-                    </a>
-                    <a
-                      href="/downloader"
-                      className="text-center py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 border border-white/5 transition"
-                    >
-                      ডাউনলোডার
-                    </a>
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
+                      <a
+                        href="/news"
+                        className="text-center py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 border border-white/5 transition"
+                      >
+                        নিউজ
+                      </a>
+                      <a
+                        href="/apps"
+                        className="text-center py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 border border-white/5 transition"
+                      >
+                        অ্যাপ স্টোর
+                      </a>
+                      <a
+                        href="/downloader"
+                        className="text-center py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-200 hover:text-emerald-300 border border-white/5 transition"
+                      >
+                        ডাউনলোডার
+                      </a>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* 📱 PWA Install Button */}
                 <PWAInstallButton

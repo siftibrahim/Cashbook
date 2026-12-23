@@ -796,33 +796,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const isSuperAdminIdent = isSuperAdminIdentifier(identifier);
 
   return (
-    <div className="flex-1 w-full min-h-[100dvh] overflow-y-auto smooth-scroll-container flex flex-col justify-start lg:justify-center items-center p-3.5 sm:p-6 lg:p-8 py-4 sm:py-6 bg-[#030712] text-slate-100 selection:bg-emerald-500 selection:text-white">
-      {/* Top Bar: Return to Public Main Portal */}
-      <div className="w-full max-w-md lg:max-w-5xl xl:max-w-6xl mb-4 flex items-center justify-between gap-2">
-        <a
-          href="/news"
-          id="auth-back-home-btn"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 hover:border-emerald-500/50 text-slate-100 hover:text-emerald-300 text-xs font-bold transition shadow-sm"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>মূল পেজে ফিরুন</span>
-        </a>
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold">
-          <a
-            href="/apps"
-            className="px-2.5 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition"
-          >
-            অ্যাপ স্টোর
-          </a>
-          <a
-            href="/downloader"
-            className="px-2.5 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition"
-          >
-            ডাউনলোডার
-          </a>
-        </div>
-      </div>
-
+    <div className="w-full flex flex-col justify-start lg:justify-center items-center p-3.5 sm:p-6 lg:p-8 py-5 sm:py-8 bg-[#030712] text-slate-100 selection:bg-emerald-500 selection:text-white">
       <div className="w-full max-w-md lg:max-w-5xl xl:max-w-6xl my-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-center">
         {/* Left Column for Large Displays (Desktop / Laptop / Monitor) */}
         <div className="hidden lg:flex lg:col-span-5 xl:col-span-6 flex-col justify-center space-y-6 pr-2">

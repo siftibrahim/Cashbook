@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
   Briefcase,
@@ -33,6 +33,8 @@ import { trackPageVisit } from '../../utils/visitorTracker';
 
 type Lang = 'bn' | 'en';
 type LegalModalType = 'privacy' | 'terms' | 'dmca' | null;
+
+const BusinessPlatformApp = lazy(() => import('../../App.tsx'));
 
 interface PublicDownloaderConfig {
   siteName: string;
@@ -153,11 +155,14 @@ export const TwingSaveApp: React.FC = () => {
       return 'en';
     }
   });
-  const [viewMode, setViewMode] = useState<'downloader' | 'apps' | 'news'>(() => {
+  const [viewMode, setViewMode] = useState<'downloader' | 'apps' | 'news' | 'business'>(() => {
     if (typeof window === 'undefined') return 'downloader';
     const p = window.location.pathname.toLowerCase();
     if (p.startsWith('/apps')) return 'apps';
     if (p.startsWith('/news')) return 'news';
+    if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
+      return 'business';
+    }
     return 'downloader';
   });
   const [platform, setPlatform] = useState<DownloaderPlatform>(() =>
@@ -220,14 +225,25 @@ export const TwingSaveApp: React.FC = () => {
       return;
     }
 
-    const targetPath = viewMode === 'apps' ? '/apps' : getPathForPlatform(platform, isSubdomain);
+    const targetPath =
+      viewMode === 'apps'
+        ? '/apps'
+        : viewMode === 'business'
+        ? businessHref
+        : getPathForPlatform(platform, isSubdomain);
     const fullUrl =
       typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://twinghisabi.site${targetPath}`;
     const nextTitle =
-      viewMode === 'apps' ? 'TwingHisabi Apps: Free Android & PC Software Store' : titles[platform];
+      viewMode === 'apps'
+        ? 'TwingHisabi Apps: Free Android & PC Software Store'
+        : viewMode === 'business'
+        ? 'TwingHisabi – টুইংহিসাবি | বাকি খাতা, POS, সমিতি ও গার্মেন্টস ওভারটাইম সফটওয়্যার'
+        : titles[platform];
     const nextDesc =
       viewMode === 'apps'
         ? 'Browse and download verified Android APKs, Windows software, Mac tools, and web apps via direct external links on TwingHisabi.'
+        : viewMode === 'business'
+        ? 'TwingHisabi (টুইংহিসাবি): শপিং মল ও সুপারশপ POS, বাকি খাতা, থার্মাল/A4 মেমো, সমিতি ঋণ-কিস্তি, ফার্মেসি, সার্ভিস সেন্টার ও গার্মেন্টস ওভারটাইম হিসাবের পূর্ণাঙ্গ ডিজিটাল সফটওয়্যার।'
         : descriptions[platform];
 
     document.title = nextTitle;
@@ -244,6 +260,24 @@ export const TwingSaveApp: React.FC = () => {
     setMeta('link[rel="canonical"]', 'href', fullUrl);
   }, [platform, viewMode, isSubdomain]);
 
+  const scrollPageToTop = () => {
+    try {
+      const rootEl = document.getElementById('root');
+      if (rootEl) rootEl.scrollTop = 0;
+    } catch {
+      // ignore
+    }
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  };
+
+  useEffect(() => {
+    scrollPageToTop();
+  }, [viewMode]);
+
   const handleOpenAppsStore = () => {
     setViewMode('apps');
     setErrorMsg('');
@@ -253,7 +287,7 @@ export const TwingSaveApp: React.FC = () => {
       }
     }
     trackPageVisit('twingsave', '/apps');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollPageToTop();
   };
 
   const handleOpenNewsPortal = () => {
@@ -265,7 +299,7 @@ export const TwingSaveApp: React.FC = () => {
       }
     }
     trackPageVisit('twingsave', '/news');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollPageToTop();
   };
 
   const handleSelectPlatform = (next: DownloaderPlatform) => {
@@ -279,7 +313,19 @@ export const TwingSaveApp: React.FC = () => {
       }
     }
     trackPageVisit('twingsave', targetPath);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollPageToTop();
+  };
+
+  const handleOpenBusinessPlatform = () => {
+    setViewMode('business');
+    setErrorMsg('');
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      if (window.location.pathname !== businessHref) {
+        window.history.pushState({}, '', businessHref);
+      }
+    }
+    trackPageVisit('twinghisabi', businessHref);
+    scrollPageToTop();
   };
 
   useEffect(() => {
@@ -289,6 +335,8 @@ export const TwingSaveApp: React.FC = () => {
         setViewMode('apps');
       } else if (p.startsWith('/news')) {
         setViewMode('news');
+      } else if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
+        setViewMode('business');
       } else {
         setViewMode('downloader');
         setPlatform(getInitialPlatformFromPath(window.location.pathname));
@@ -440,8 +488,7 @@ export const TwingSaveApp: React.FC = () => {
   );
 
   const canUsePopupAd = Boolean(
-    isSubdomain &&
-      (result || viewMode === 'apps') &&
+    (result || viewMode === 'apps') &&
       config?.adsEnabled &&
       config.adNetwork !== 'none' &&
       config.downloadInterstitialEnabled !== false &&
@@ -679,14 +726,14 @@ export const TwingSaveApp: React.FC = () => {
           aria-label="Main menu"
           className="bg-[#1e293b] border-t border-slate-700/80"
         >
-          <div className="max-w-7xl mx-auto px-2 sm:px-6 h-[42px] flex items-center gap-1 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="max-w-7xl mx-auto px-1.5 sm:px-6 h-[42px] flex items-center justify-between sm:justify-start gap-0.5 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <a
               href="/news"
               onClick={(e) => {
                 e.preventDefault();
                 handleOpenNewsPortal();
               }}
-              className={`h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                 viewMode === 'news'
                   ? 'border-[#ef4444] text-white bg-white/5'
                   : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
@@ -702,14 +749,14 @@ export const TwingSaveApp: React.FC = () => {
                 e.preventDefault();
                 handleOpenAppsStore();
               }}
-              className={`h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                 viewMode === 'apps'
                   ? 'border-amber-400 text-white bg-white/5'
                   : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
               <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-              <span>{lang === 'bn' ? 'অ্যাপ স্টোর' : 'Apps'}</span>
+              <span>{lang === 'bn' ? 'অ্যাপস' : 'Apps'}</span>
             </a>
 
             <a
@@ -718,7 +765,7 @@ export const TwingSaveApp: React.FC = () => {
                 e.preventDefault();
                 handleSelectPlatform('all');
               }}
-              className={`h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                 viewMode === 'downloader'
                   ? 'border-teal-400 text-white bg-white/5'
                   : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
@@ -731,18 +778,40 @@ export const TwingSaveApp: React.FC = () => {
             <a
               href={businessHref}
               id="nav-business-platform-btn"
+              onClick={(e) => {
+                e.preventDefault();
+                handleOpenBusinessPlatform();
+              }}
               title={lang === 'bn' ? 'TwingHisabi হিসাবি ও ব্যবসা সফটওয়্যার' : 'TwingHisabi Business & Accounting Software'}
-              className="h-full px-3 sm:px-4 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 border-transparent text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                viewMode === 'business'
+                  ? 'border-emerald-400 text-white bg-emerald-500/15'
+                  : 'border-transparent text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10'
+              }`}
             >
               <Briefcase className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
-              <span>Business Platform</span>
+              <span className="hidden min-[430px]:inline">Business Platform</span>
+              <span className="min-[430px]:hidden">Business</span>
             </a>
           </div>
         </nav>
       </header>
 
-      <main className="flex-1">
-        {viewMode === 'news' ? (
+      <main className="flex-1 w-full flex flex-col">
+        {viewMode === 'business' ? (
+          <div className="flex-1 w-full bg-[#030712]">
+            <Suspense
+              fallback={
+                <div className="w-full min-h-[60vh] flex flex-col items-center justify-center gap-3 text-emerald-300 bg-[#030712]">
+                  <Loader2 className="w-8 h-8 animate-spin" />
+                  <span className="text-sm font-bold">TwingHisabi Business Platform লোড হচ্ছে...</span>
+                </div>
+              }
+            >
+              <BusinessPlatformApp embeddedInUnifiedShell />
+            </Suspense>
+          </div>
+        ) : viewMode === 'news' ? (
           <NewsPortalView
             isStandalone={isSubdomain}
             adConfig={
@@ -1213,7 +1282,7 @@ export const TwingSaveApp: React.FC = () => {
         )}
 
         {/* Wide 468x60 Display Banner — shown on tablet/desktop only so mobile never overflows horizontally */}
-        {config?.adsEnabled && config.adNetwork !== 'none' && config.wideBannerHtml && (
+        {viewMode !== 'business' && config?.adsEnabled && config.adNetwork !== 'none' && config.wideBannerHtml && (
           <div className="hidden sm:block max-w-4xl mx-auto px-4 sm:px-6">
             <SafeAdSlot
               slotKey="wide"
@@ -1229,7 +1298,7 @@ export const TwingSaveApp: React.FC = () => {
         )}
 
         {/* Ad Slot 3 — Bottom 300x250 Medium Rectangle above footer (auto-collapses to 0px when no ad loads) */}
-        {config?.adsEnabled && config.adNetwork !== 'none' && config.bottomBannerHtml && (
+        {viewMode !== 'business' && config?.adsEnabled && config.adNetwork !== 'none' && config.bottomBannerHtml && (
           <div className="max-w-4xl mx-auto px-4 sm:px-6">
             <SafeAdSlot
               slotKey="bottom"
@@ -1246,6 +1315,7 @@ export const TwingSaveApp: React.FC = () => {
       </main>
 
       {/* Unified SEO Footer — helps Google discover all tools, news, apps & Business Platform */}
+      {viewMode !== 'business' && (
       <footer className="bg-[#0f172a] text-slate-300 py-8 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
           <div>
@@ -1290,7 +1360,14 @@ export const TwingSaveApp: React.FC = () => {
           <span aria-hidden="true">·</span>
           <a href="/features" className="hover:text-emerald-300">{lang === 'bn' ? 'ব্যবসায়িক হিসাবি সফটওয়্যার' : 'Business Accounting Software'}</a>
           <span aria-hidden="true">·</span>
-          <a href={businessHref} className="text-emerald-400 hover:underline font-semibold">
+          <a
+            href={businessHref}
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenBusinessPlatform();
+            }}
+            className="text-emerald-400 hover:underline font-semibold cursor-pointer"
+          >
             Business Platform
           </a>
         </div>
@@ -1298,6 +1375,7 @@ export const TwingSaveApp: React.FC = () => {
           © {new Date().getFullYear()} {brandName} (twinghisabi.site). All rights reserved. Not affiliated with Facebook, TikTok, or Instagram.
         </div>
       </footer>
+      )}
 
       {/* Single pre-loaded 300x250 popup ad container: stays hidden off-screen until ready & user taps Save */}
       {canUsePopupAd && (

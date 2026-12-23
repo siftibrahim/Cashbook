@@ -82,6 +82,11 @@ import {
   loadAiNewsConfig,
   saveAiNewsConfig,
 } from '../services/aiNewsAutoService';
+import {
+  discoverAndPublishFreeApps,
+  loadAiAppsConfig,
+  saveAiAppsConfig,
+} from '../services/aiAppsAutoService';
 import { isGeminiApiConfigured } from '../utils/geminiClient';
 
 const router = Router();
@@ -3901,6 +3906,86 @@ router.put('/apps/countdown', requireSuperAdmin, async (req: AuthenticatedReques
     return res.json({ ok: true, countdownSec: sec, message: `✅ অ্যাড কাউন্টডাউন ${sec} সেকেন্ড সেট করা হয়েছে!` });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'কাউন্টডাউন সেভ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+// Super Admin AI Auto-App Publisher config & instant discovery trigger
+router.get('/apps/ai-config', requireSuperAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const config = await loadAiAppsConfig();
+    return res.json({
+      ok: true,
+      config,
+      geminiKeyConfigured: isGeminiApiConfigured(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'AI অ্যাপ কনফিগ লোড করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.put('/apps/ai-config', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const config = await saveAiAppsConfig({
+      ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+      ...(body.dailyCount !== undefined ? { dailyCount: Number(body.dailyCount) } : {}),
+      ...(body.autoPublish !== undefined ? { autoPublish: Boolean(body.autoPublish) } : {}),
+      ...(body.fetchIcons !== undefined ? { fetchIcons: Boolean(body.fetchIcons) } : {}),
+      ...(Array.isArray(body.platforms) ? { platforms: body.platforms } : {}),
+      ...(body.scheduleMode === 'batch' || body.scheduleMode === 'spread'
+        ? { scheduleMode: body.scheduleMode }
+        : {}),
+    });
+    return res.json({
+      ok: true,
+      config,
+      geminiKeyConfigured: isGeminiApiConfigured(),
+      message: config.enabled
+        ? `✅ AI অটো-অ্যাপ চালু হয়েছে! প্রতিদিন ${config.dailyCount}টি ফ্রি ও অফিসিয়াল অ্যাপ স্বয়ংক্রিয়ভাবে যোগ হবে।`
+        : '⏸️ AI অটো-অ্যাপ সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'AI অ্যাপ সেটিংস সংরক্ষণ করতে সমস্যা হয়েছে।' });
+  }
+});
+
+router.post('/apps/ai-generate', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const count = Math.min(5, Math.max(1, Number(body.count) || 2));
+    const result = await discoverAndPublishFreeApps({
+      count,
+      platform: typeof body.platform === 'string' ? (body.platform as any) : 'all',
+      category: typeof body.category === 'string' ? body.category : undefined,
+      topicHint: typeof body.topicHint === 'string' ? body.topicHint.slice(0, 160) : undefined,
+      autoPublish: body.autoPublish !== undefined ? Boolean(body.autoPublish) : undefined,
+      fetchIcons: body.fetchIcons !== undefined ? Boolean(body.fetchIcons) : undefined,
+      isScheduled: false,
+    });
+    const config = await loadAiAppsConfig();
+    if (!result.ok) {
+      return res.status(result.status === 'missing_api_key' ? 400 : 502).json({
+        ...result,
+        config,
+        geminiKeyConfigured: isGeminiApiConfigured(),
+      });
+    }
+    await recordAdminAuditLog({
+      adminEmail: req.user?.email || 'super_admin',
+      action: 'AI_GENERATE_APPS',
+      targetEntity: 'StoreApp',
+      targetId: result.apps[0]?.id || 'batch',
+      targetName: `${result.generatedCount} Free Official Apps`,
+      details: `AI দিয়ে ${result.generatedCount}টি ফ্রি অ্যাপ যোগ (${result.iconsFound}টি আইকনসহ)`,
+    }).catch(() => {});
+    return res.json({
+      ...result,
+      config,
+      geminiKeyConfigured: isGeminiApiConfigured(),
+    });
+  } catch (err: any) {
+    console.error('Admin POST /apps/ai-generate error:', err);
+    return res.status(500).json({ error: err?.message || 'AI অ্যাপ খুঁজতে সমস্যা হয়েছে।' });
   }
 });
 

@@ -57,8 +57,8 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
 
   const useCrossOriginAdHost = Boolean(effectiveFrameBaseUrl);
   const useInlineNative = !useCrossOriginAdHost && isStandalone && renderMode === 'inline-native';
-  const useSameOriginFrame = !useCrossOriginAdHost && isStandalone && renderMode === 'iframe';
-  const useOpaqueUrlFrame = !useCrossOriginAdHost && !isStandalone && !useInlineNative && useUrlFrameOpaque;
+  const useSameOriginFrame = !useCrossOriginAdHost && !useInlineNative;
+  const useOpaqueUrlFrame = !useCrossOriginAdHost && !isStandalone && !useInlineNative && !useSameOriginFrame && useUrlFrameOpaque;
   const frameSrc = `${effectiveFrameBaseUrl}/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`;
 
   // Listen for live visibility & height messages from /api/downloader/ad-frame

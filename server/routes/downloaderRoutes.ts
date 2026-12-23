@@ -1529,6 +1529,10 @@ router.get('/ad-frame', async (req: Request, res: Response) => {
             if (r.height > bestH) bestH = r.height;
           }
         }
+        if (!hasVisibleAd && root.children.length > 0 && root.scrollHeight >= 52) {
+          hasVisibleAd = true;
+          bestH = Math.max(bestH, root.scrollHeight);
+        }
         var h = hasVisibleAd ? Math.min(Math.max(Math.ceil(bestH), minH), 640) : 0;
         if (hasVisibleAd !== lastReady || Math.abs(h - lastHeight) > 6) {
           lastReady = hasVisibleAd;

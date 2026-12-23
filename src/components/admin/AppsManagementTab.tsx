@@ -25,8 +25,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { adminApi } from '../../services/apiService';
+import { adminApi, getAuthToken } from '../../services/apiService';
 import type { StoreAppAdminItem, StoreAppPlatform } from '../../types/adminTypes';
+import { AiAutoAppsPanel } from './AiAutoAppsPanel';
 
 interface AppsManagementTabProps {
   onShowToast: (msg: string) => void;
@@ -210,6 +211,13 @@ const AdminAppIcon: React.FC<{ iconUrl?: string; name: string }> = ({ iconUrl, n
 };
 
 export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToast }) => {
+  const getAuthHeaders = (): Record<string, string> => {
+    const token = getAuthToken() || '';
+    return {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  };
   const [apps, setApps] = useState<StoreAppAdminItem[]>([]);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -777,6 +785,14 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
           </div>
         ))}
       </div>
+
+      {/* AI Automatic Free App Publisher */}
+      <AiAutoAppsPanel
+        availableCategories={allAvailableCategories}
+        getAuthHeaders={getAuthHeaders}
+        onShowToast={onShowToast}
+        onAppsGenerated={loadApps}
+      />
 
       {/* Category Manager Card */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">

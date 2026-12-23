@@ -370,14 +370,48 @@ export function transformHtmlForSaveSubdomain(
       '@type': 'Organization',
       '@id': `${origin}/#organization`,
       name: 'TwingHisabi',
-      alternateName: ['TwingHisabi Video Downloader', 'TwingHisabi নিউজ', 'TwingHisabi Apps', SAVE_HOST_DEFAULT],
+      alternateName: ['TwingHisabi – টুইংহিসাবি', 'TwingHisabi Business Software', 'TwingHisabi নিউজ', 'TwingHisabi Apps', SAVE_HOST_DEFAULT],
       url: `${origin}/`,
+      email: 'twinginfobd@gmail.com',
+      telephone: '+8801306908115',
+      description:
+        'TwingHisabi (টুইংহিসাবি) হলো বাংলাদেশের দোকানদার, শপিং মল, ফার্মেসি, ডিলার, সার্ভিস সেন্টার, সমিতি/এনজিও এবং গার্মেন্টস কর্মীদের জন্য তৈরি আধুনিক ডিজিটাল হিসাব, বাকি খাতা, POS, কিস্তি ও ওভারটাইম ব্যবস্থাপনা সফটওয়্যার। পাশাপাশি রয়েছে বাংলা নিউজ পোর্টাল, অ্যাপ স্টোর ও ফ্রি ভিডিও ডাউনলোডার।',
       logo: {
         '@type': 'ImageObject',
         url: `${origin}/icon-512.png`,
         width: 512,
         height: 512,
-        caption: 'TwingHisabi — News, Apps, Video Downloader & Business Platform',
+        caption: 'TwingHisabi — Business Accounting Software, News, Apps & Video Downloader',
+      },
+      image: `${origin}/icon-512.png`,
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': `${origin}/#business-software`,
+      name: 'TwingHisabi – টুইংহিসাবি Business Accounting Software',
+      alternateName: ['TwingHisabi', 'টুইংহিসাবি', 'Twing Hisabi'],
+      url: `${origin}/`,
+      image: `${origin}/icon-512.png`,
+      applicationCategory: 'BusinessApplication',
+      applicationSubCategory: 'Accounting, POS, Baki Khata, Somity Microfinance, Garments Overtime Payroll',
+      operatingSystem: 'Web, Android, iOS, Desktop (PWA)',
+      inLanguage: ['bn-BD', 'en'],
+      description:
+        'TwingHisabi (টুইংহিসাবি) ব্যবসা হিসাব সফটওয়্যারে রয়েছে ৭টি বিশেষায়িত মোড: শপিং মল ও সুপারশপ POS, মুদি ও সাধারণ দোকানের বাকি খাতা, ফার্মেসি (ব্যাচ ও মেয়াদ), হার্ডওয়্যার/ডিলার পাইকারি, মোবাইল/ইলেকট্রনিক্স সার্ভিসিং (IMEI ও ওয়ারেন্টি), সমিতি/এনজিও ঋণ-কিস্তি ও মাঠকর্মী নিয়ন্ত্রণ এবং গার্মেন্টস ওভারটাইম ও বেতন হিসাব।',
+      featureList: [
+        'Shopping Mall & Supershop Enterprise POS (Barcode price-tag, Hold bill, Return/Exchange, VAT, Loyalty Points)',
+        'Digital Baki Khata, Daily Cashbook & Profit-Loss Reports',
+        'A4 Invoice & 58mm/80mm Thermal Bluetooth Receipt Printing',
+        'Somity / NGO Microfinance Loan-Savings & Field Officer Portal',
+        'Bangladesh Labor Law Garments Overtime (OT) & Salary Calculator',
+        'Pharmacy Batch/Expiry & Electronics Service IMEI/Warranty Tracking',
+        'Super Admin Verified SMS Tagada Reminders & Messenger-style Live Support',
+      ],
+      publisher: { '@id': `${origin}/#organization` },
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'BDT',
       },
     },
     {
@@ -618,8 +652,9 @@ export function transformHtmlForSaveSubdomain(
         </ol>
         <h2>Frequently Asked Questions</h2>
         ${meta.faqs.map((f) => `<h3>${f.q}</h3><p>${f.a}</p>`).join('')}
-        <h2>TwingHisabi Tools &amp; Business Platform</h2>
+        <h2>TwingHisabi Tools &amp; Business Accounting Software (টুইংহিসাবি)</h2>
         <p>Use ${SAVE_HOST_DEFAULT} (TwingHisabi) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), Instagram video download, Bangla news, App Store, and TwingHisabi Business Accounting Software.</p>
+        <p><strong>TwingHisabi (টুইংহিসাবি) ব্যবসায়িক হিসাব সফটওয়্যারের ৭টি মোড:</strong> শপিং মল ও সুপারশপ POS (মাল্টি-কাউন্টার বিলিং, বারকোড প্রাইস-ট্যাগ, VAT, লয়ালটি), বাকি খাতা ও দৈনিক ক্যাশবুক, A4 ও থার্মাল মেমো প্রিন্ট, ফার্মেসি (ব্যাচ ও মেয়াদ সতর্কতা), হার্ডওয়্যার/ডিলার পাইকারি হিসাব, মোবাইল ও ইলেকট্রনিক্স সার্ভিসিং (IMEI ও ওয়ারেন্টি), সমিতি/এনজিও ঋণ-কিস্তি ও মাঠকর্মী নিয়ন্ত্রণ, গার্মেন্টস ওভারটাইম ও বেতন হিসাব, SMS তাগাদা এবং মেসেঞ্জার লাইভ সাপোর্ট। যোগাযোগ: twinginfobd@gmail.com | +8801306908115</p>
         <nav>
           <a href="/downloader">TwingHisabi Free Online Video Downloader</a> |
           <a href="/facebook-video-downloader">Facebook Video Downloader Online</a> |

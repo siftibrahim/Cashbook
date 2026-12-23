@@ -41,6 +41,7 @@ import {
 } from './server/utils/saveSubdomainHtml';
 import { INDEXNOW_KEY } from './server/services/newsAutoSeoService';
 import { startAiNewsScheduler } from './server/services/aiNewsAutoService';
+import { startAiAppsScheduler } from './server/services/aiAppsAutoService';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
 import { verifyToken, getEffectiveTenantUserId, isUserSuperAdmin } from './server/authMiddleware';
@@ -294,6 +295,7 @@ self.addEventListener('activate', (event) => {
     .finally(() => {
       SubscriptionEngine.start();
       startAiNewsScheduler();
+      startAiAppsScheduler();
       // Rolling 3-month visitor analytics retention cleanup (drops oldest month automatically)
       setTimeout(() => {
         cleanupOldVisitorData().catch((err) =>
