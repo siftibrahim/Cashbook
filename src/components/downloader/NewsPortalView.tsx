@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { SafeAdSlot } from './SafeAdSlot';
+import { NewsPhotoCard, TwingNewsBadge } from './NewsPhotoCard';
 import { trackPageVisit } from '../../utils/visitorTracker';
 
 interface NewsPost {
@@ -647,13 +648,16 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                 {/* Hero Cover Image */}
                 {article.coverImageUrl && (
                   <figure className="mb-6">
-                    <div className="w-full aspect-video rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                    <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
                       <img
                         src={article.coverImageUrl}
                         alt={article.title}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover object-top"
                       />
+                      <span className="absolute bottom-3 left-3 z-10">
+                        <TwingNewsBadge />
+                      </span>
                     </div>
                     {article.imageCaption && (
                       <figcaption className="mt-2 text-xs text-slate-500 border-b border-slate-100 pb-2">
@@ -771,26 +775,27 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                       <span>আরও পড়ুন</span>
                     </h2>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-                      {relatedPosts.map((rp) => (
+                      {relatedPosts.map((rp, rpIdx) => (
                         <article
                           key={rp.id}
                           onClick={() => openArticle(rp)}
                           className="cursor-pointer group border-b sm:border-b-0 border-slate-200 pb-4 sm:pb-0"
                         >
-                          {rp.coverImageUrl && (
-                            <div className="aspect-video rounded-md overflow-hidden bg-slate-100 mb-2">
-                              <img
-                                src={rp.coverImageUrl}
-                                alt={rp.title}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                            </div>
-                          )}
-                          <div className="text-[11px] font-bold text-[#cc0000] mb-1">{rp.category}</div>
-                          <h3 className="font-news-serif text-base font-bold text-slate-900 group-hover:text-[#cc0000] leading-snug line-clamp-3">
-                            {rp.title}
-                          </h3>
+                          <NewsPhotoCard
+                            title={rp.title}
+                            category={rp.category}
+                            imageUrl={rp.coverImageUrl}
+                            variant={rpIdx % 2 === 0 ? 'crimson' : 'overlay'}
+                            size="related"
+                            headingTag="h3"
+                            isBreaking={rp.isBreaking}
+                            className="mb-2"
+                          />
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <span className="font-bold text-[#cc0000]">{rp.category}</span>
+                            <span>·</span>
+                            <span>{formatRelativeTime(rp.publishedAt)}</span>
+                          </div>
                         </article>
                       ))}
                     </div>
@@ -885,24 +890,21 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                       onClick={() => openArticle(leadStory)}
                       className="lg:col-span-7 cursor-pointer group lg:border-r lg:border-slate-200 lg:pr-6"
                     >
-                      {leadStory.coverImageUrl && (
-                        <div className="w-full aspect-video rounded-md overflow-hidden bg-slate-100 mb-3">
-                          <img
-                            src={leadStory.coverImageUrl}
-                            alt={leadStory.title}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                          />
-                        </div>
-                      )}
+                      <NewsPhotoCard
+                        title={leadStory.title}
+                        category={leadStory.category}
+                        imageUrl={leadStory.coverImageUrl}
+                        variant="crimson"
+                        size="lead"
+                        headingTag="h1"
+                        isBreaking={leadStory.isBreaking}
+                        className="mb-3"
+                      />
                       <div className="flex items-center gap-2 text-xs text-slate-500 mb-1.5">
                         <span className="font-bold text-[#cc0000]">{leadStory.category}</span>
                         <span aria-hidden="true">·</span>
                         <span>{formatRelativeTime(leadStory.publishedAt)}</span>
                       </div>
-                      <h1 className="font-news-serif text-2xl sm:text-3xl font-extrabold text-slate-950 group-hover:text-[#cc0000] leading-[1.35] mb-2">
-                        {leadStory.title}
-                      </h1>
                       <p className="text-sm sm:text-base text-slate-600 leading-relaxed line-clamp-3">
                         {leadStory.excerpt}
                       </p>
@@ -972,24 +974,21 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                                 onClick={() => openArticle(story)}
                                 className="cursor-pointer group border-b border-slate-200 pb-5"
                               >
-                                {story.coverImageUrl && (
-                                  <div className="aspect-video rounded-md overflow-hidden bg-slate-100 mb-2.5">
-                                    <img
-                                      src={story.coverImageUrl}
-                                      alt={story.title}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                    />
-                                  </div>
-                                )}
+                                <NewsPhotoCard
+                                  title={story.title}
+                                  category={story.category}
+                                  imageUrl={story.coverImageUrl}
+                                  variant={idx % 2 === 0 ? 'overlay' : 'crimson'}
+                                  size="grid"
+                                  headingTag="h3"
+                                  isBreaking={story.isBreaking}
+                                  className="mb-2.5"
+                                />
                                 <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mb-1">
                                   <span className="font-bold text-[#cc0000]">{story.category}</span>
                                   <span>·</span>
                                   <span>{formatRelativeTime(story.publishedAt)}</span>
                                 </div>
-                                <h3 className="font-news-serif text-lg font-bold text-slate-900 group-hover:text-[#cc0000] leading-snug mb-1.5 line-clamp-2">
-                                  {story.title}
-                                </h3>
                                 <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 mb-2.5">
                                   {story.excerpt}
                                 </p>

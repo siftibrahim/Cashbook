@@ -385,6 +385,156 @@ function isBlockedSpamDomain(urlStr: string): boolean {
 }
 
 /**
+ * Detects generic/wrong placeholder icons (Google Play Store triangle, company favicons,
+ * tiny .ico files, or wide OpenGraph social share banners) so we always replace them
+ * with the app's genuine crisp square logo.
+ */
+function isGenericOrWrongIcon(rawUrl: string): boolean {
+  const u = String(rawUrl || '').trim();
+  if (!u) return true;
+  if (u.startsWith('data:image/')) return false; // User-uploaded original icon (e.g. PowerDirector)
+  if (!/^https:\/\//i.test(u)) return true;
+  const low = u.toLowerCase();
+  if (low.includes('gstatic.com/android/market_images')) return true;
+  if (low.includes('play.google.com/')) return true;
+  if (low.includes('google.com/s2/favicons')) return true;
+  if (low.includes('open-graph-default')) return true;
+  if (low.includes('social-og.') || low.includes('social-share.')) return true;
+  if (low.includes('opengraph.githubassets.com')) return true;
+  if (low.includes('repository-images.githubusercontent.com')) return true;
+  if (low.includes('/og_image.') || low.includes('/images/og/') || low.includes('/images/social/')) return true;
+  if (low.includes('blackmagicdesign.com')) return true;
+  if (low.includes('ibyteimg.com')) return true;
+  if (/\.ico(\?|$)/i.test(low)) return true;
+  if (/apple-icon-57x57/i.test(low)) return true;
+  return false;
+}
+
+const VERIFIED_DIRECT_APP_ICONS: Record<string, string> = {
+  'davinci resolve': 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/bd/73/d2/bd73d2ae-48de-bf19-5a9f-4c1e812a562c/Resolve.png/512x512bb.png',
+  'capcut desktop': 'https://play-lh.googleusercontent.com/M78HyakHaxKrjoeqYx41E9DXfVYYtx67nvc7Ks4G4zFQeaAJdGCi8gzzGSrHIwlrmnJS6zD9S4fAXqdEwfuHQAQ=s256',
+  'capcut': 'https://play-lh.googleusercontent.com/M78HyakHaxKrjoeqYx41E9DXfVYYtx67nvc7Ks4G4zFQeaAJdGCi8gzzGSrHIwlrmnJS6zD9S4fAXqdEwfuHQAQ=s256',
+  'spotify': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/spotify.png',
+  'spotify android': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/spotify.png',
+  'discord': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/discord.png',
+  'discord mobile': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/discord.png',
+  'steam': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/steam.png',
+  'whatsapp': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/whatsapp.png',
+  'whatsapp desktop': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/whatsapp.png',
+  'visual studio code': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/visual-studio-code.png',
+  'canva desktop': 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/0e/67/a20e67d1-f489-26da-9adf-dc6aafae93df/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/512x512bb.jpg',
+  'telegram': 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/86/65/85/866585fb-bc8a-cdfd-df18-759409d68938/Telegram-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg',
+  'slack': 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/d9/48/1b/d9481b9b-f536-78c9-d9c1-ee2c4815bc61/electron.png/512x512bb.png',
+  'vn video editor': 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f3/ad/7b/f3ad7bb5-b26d-2d9a-0f91-80ed3546a4e5/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg',
+  'bkash': 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/98/9a/d7/989ad785-9065-4203-052d-a7c99a3a06e0/APPICON_PRODUCTION-0-0-1x_U007emarketing-0-11-0-85-220.png/512x512bb.jpg',
+  'cloudflare warp': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/cloudflare.png',
+  'epic games store': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/epic-games.png',
+  'microsoft 365 web': 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/microsoft-365.png',
+  'adobe acrobat reader': 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9d/8d/6b/9d8d6ba6-f370-de26-ea09-5faa796f8523/ReleaseAppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220.png/512x512bb.jpg',
+};
+
+function normalizePlayStoreIcon(raw: string): string {
+  const clean = raw.trim().replace(/&amp;/g, '&');
+  if (!/play-lh\.googleusercontent\.com/i.test(clean)) return '';
+  return clean.replace(/=(s\d+[^"'&\s]*|w\d+[^"'&\s]*)$/i, '=s256');
+}
+
+async function fetchPlayStoreAppIcon(playUrl: string): Promise<string> {
+  if (!/play\.google\.com\/store\/apps\/details/i.test(playUrl)) return '';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const res = await fetch(playUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
+        Accept: 'text/html',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return '';
+    const html = (await res.text()).slice(0, 480000);
+    const og =
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+    if (og?.[1]) {
+      const normalized = normalizePlayStoreIcon(og[1]);
+      if (normalized && isPublicHttpsUrl(normalized)) return normalized;
+    }
+    return '';
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchItunesOfficialIcon(appName: string, platform: string): Promise<string> {
+  const cleanQuery = appName
+    .replace(/\b(desktop|android|mobile|windows|for android|web|browser|workplace|launcher)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanQuery || cleanQuery.length < 2) return '';
+  const normWant = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const entities = platform === 'android' || platform === 'web' ? ['software', 'macSoftware'] : ['macSoftware', 'software'];
+
+  for (const entity of entities) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQuery)}&entity=${entity}&limit=5`,
+        { signal: controller.signal }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json().catch(() => null)) as any;
+      const list = Array.isArray(data?.results) ? data.results : [];
+      for (const item of list) {
+        const trackNorm = String(item?.trackName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!trackNorm) continue;
+        // Require strict match (exact or starts-with) so wrong third-party apps never sneak in
+        if (trackNorm === normWant || trackNorm.startsWith(normWant)) {
+          const art = String(item?.artworkUrl512 || item?.artworkUrl100 || '').trim();
+          if (art && isPublicHttpsUrl(art)) return art;
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return '';
+}
+
+async function resolveOfficialAppIcon(
+  appName: string,
+  platform: string,
+  downloadUrl: string,
+  extractedCandidate?: string
+): Promise<string> {
+  const nameKey = String(appName || '').toLowerCase().trim();
+  // 1. Verified exact official brand icons map
+  if (VERIFIED_DIRECT_APP_ICONS[nameKey]) {
+    return VERIFIED_DIRECT_APP_ICONS[nameKey];
+  }
+  // 2. Live Google Play Store genuine app icon (og:image on play-lh.googleusercontent.com)
+  if (/play\.google\.com\/store\/apps\/details/i.test(downloadUrl)) {
+    const playIcon = await fetchPlayStoreAppIcon(downloadUrl);
+    if (playIcon) return playIcon;
+  }
+  // 3. Extracted non-generic square site icon (never Play Store triangle / company logo / tiny .ico)
+  if (extractedCandidate && !isGenericOrWrongIcon(extractedCandidate)) {
+    return extractedCandidate;
+  }
+  // 4. Apple iTunes Search API crisp 512×512 official app icon (strict name match)
+  const itunesIcon = await fetchItunesOfficialIcon(appName, platform);
+  if (itunesIcon) return itunesIcon;
+  // 5. Only return candidate if genuinely valid (avoid forcing Play Store triangle)
+  return extractedCandidate && !isGenericOrWrongIcon(extractedCandidate) ? extractedCandidate : '';
+}
+
+/**
  * SSRF-safe HTTP(S) check with manual redirect validation (up to 3 hops).
  * Returns final resolved URL + extracted icon URL if HTML was fetched.
  */
@@ -398,13 +548,16 @@ async function verifyUrlAndExtractIcon(
       return { ok: false, finalUrl: '', iconUrl: '' };
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
+      const isPlayStore = /play\.google\.com\/store\/apps\/details/i.test(current);
       const res = await fetch(current, {
         method: 'GET',
         redirect: 'manual',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; TwingHisabiAppsBot/1.0)',
+          'User-Agent': isPlayStore
+            ? 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
+            : 'Mozilla/5.0 (compatible; TwingHisabiAppsBot/1.0)',
           Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
         },
         signal: controller.signal,
@@ -425,11 +578,21 @@ async function verifyUrlAndExtractIcon(
       let iconUrl = '';
       const ctype = String(res.headers.get('content-type') || '').toLowerCase();
       if (wantIcon && res.ok && ctype.includes('text/html')) {
-        const html = (await res.text()).slice(0, 120000);
-        const candidates: string[] = [];
+        const html = (await res.text()).slice(0, 480000);
         const ogMatch =
           html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
           html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+
+        // On Google Play Store, strictly extract ONLY the genuine app icon (og:image on play-lh.googleusercontent.com)
+        if (isPlayStore) {
+          if (ogMatch?.[1]) {
+            const norm = normalizePlayStoreIcon(ogMatch[1]);
+            if (norm && isPublicHttpsUrl(norm)) iconUrl = norm;
+          }
+          return { ok: true, finalUrl: current, iconUrl };
+        }
+
+        const candidates: string[] = [];
         const appleMatch =
           html.match(/<link[^>]+rel=["'][^"']*apple-touch-icon[^"']*["'][^>]+href=["']([^"']+)["']/i) ||
           html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["'][^"']*apple-touch-icon[^"']*["']/i);
@@ -452,7 +615,7 @@ async function verifyUrlAndExtractIcon(
           else if (!/^https?:\/\//i.test(img)) img = new URL(img, current).toString();
           if (!isPublicHttpsUrl(img)) continue;
           if (/\.svg(\?|$)/i.test(img)) continue;
-          if (/\.ico(\?|$)/i.test(img) && candidates.length > 1) continue;
+          if (isGenericOrWrongIcon(img)) continue;
           iconUrl = img;
           break;
         }
@@ -2770,7 +2933,12 @@ export async function discoverAndPublishFreeApps(options?: {
         continue;
       }
 
-      const finalIconUrl = check.iconUrl || draft.avatarUrl || '';
+      const bestCandidate =
+        (check.iconUrl && !isGenericOrWrongIcon(check.iconUrl) ? check.iconUrl : '') ||
+        (draft.avatarUrl && !isGenericOrWrongIcon(draft.avatarUrl) ? draft.avatarUrl : '');
+      const finalIconUrl = shouldFetchIcons
+        ? await resolveOfficialAppIcon(draft.name, draft.platform, finalSafe.url, bestCandidate)
+        : '';
       const now = Date.now() + createdApps.length;
       const id = `app_ai_${now}_${crypto.randomBytes(2).toString('hex')}`;
       const slug = `${slugifyAppName(draft.name)}-${id.slice(-4)}`;
@@ -3128,9 +3296,40 @@ function pickNextPlatform(cfg: AiAppsConfig): AppPlatform {
 
 let appsSchedulerStarted = false;
 
+export async function repairGenericAppIcons(limit = 30): Promise<number> {
+  let fixed = 0;
+  try {
+    const snap = await col(COLLECTIONS.STORE_APPS).limit(160).get();
+    for (const d of snap.docs) {
+      if (fixed >= limit) break;
+      const a = d.data() || {};
+      const name = String(a.name || '').trim();
+      const dl = String(a.downloadUrl || '').trim();
+      const curIcon = String(a.iconUrl || '').trim();
+      if (!name || !dl) continue;
+      if (curIcon && !isGenericOrWrongIcon(curIcon)) continue;
+
+      const better = await resolveOfficialAppIcon(name, String(a.platform || 'android'), dl, '');
+      if (better && better !== curIcon && !isGenericOrWrongIcon(better)) {
+        await d.ref.set({ iconUrl: better, updatedAt: Date.now() }, { merge: true });
+        fixed += 1;
+      }
+    }
+    if (fixed > 0) {
+      invalidateStoreAppsSeoCache();
+    }
+  } catch (err: any) {
+    console.warn('⚠️ App icon repair warning:', err?.message || err);
+  }
+  return fixed;
+}
+
+let lastIconRepairAt = 0;
+
 /**
  * Automatic background scheduler for AI App Store curation & version release tracking.
- * Runs every 15 minutes (gentle on free-tier Gemini limits):
+ * Runs every 2 minutes:
+ * - Self-heals any generic/wrong app logos automatically.
  * - Discovers new free, official, English-only apps up to daily quota.
  * - Automatically checks oldest-checked apps for newer official releases & archives previous versions.
  */
@@ -3141,6 +3340,13 @@ export function startAiAppsScheduler(): void {
   const tick = async () => {
     try {
       const cfg = await loadAiAppsConfig();
+
+      // Periodically repair any missing or generic Play Store triangle / company icons
+      if (!lastIconRepairAt || Date.now() - lastIconRepairAt >= 6 * 60 * 60 * 1000) {
+        lastIconRepairAt = Date.now();
+        await repairGenericAppIcons(25);
+      }
+
       if (!cfg.enabled) return;
 
       // Check how many published apps & categories currently exist so all 16 categories populate fast!

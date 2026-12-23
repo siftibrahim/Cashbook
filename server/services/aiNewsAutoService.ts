@@ -22,6 +22,8 @@ export interface AiNewsConfig {
   categoryQuotas: Record<string, number>;
   scheduleMode: 'spread' | 'morning_batch';
   lastRunAt: number;
+  lastCleanupAt?: number;
+  totalAutoDeleted?: number;
   lastRunDateBd: string;
   todayGeneratedCount: number;
   todayByCategory: Record<string, number>;
@@ -70,6 +72,8 @@ export const DEFAULT_AI_NEWS_CONFIG: AiNewsConfig = {
   categoryQuotas: { ...DEFAULT_CATEGORY_QUOTAS },
   scheduleMode: 'spread',
   lastRunAt: 0,
+  lastCleanupAt: 0,
+  totalAutoDeleted: 0,
   lastRunDateBd: '',
   todayGeneratedCount: 0,
   todayByCategory: {},
@@ -173,6 +177,8 @@ export async function loadAiNewsConfig(): Promise<AiNewsConfig> {
       categoryQuotas,
       scheduleMode: raw.scheduleMode === 'morning_batch' ? 'morning_batch' : 'spread',
       lastRunAt: isStalePaidError || raw.lastStatus === 'missing_api_key' ? 0 : Number(raw.lastRunAt) || 0,
+      lastCleanupAt: Number(raw.lastCleanupAt) || 0,
+      totalAutoDeleted: Math.max(0, Number(raw.totalAutoDeleted) || 0),
       lastRunDateBd: String(raw.lastRunDateBd || ''),
       todayGeneratedCount: isSameDay ? Math.max(0, Number(raw.todayGeneratedCount) || 0) : 0,
       todayByCategory,
@@ -213,6 +219,8 @@ export async function saveAiNewsConfig(patch: Partial<AiNewsConfig>): Promise<Ai
       ? { scheduleMode: patch.scheduleMode === 'morning_batch' ? 'morning_batch' : 'spread' }
       : {}),
     ...(patch.lastRunAt !== undefined ? { lastRunAt: patch.lastRunAt } : {}),
+    ...(patch.lastCleanupAt !== undefined ? { lastCleanupAt: patch.lastCleanupAt } : {}),
+    ...(patch.totalAutoDeleted !== undefined ? { totalAutoDeleted: patch.totalAutoDeleted } : {}),
     ...(patch.lastRunDateBd !== undefined ? { lastRunDateBd: patch.lastRunDateBd } : {}),
     ...(patch.todayGeneratedCount !== undefined ? { todayGeneratedCount: patch.todayGeneratedCount } : {}),
     ...(patch.todayByCategory !== undefined ? { todayByCategory: patch.todayByCategory } : {}),
@@ -1148,12 +1156,74 @@ function pickNextCategoryWithRemainingQuota(cfg: AiNewsConfig): { category: stri
   return { category: candidates[0].category, remaining: candidates[0].remaining };
 }
 
+const NEWS_RETENTION_DAYS = 60; // 2 months
+const NEWS_RETENTION_MS = NEWS_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const NEWS_CLEANUP_BATCH_SIZE = 20; // Remove old news gradually each day
+const NEWS_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // Check once daily
+
+async function cleanupOldNewsGradually(cfg: AiNewsConfig): Promise<void> {
+  const now = Date.now();
+  if (cfg.lastCleanupAt && now - cfg.lastCleanupAt < NEWS_CLEANUP_INTERVAL_MS) return;
+
+  const cutoffMs = now - NEWS_RETENTION_MS;
+  try {
+    const snap = await col(COLLECTIONS.NEWS_POSTS)
+      .where('publishedAt', '>', 0)
+      .where('publishedAt', '<', cutoffMs)
+      .orderBy('publishedAt', 'asc')
+      .limit(NEWS_CLEANUP_BATCH_SIZE + 20)
+      .get();
+
+    let deletedCount = 0;
+    const deletedTitles: string[] = [];
+
+    for (const d of snap.docs) {
+      if (deletedCount >= NEWS_CLEANUP_BATCH_SIZE) break;
+      const data = d.data() || {};
+      const pubAt = Number(data.publishedAt) || 0;
+      if (pubAt <= 0 || pubAt >= cutoffMs) continue;
+      // Preserve pinned featured or breaking stories
+      if (data.isFeatured === true || data.isBreaking === true) continue;
+
+      await d.ref.delete();
+      deletedCount += 1;
+      if (data.title) deletedTitles.push(String(data.title).slice(0, 60));
+    }
+
+    if (deletedCount > 0) {
+      invalidateNewsSeoCache();
+    }
+
+    await saveAiNewsConfig({
+      lastCleanupAt: now,
+      totalAutoDeleted: (cfg.totalAutoDeleted || 0) + deletedCount,
+      ...(deletedCount > 0
+        ? {
+            recentLogs: [
+              {
+                at: now,
+                generated: 0,
+                imagesCreated: 0,
+                status: 'ok' as const,
+                message: `🧹 ২ মাসের বেশি পুরনো ${deletedCount}টি সংবাদ স্বয়ংক্রিয়ভাবে পরিষ্কার করা হয়েছে।`,
+                titles: deletedTitles.slice(0, 5),
+              },
+              ...cfg.recentLogs,
+            ],
+          }
+        : {}),
+    });
+  } catch (err: any) {
+    console.warn('⚠️ Old news gradual cleanup warning:', err?.message || err);
+  }
+}
+
 let schedulerStarted = false;
 
 /**
- * Starts the automatic daily AI news scheduler (checks every 10 minutes).
+ * Starts the automatic daily AI news scheduler (checks every 2 minutes).
  * Respects per-category daily quotas (default: 4/day for বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি;
- * 2/day for every other category) while staying gentle on free-tier Gemini rate limits.
+ * 2/day for every other category) and gently removes articles older than 2 months daily.
  */
 export function startAiNewsScheduler(): void {
   if (schedulerStarted) return;
@@ -1162,6 +1232,10 @@ export function startAiNewsScheduler(): void {
   const tick = async () => {
     try {
       const cfg = await loadAiNewsConfig();
+
+      // Gentle once-a-day rolling cleanup for articles older than 60 days (2 months)
+      await cleanupOldNewsGradually(cfg);
+
       if (!cfg.enabled) return;
 
       // Fast initial fill: publish missing categories quickly so ALL 10 categories show live news today!
