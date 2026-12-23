@@ -27,6 +27,8 @@ export interface AiAppsConfig {
   lastRunDateBd: string;
   todayGeneratedCount: number;
   todayByPlatform: Record<string, number>;
+  lastVersionCheckAt: number;
+  totalVersionUpdates: number;
   lastStatus: 'idle' | 'ok' | 'partial' | 'error' | 'missing_api_key';
   lastMessage: string;
   recentLogs: Array<{
@@ -51,6 +53,8 @@ export const DEFAULT_AI_APPS_CONFIG: AiAppsConfig = {
   lastRunDateBd: '',
   todayGeneratedCount: 0,
   todayByPlatform: {},
+  lastVersionCheckAt: 0,
+  totalVersionUpdates: 0,
   lastStatus: 'idle',
   lastMessage: 'AI অটো-অ্যাপ পাবলিশার প্রস্তুত আছে। চালু করুন অথবা "এখনই খুঁজুন ও যোগ করুন" বাটনে ক্লিক করুন।',
   recentLogs: [],
@@ -134,6 +138,8 @@ export async function loadAiAppsConfig(): Promise<AiAppsConfig> {
       lastRunDateBd: String(raw.lastRunDateBd || ''),
       todayGeneratedCount: isSameDay ? Math.max(0, Number(raw.todayGeneratedCount) || 0) : 0,
       todayByPlatform,
+      lastVersionCheckAt: Number(raw.lastVersionCheckAt) || 0,
+      totalVersionUpdates: Math.max(0, Number(raw.totalVersionUpdates) || 0),
       lastStatus: (raw.lastStatus || 'idle') as AiAppsConfig['lastStatus'],
       lastMessage: String(raw.lastMessage || DEFAULT_AI_APPS_CONFIG.lastMessage),
       recentLogs: Array.isArray(raw.recentLogs) ? raw.recentLogs.slice(0, 12) : [],
@@ -162,6 +168,8 @@ export async function saveAiAppsConfig(patch: Partial<AiAppsConfig>): Promise<Ai
     ...(patch.lastRunDateBd !== undefined ? { lastRunDateBd: patch.lastRunDateBd } : {}),
     ...(patch.todayGeneratedCount !== undefined ? { todayGeneratedCount: patch.todayGeneratedCount } : {}),
     ...(patch.todayByPlatform !== undefined ? { todayByPlatform: patch.todayByPlatform } : {}),
+    ...(patch.lastVersionCheckAt !== undefined ? { lastVersionCheckAt: patch.lastVersionCheckAt } : {}),
+    ...(patch.totalVersionUpdates !== undefined ? { totalVersionUpdates: patch.totalVersionUpdates } : {}),
     ...(patch.lastStatus !== undefined ? { lastStatus: patch.lastStatus } : {}),
     ...(patch.lastMessage !== undefined ? { lastMessage: patch.lastMessage } : {}),
     ...(patch.recentLogs !== undefined ? { recentLogs: patch.recentLogs.slice(0, 12) } : {}),
@@ -180,8 +188,159 @@ interface DiscoveredAppDraft {
   downloadUrl: string;
   shortDescription: string;
   fullDescription: string;
+  releaseNotes: string;
   rating: number;
   isFeatured: boolean;
+}
+
+const MAX_VERSION_HISTORY = 8;
+
+function cleanVersionLabel(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^v(?=\d)/i, '')
+    .slice(0, 35);
+}
+
+/**
+ * Compares two version strings (e.g. "3.0.21" vs "3.0.22", "2.1" vs "2.1.4").
+ * Returns 1 if candidate is newer, -1 if older, 0 if equal/uncomparable.
+ */
+function compareVersions(candidateRaw: string, currentRaw: string): number {
+  const c = cleanVersionLabel(candidateRaw);
+  const cur = cleanVersionLabel(currentRaw);
+  if (!c) return 0;
+  if (!cur || /^latest$/i.test(cur)) return /^latest$/i.test(c) ? 0 : 1;
+  if (c.toLowerCase() === cur.toLowerCase()) return 0;
+  if (/^latest$/i.test(c)) return 0;
+
+  const aParts = c.split(/[^0-9]+/).filter(Boolean).map(Number);
+  const bParts = cur.split(/[^0-9]+/).filter(Boolean).map(Number);
+  if (aParts.length === 0 || bParts.length === 0) return 0;
+
+  const len = Math.max(aParts.length, bParts.length);
+  for (let i = 0; i < len; i++) {
+    const aNum = aParts[i] || 0;
+    const bNum = bParts[i] || 0;
+    if (aNum > bNum) return 1;
+    if (aNum < bNum) return -1;
+  }
+  return 0;
+}
+
+function parseGitHubRepo(urlStr: string): { owner: string; repo: string } | null {
+  try {
+    const u = new URL(urlStr);
+    if (u.hostname.toLowerCase() !== 'github.com') return null;
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts.length < 2) return null;
+    const owner = parts[0];
+    const repo = parts[1].replace(/\.git$/i, '');
+    if (!/^[a-zA-Z0-9_.-]+$/.test(owner) || !/^[a-zA-Z0-9_.-]+$/.test(repo)) return null;
+    return { owner, repo };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGitHubLatestRelease(
+  owner: string,
+  repo: string
+): Promise<{ version: string; downloadUrl: string; releaseNotes: string } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'TwingHisabiAppsBot/1.0',
+        Accept: 'application/vnd.github+json',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as any;
+    if (!data || data.draft || data.prerelease) return null;
+    const tag = cleanVersionLabel(String(data.tag_name || data.name || ''));
+    const htmlUrl = String(data.html_url || '').trim();
+    if (!tag || !htmlUrl) return null;
+    const safeUrl = validateSafeExternalUrl(htmlUrl, false, { requireHttps: true });
+    if (!safeUrl.valid) return null;
+    const rawBody = String(data.body || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[#>*_`]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 320);
+    return {
+      version: tag,
+      downloadUrl: safeUrl.url,
+      releaseNotes: rawBody || `Updated to latest official release v${tag}.`,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function applyAppVersionUpdate(
+  existing: Record<string, any>,
+  next: {
+    version: string;
+    downloadUrl: string;
+    fileSize?: string;
+    releaseNotes?: string;
+    iconUrl?: string;
+  }
+): Promise<{ oldVersion: string; newVersion: string }> {
+  const now = Date.now();
+  const oldVersion = cleanVersionLabel(String(existing.version || '1.0')) || '1.0';
+  const newVersion = cleanVersionLabel(next.version);
+  const existingHistory: Array<Record<string, any>> = Array.isArray(existing.versionHistory)
+    ? existing.versionHistory
+    : [];
+
+  const prevEntry = {
+    version: oldVersion,
+    downloadUrl: String(existing.downloadUrl || next.downloadUrl),
+    updatedAt: Number(existing.updatedAt || existing.createdAt || now),
+    ...(existing.releaseNotes
+      ? { releaseNotes: String(existing.releaseNotes).trim().slice(0, 300) }
+      : {}),
+  };
+
+  const mergedHistory = [
+    prevEntry,
+    ...existingHistory.filter(
+      (h) =>
+        h &&
+        typeof h === 'object' &&
+        cleanVersionLabel(String(h.version || '')).toLowerCase() !== oldVersion.toLowerCase() &&
+        cleanVersionLabel(String(h.version || '')).toLowerCase() !== newVersion.toLowerCase()
+    ),
+  ].slice(0, MAX_VERSION_HISTORY);
+
+  const patch: Record<string, any> = {
+    version: newVersion,
+    downloadUrl: next.downloadUrl,
+    linkSource: detectLinkSource(next.downloadUrl),
+    releaseNotes: String(next.releaseNotes || `Updated to official release v${newVersion}.`)
+      .trim()
+      .slice(0, 600),
+    versionHistory: mergedHistory,
+    updatedAt: now,
+    lastVersionCheckedAt: now,
+  };
+  if (next.fileSize && next.fileSize.trim()) {
+    patch.fileSize = next.fileSize.trim().slice(0, 35);
+  }
+  if (!existing.iconUrl && next.iconUrl) {
+    patch.iconUrl = next.iconUrl;
+  }
+
+  await col(COLLECTIONS.STORE_APPS).doc(String(existing.id)).set(patch, { merge: true });
+  return { oldVersion, newVersion };
 }
 
 const BANNED_SPAM_RE = /\b(mod\s*apk|cracked|crack|keygen|nulled|pirat|warez|hack\s*tool|cheat\s*engine|torrent|activator|patcher|pro\s*unlocked|premium\s*unlocked|ad-?free\s*mod)\b/i;
@@ -362,6 +521,7 @@ function parseAppsJson(rawText: string, allowedCategories: string[], allowedPlat
 
       const shortDescription = String(item?.shortDescription || '').trim().slice(0, 220);
       const fullDescription = String(item?.fullDescription || shortDescription).trim().slice(0, 3500);
+      const releaseNotes = String(item?.releaseNotes || '').trim().slice(0, 600);
       if (shortDescription.length < 12) return null;
 
       return {
@@ -369,11 +529,12 @@ function parseAppsJson(rawText: string, allowedCategories: string[], allowedPlat
         developer: String(item?.developer || 'Official Publisher').trim().slice(0, 90),
         platform,
         category: matchedCat,
-        version: String(item?.version || 'Latest').trim().slice(0, 35),
+        version: cleanVersionLabel(String(item?.version || 'Latest')) || 'Latest',
         fileSize: String(item?.fileSize || '').trim().slice(0, 35),
         downloadUrl: safeDl.url,
         shortDescription,
         fullDescription,
+        releaseNotes,
         rating: Math.min(5, Math.max(4.0, Number(item?.rating) || 4.6)),
         isFeatured: Boolean(item?.isFeatured),
       };
@@ -525,11 +686,16 @@ export async function discoverAndPublishFreeApps(options?: {
         : configuredCategories;
 
     const existingNames = new Set<string>();
+    const existingByName = new Map<string, Record<string, any>>();
     const existingUrls = new Set<string>();
     for (const d of existingSnap.docs) {
       const a = docToObject<any>(d);
       if (!a) continue;
-      if (a.name) existingNames.add(String(a.name).toLowerCase().trim());
+      if (a.name) {
+        const key = String(a.name).toLowerCase().trim();
+        existingNames.add(key);
+        existingByName.set(key, a);
+      }
       if (a.downloadUrl) {
         try {
           const u = new URL(String(a.downloadUrl));
@@ -551,25 +717,29 @@ export async function discoverAndPublishFreeApps(options?: {
 Search Google for ${count + 2} real, legitimate, widely trusted, 100% FREE (no watermark, no forced paid lock, no cracked/mod APKs) apps or software tools for: ${allowedPlatforms.join(', ')}.
 ${topicFocus}
 
+LANGUAGE RULE (CRITICAL):
+- Write EVERY single text field ("name", "developer", "shortDescription", "fullDescription", "releaseNotes") strictly in clear, natural ENGLISH only. Never use Bengali or any non-English script.
+
 STRICT LINK RULES:
 - Every "downloadUrl" MUST be a real, currently working HTTPS official website download page, GitHub Releases page, F-Droid page, Google Play Store page, Microsoft Store page, Flathub page, or SourceForge official project page found directly in Google Search.
 - NEVER invent, guess, or shorten URLs.
 - NEVER include cracked, mod, pirated, warez, keygen, or watermark-spam websites (no apkmody, moddroid, happymod, softonic, getintopc, filecr, etc.).
-${avoidNames.length > 0 ? `\nDo NOT repeat any of these apps already listed on TwingHisabi:\n${avoidNames.join(', ')}\n` : ''}
+${avoidNames.length > 0 ? `\nDo NOT repeat any of these apps already listed on TwingHisabi unless you found a strictly newer official version:\n${avoidNames.join(', ')}\n` : ''}
 
 Return ONLY a valid JSON object matching this exact schema (no commentary outside JSON):
 {
   "apps": [
     {
-      "name": "Official App Name (short, clean)",
+      "name": "Official App Name (short, clean, English)",
       "developer": "Official Publisher / Developer Name",
       "platform": "${allowedPlatforms[0]}",
       "category": "${allowedCategories[0]}",
-      "version": "e.g. 3.0.21 or Latest",
+      "version": "e.g. 3.0.21 (exact latest release version without leading v)",
       "fileSize": "e.g. 42 MB or Web",
       "downloadUrl": "https://official-download-page-verified-by-search",
-      "shortDescription": "1 crisp sentence explaining what this free app does (no watermark / free highlight) — Bangla or clean English",
-      "fullDescription": "3 short paragraphs in easy, helpful Bengali explaining: (1) অ্যাপটির মূল কাজ ও সুবিধা, (2) কেন এটি নিরাপদ ও সম্পূর্ণ ফ্রি (নো ওয়াটারমার্ক), এবং (3) কীভাবে অফিসিয়াল লিংক থেকে ডাউনলোড ও ব্যবহার করবেন।",
+      "shortDescription": "1 crisp English sentence explaining what this free app does (highlight free & no watermark).",
+      "fullDescription": "3 short paragraphs in clear, easy English explaining: (1) core features and benefits, (2) why it is safe, official, and 100% free (no watermark), and (3) how to download and install safely from the official link.",
+      "releaseNotes": "1 short English sentence describing the highlights of this latest version.",
       "rating": 4.7,
       "isFeatured": false
     }
@@ -586,7 +756,7 @@ Important:
       input: prompt,
       tools: [{ type: 'google_search' }],
       system_instruction:
-        'You are a careful software librarian for TwingHisabi App Store. Only recommend legitimate, 100% free, clean, official, watermark-free software from trusted official sources verified with Google Search. Strictly output valid JSON only.',
+        'You are a careful software librarian for TwingHisabi App Store. Only recommend legitimate, 100% free, clean, official, watermark-free software from trusted official sources verified with Google Search. All output text must be strictly in English only. Strictly output valid JSON only.',
       generation_config: { thinking_level: 'medium' },
       store: false,
     });
@@ -619,6 +789,7 @@ Important:
     }
 
     const createdApps: AiAppsGenerateResult['apps'] = [];
+    let updatedExistingCount = 0;
     let iconsFound = 0;
     let skippedCount = 0;
 
@@ -632,6 +803,26 @@ Important:
         urlKey = `${u.hostname.toLowerCase()}${u.pathname.replace(/\/+$/, '').toLowerCase()}`;
       } catch {
         // ignore
+      }
+
+      // If the same app already exists AND a genuinely newer version was discovered, auto-update it with history!
+      const existingMatch = existingByName.get(nameKey);
+      if (existingMatch && compareVersions(draft.version, String(existingMatch.version || '')) > 0) {
+        const updCheck = await verifyUrlAndExtractIcon(draft.downloadUrl, shouldFetchIcons && !existingMatch.iconUrl);
+        if (updCheck.ok && updCheck.finalUrl) {
+          const finalUpdSafe = validateSafeExternalUrl(updCheck.finalUrl, false, { requireHttps: true });
+          if (finalUpdSafe.valid && !isBlockedSpamDomain(finalUpdSafe.url)) {
+            await applyAppVersionUpdate(existingMatch, {
+              version: draft.version,
+              downloadUrl: finalUpdSafe.url,
+              fileSize: draft.fileSize,
+              releaseNotes: draft.releaseNotes,
+              iconUrl: updCheck.iconUrl || undefined,
+            });
+            updatedExistingCount += 1;
+            continue;
+          }
+        }
       }
 
       if (existingNames.has(nameKey) || existingUrls.has(urlKey)) {
@@ -670,6 +861,9 @@ Important:
         fileSize: draft.fileSize,
         shortDescription: draft.shortDescription,
         fullDescription: draft.fullDescription,
+        releaseNotes: draft.releaseNotes || `Latest official release v${draft.version}.`,
+        versionHistory: [],
+        lastVersionCheckedAt: now,
         iconUrl: check.iconUrl || '',
         screenshotUrls: [],
         downloadUrl: finalSafe.url,
@@ -686,6 +880,7 @@ Important:
 
       await col(COLLECTIONS.STORE_APPS).doc(id).set(docData);
       existingNames.add(nameKey);
+      existingByName.set(nameKey, docData);
       existingUrls.add(urlKey);
 
       createdApps.push({
@@ -702,6 +897,27 @@ Important:
     }
 
     if (createdApps.length === 0) {
+      if (updatedExistingCount > 0) {
+        invalidateStoreAppsSeoCache();
+        const updMsg = `✅ কোনো নতুন অ্যাপ ছিল না, তবে আগে যুক্ত থাকা ${updatedExistingCount}টি অ্যাপের নতুন ভার্সন স্বয়ংক্রিয়ভাবে আপডেট হয়েছে!`;
+        await saveAiAppsConfig({
+          lastRunAt: Date.now(),
+          lastVersionCheckAt: Date.now(),
+          totalVersionUpdates: (cfg.totalVersionUpdates || 0) + updatedExistingCount,
+          lastStatus: 'ok',
+          lastMessage: updMsg,
+        });
+        return {
+          ok: true,
+          status: 'ok',
+          message: updMsg,
+          generatedCount: 0,
+          iconsFound: 0,
+          skippedCount,
+          sources,
+          apps: [],
+        };
+      }
       const msg =
         skippedCount > 0
           ? `পাওয়া অ্যাপগুলো (${skippedCount}টি) আগেই যুক্ত ছিল অথবা লিংক কাজ করছিল না। আবার চেষ্টা করুন।`
@@ -734,7 +950,8 @@ Important:
       updatedByPlatform[a.platform] = (updatedByPlatform[a.platform] || 0) + 1;
     }
     const updatedToday = cfg.todayGeneratedCount + createdApps.length;
-    const msg = `✅ ${createdApps.length}টি ফ্রি ও অফিসিয়াল অ্যাপ (${iconsFound}টি আইকনসহ) স্বয়ংক্রিয়ভাবে ${
+    const updSuffix = updatedExistingCount > 0 ? ` ও ${updatedExistingCount}টি পুরনো অ্যাপ আপডেট` : '';
+    const msg = `✅ ${createdApps.length}টি ফ্রি ও অফিসিয়াল অ্যাপ (${iconsFound}টি আইকনসহ${updSuffix}) স্বয়ংক্রিয়ভাবে ${
       shouldPublish ? 'স্টোরে প্রকাশ' : 'খসড়া সংরক্ষণ'
     } হয়েছে!`;
 
@@ -743,6 +960,12 @@ Important:
       lastRunDateBd: dateKey,
       todayGeneratedCount: updatedToday,
       todayByPlatform: updatedByPlatform,
+      ...(updatedExistingCount > 0
+        ? {
+            lastVersionCheckAt: Date.now(),
+            totalVersionUpdates: (cfg.totalVersionUpdates || 0) + updatedExistingCount,
+          }
+        : {}),
       lastStatus: 'ok',
       lastMessage: msg,
       recentLogs: [
@@ -802,6 +1025,272 @@ Important:
   }
 }
 
+export interface AppVersionUpdateResult {
+  ok: boolean;
+  checkedCount: number;
+  updatedCount: number;
+  message: string;
+  updates: Array<{
+    id: string;
+    name: string;
+    platform: AppPlatform;
+    oldVersion: string;
+    newVersion: string;
+    downloadUrl: string;
+    source: 'github' | 'ai_search';
+  }>;
+}
+
+/**
+ * Checks oldest-checked published apps for newer official releases:
+ * - GitHub-hosted apps use the GitHub Releases API directly (zero AI quota!).
+ * - Non-GitHub apps are batched into one free-tier Gemini Search grounding call (English release notes).
+ * Archives replaced releases into `versionHistory` (max 8) and preserves downloadsCount, slug, rating, and iconUrl.
+ */
+export async function checkAndUpdateAppVersions(options?: {
+  limit?: number;
+  appId?: string;
+}): Promise<AppVersionUpdateResult> {
+  if (isAppJobRunning) {
+    return {
+      ok: false,
+      checkedCount: 0,
+      updatedCount: 0,
+      message: 'এই মুহূর্তে আরেকটি AI অ্যাপ কাজ চলছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।',
+      updates: [],
+    };
+  }
+
+  isAppJobRunning = true;
+  try {
+    const cfg = await loadAiAppsConfig();
+    const limit = Math.min(8, Math.max(1, Math.round(Number(options?.limit) || 4)));
+
+    let targets: Record<string, any>[] = [];
+    if (options?.appId) {
+      const snap = await col(COLLECTIONS.STORE_APPS).doc(options.appId).get();
+      if (snap.exists) {
+        const obj = docToObject<any>(snap);
+        if (obj) targets = [obj];
+      }
+    } else {
+      const snap = await col(COLLECTIONS.STORE_APPS).where('isPublished', '==', true).limit(60).get();
+      targets = snap.docs
+        .map((d) => docToObject<any>(d))
+        .filter((a): a is Record<string, any> => Boolean(a && a.name && a.downloadUrl))
+        .sort((a, b) => Number(a.lastVersionCheckedAt || 0) - Number(b.lastVersionCheckedAt || 0))
+        .slice(0, limit);
+    }
+
+    if (targets.length === 0) {
+      return {
+        ok: true,
+        checkedCount: 0,
+        updatedCount: 0,
+        message: 'চেক করার মতো কোনো প্রকাশিত অ্যাপ পাওয়া যায়নি।',
+        updates: [],
+      };
+    }
+
+    const updates: AppVersionUpdateResult['updates'] = [];
+    const aiBatch: Record<string, any>[] = [];
+    const now = Date.now();
+
+    // 1. Direct GitHub Releases check (zero Gemini tokens!)
+    for (const app of targets) {
+      const gh = parseGitHubRepo(String(app.downloadUrl || ''));
+      if (!gh) {
+        aiBatch.push(app);
+        continue;
+      }
+
+      const rel = await fetchGitHubLatestRelease(gh.owner, gh.repo);
+      if (rel && compareVersions(rel.version, String(app.version || '')) > 0) {
+        const safe = validateSafeExternalUrl(rel.downloadUrl, false, { requireHttps: true });
+        if (safe.valid && !isBlockedSpamDomain(safe.url)) {
+          const { oldVersion, newVersion } = await applyAppVersionUpdate(app, {
+            version: rel.version,
+            downloadUrl: safe.url,
+            releaseNotes: rel.releaseNotes,
+          });
+          updates.push({
+            id: String(app.id),
+            name: String(app.name),
+            platform: (VALID_APP_PLATFORMS.includes(app.platform) ? app.platform : 'android') as AppPlatform,
+            oldVersion,
+            newVersion,
+            downloadUrl: safe.url,
+            source: 'github',
+          });
+          continue;
+        }
+      }
+      await col(COLLECTIONS.STORE_APPS).doc(String(app.id)).set({ lastVersionCheckedAt: now }, { merge: true }).catch(() => {});
+    }
+
+    // 2. Non-GitHub apps batched into ONE free-tier Gemini Search grounding call (strict English)
+    if (aiBatch.length > 0 && isGeminiApiConfigured()) {
+      const ai = getGeminiClient();
+      if (ai) {
+        const listing = aiBatch
+          .map(
+            (a) =>
+              `- id: "${a.id}", name: "${a.name}", developer: "${a.developer || ''}", platform: "${a.platform}", currentVersion: "${a.version || '1.0'}", currentUrl: "${a.downloadUrl}"`
+          )
+          .join('\n');
+
+        const prompt = `Check Google Search for the latest official stable release versions of these free apps/software:
+${listing}
+
+RULES:
+- Only report an app in "updates" if you find a genuinely NEWER official stable version than its currentVersion.
+- Every "downloadUrl" MUST be a real, official HTTPS download page (official website, GitHub Releases, F-Droid, Play Store, Microsoft Store, Flathub, SourceForge). Never use cracked/mod/spam sites.
+- Write "releaseNotes" strictly in clear ENGLISH (1 short sentence). Never use Bengali.
+
+Return ONLY valid JSON:
+{
+  "updates": [
+    {
+      "id": "exact id from list above",
+      "latestVersion": "e.g. 3.0.22 (no leading v)",
+      "downloadUrl": "https://official-download-page",
+      "fileSize": "optional e.g. 44 MB",
+      "releaseNotes": "1 short English sentence summarizing what changed."
+    }
+  ]
+}`;
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          input: prompt,
+          tools: [{ type: 'google_search' }],
+          system_instruction:
+            'You are an accurate software version checker. Verify official stable release versions via Google Search only. Write releaseNotes strictly in English. Output valid JSON only.',
+          generation_config: { thinking_level: 'low' },
+          store: false,
+        });
+
+        const rawText = String(interaction.output_text || '').trim();
+        const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const jsonCandidate = fenced ? fenced[1].trim() : rawText;
+        let parsed: any = null;
+        try {
+          parsed = JSON.parse(jsonCandidate);
+        } catch {
+          const s = jsonCandidate.indexOf('{');
+          const e = jsonCandidate.lastIndexOf('}');
+          if (s >= 0 && e > s) {
+            try {
+              parsed = JSON.parse(jsonCandidate.slice(s, e + 1));
+            } catch {
+              parsed = null;
+            }
+          }
+        }
+
+        const items = Array.isArray(parsed?.updates) ? parsed.updates : [];
+        const byId = new Map(aiBatch.map((a) => [String(a.id), a]));
+        const touchedIds = new Set<string>();
+
+        for (const item of items) {
+          const target = byId.get(String(item?.id || '').trim());
+          if (!target) continue;
+          const latestVersion = cleanVersionLabel(String(item?.latestVersion || ''));
+          if (!latestVersion || compareVersions(latestVersion, String(target.version || '')) <= 0) continue;
+
+          const candidateUrl = String(item?.downloadUrl || target.downloadUrl || '').trim();
+          const safe = validateSafeExternalUrl(candidateUrl, false, { requireHttps: true });
+          if (!safe.valid || isBlockedSpamDomain(safe.url)) continue;
+
+          const live = await verifyUrlAndExtractIcon(safe.url, !target.iconUrl);
+          if (!live.ok || !live.finalUrl) continue;
+          const finalSafe = validateSafeExternalUrl(live.finalUrl, false, { requireHttps: true });
+          if (!finalSafe.valid || isBlockedSpamDomain(finalSafe.url)) continue;
+
+          const { oldVersion, newVersion } = await applyAppVersionUpdate(target, {
+            version: latestVersion,
+            downloadUrl: finalSafe.url,
+            fileSize: typeof item?.fileSize === 'string' ? item.fileSize : undefined,
+            releaseNotes:
+              typeof item?.releaseNotes === 'string' && item.releaseNotes.trim()
+                ? item.releaseNotes.trim()
+                : `Updated to official release v${latestVersion}.`,
+            iconUrl: live.iconUrl || undefined,
+          });
+          touchedIds.add(String(target.id));
+          updates.push({
+            id: String(target.id),
+            name: String(target.name),
+            platform: (VALID_APP_PLATFORMS.includes(target.platform) ? target.platform : 'android') as AppPlatform,
+            oldVersion,
+            newVersion,
+            downloadUrl: finalSafe.url,
+            source: 'ai_search',
+          });
+        }
+
+        for (const app of aiBatch) {
+          if (!touchedIds.has(String(app.id))) {
+            await col(COLLECTIONS.STORE_APPS)
+              .doc(String(app.id))
+              .set({ lastVersionCheckedAt: now }, { merge: true })
+              .catch(() => {});
+          }
+        }
+      }
+    }
+
+    if (updates.length > 0) {
+      invalidateStoreAppsSeoCache();
+    }
+
+    const msg =
+      updates.length > 0
+        ? `✅ ${targets.length}টি অ্যাপ চেক করে ${updates.length}টির নতুন ভার্সন আপডেট হয়েছে!`
+        : `ℹ️ ${targets.length}টি অ্যাপ চেক করা হয়েছে — সবগুলোই সর্বশেষ ভার্সনে আছে।`;
+
+    await saveAiAppsConfig({
+      lastVersionCheckAt: now,
+      totalVersionUpdates: (cfg.totalVersionUpdates || 0) + updates.length,
+      ...(updates.length > 0
+        ? {
+            lastMessage: msg,
+            recentLogs: [
+              {
+                at: now,
+                generated: 0,
+                iconsFound: 0,
+                status: 'ok',
+                message: msg,
+                names: updates.map((u) => `${u.name}: v${u.oldVersion} → v${u.newVersion}`),
+              },
+              ...cfg.recentLogs,
+            ],
+          }
+        : {}),
+    }).catch(() => {});
+
+    return {
+      ok: true,
+      checkedCount: targets.length,
+      updatedCount: updates.length,
+      message: msg,
+      updates,
+    };
+  } catch (err: any) {
+    const classified = classifyGeminiError(err);
+    return {
+      ok: false,
+      checkedCount: 0,
+      updatedCount: 0,
+      message: classified.messageBn,
+      updates: [],
+    };
+  } finally {
+    isAppJobRunning = false;
+  }
+}
+
 function pickNextPlatform(cfg: AiAppsConfig): AppPlatform {
   const list = cfg.platforms.length > 0 ? cfg.platforms : [...VALID_APP_PLATFORMS];
   const sorted = [...list].sort(
@@ -813,9 +1302,10 @@ function pickNextPlatform(cfg: AiAppsConfig): AppPlatform {
 let appsSchedulerStarted = false;
 
 /**
- * Automatic background scheduler for AI App Store curation.
- * Runs every 15 minutes (gentle on free-tier Gemini limits), rotating evenly across
- * Android, Windows, macOS, Linux, and Web Apps whenever enabled.
+ * Automatic background scheduler for AI App Store curation & version release tracking.
+ * Runs every 15 minutes (gentle on free-tier Gemini limits):
+ * - Discovers new free, official, English-only apps up to daily quota.
+ * - Automatically checks oldest-checked apps for newer official releases & archives previous versions.
  */
 export function startAiAppsScheduler(): void {
   if (appsSchedulerStarted) return;
@@ -823,7 +1313,6 @@ export function startAiAppsScheduler(): void {
 
   const tick = async () => {
     try {
-      if (!isGeminiApiConfigured()) return;
       const cfg = await loadAiAppsConfig();
       if (!cfg.enabled) return;
 
@@ -831,9 +1320,27 @@ export function startAiAppsScheduler(): void {
       if (hour < 9) return;
 
       const remaining = cfg.dailyCount - cfg.todayGeneratedCount;
-      if (remaining <= 0) return;
+      const versionGapMs = 60 * 60 * 1000;
+      const needsVersionCheck = !cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= versionGapMs;
 
-      // Keep at least 25 minutes between automatic app runs (45 min in spread mode)
+      // If daily discovery quota is full (or AI key isn't set, GitHub check still works!), run version check
+      if (remaining <= 0 || !isGeminiApiConfigured()) {
+        if (needsVersionCheck) {
+          await checkAndUpdateAppVersions({ limit: 4 });
+        }
+        return;
+      }
+
+      // Periodically check versions once today's first new app has been published (every 2 hours)
+      const periodicVersionDue =
+        cfg.todayGeneratedCount > 0 &&
+        (!cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= 2 * 60 * 60 * 1000);
+      if (periodicVersionDue) {
+        await checkAndUpdateAppVersions({ limit: 4 });
+        return;
+      }
+
+      // Keep at least 25 minutes between automatic app discovery runs (45 min in spread mode)
       const minGapMs = cfg.scheduleMode === 'batch' ? 20 * 60 * 1000 : 45 * 60 * 1000;
       if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < minGapMs) return;
 

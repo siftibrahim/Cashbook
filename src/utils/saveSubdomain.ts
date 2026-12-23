@@ -69,7 +69,7 @@ export function isSaveDownloaderRuntime(): boolean {
     // On root "/", logged-in business users go directly to their untouched TwingHisabi Dashboard;
     // public unauthenticated visitors see News / Apps / Video Downloader with a Login button to /login.
     if (path === '/') {
-      const hasToken = Boolean(window.localStorage.getItem('twing_auth_token'));
+      const hasToken = Boolean(window.localStorage.getItem('twing_jwt_token'));
       return !hasToken;
     }
   } catch {

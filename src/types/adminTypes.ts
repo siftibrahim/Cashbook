@@ -774,6 +774,13 @@ export interface VisitorAnalyticsReport {
 
 export type StoreAppPlatform = 'android' | 'windows' | 'mac' | 'linux' | 'web';
 
+export interface StoreAppVersionEntry {
+  version: string;
+  downloadUrl: string;
+  updatedAt: number;
+  releaseNotes?: string;
+}
+
 export interface StoreAppItem {
   id: string;
   slug: string;
@@ -785,6 +792,9 @@ export interface StoreAppItem {
   fileSize: string;
   shortDescription: string;
   fullDescription: string;
+  releaseNotes?: string;
+  versionHistory?: StoreAppVersionEntry[];
+  lastVersionCheckedAt?: number;
   iconUrl: string;
   screenshotUrls: string[];
   downloadUrl: string;

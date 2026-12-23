@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -37,6 +37,8 @@ interface AiAppsConfigState {
   lastRunDateBd: string;
   todayGeneratedCount: number;
   todayByPlatform: Record<string, number>;
+  lastVersionCheckAt?: number;
+  totalVersionUpdates?: number;
   lastStatus: 'idle' | 'ok' | 'partial' | 'error' | 'missing_api_key';
   lastMessage: string;
   recentLogs: AiAppsLogEntry[];
@@ -66,6 +68,7 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [geminiReady, setGeminiReady] = useState(true);
   const [expanded, setExpanded] = useState(true);
   const [config, setConfig] = useState<AiAppsConfigState>({
@@ -80,6 +83,8 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
     lastRunDateBd: '',
     todayGeneratedCount: 0,
     todayByPlatform: {},
+    lastVersionCheckAt: 0,
+    totalVersionUpdates: 0,
     lastStatus: 'idle',
     lastMessage: '',
     recentLogs: [],
@@ -103,11 +108,29 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
       storeUrl: string;
     }>;
   } | null>(null);
+  const [lastUpdateResult, setLastUpdateResult] = useState<{
+    message: string;
+    updates: Array<{
+      id: string;
+      name: string;
+      platform: StoreAppPlatform;
+      oldVersion: string;
+      newVersion: string;
+      downloadUrl: string;
+      source: 'github' | 'ai_search';
+    }>;
+  } | null>(null);
+
+  const authHeadersRef = useRef(getAuthHeaders);
+  authHeadersRef.current = getAuthHeaders;
+  const hasLoadedOnceRef = useRef(false);
 
   const loadConfig = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/admin/apps/ai-config', { headers: getAuthHeaders() });
+      const res = await fetch('/api/admin/apps/ai-config', { headers: authHeadersRef.current() });
       const data = await res.json();
       if (res.ok && data.config) {
         setConfig(data.config);
@@ -116,9 +139,10 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
     } catch {
       // silent
     } finally {
+      hasLoadedOnceRef.current = true;
       setLoading(false);
     }
-  }, [getAuthHeaders]);
+  }, []);
 
   useEffect(() => {
     loadConfig();
@@ -201,6 +225,38 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
     }
   };
 
+  const handleCheckUpdates = async () => {
+    setCheckingUpdates(true);
+    setLastUpdateResult(null);
+    onShowToast('🔄 প্রকাশিত অ্যাপগুলোর নতুন ভার্সন চেক করা হচ্ছে...');
+    try {
+      const res = await fetch('/api/admin/apps/ai-check-updates', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ limit: 5 }),
+      });
+      const data = await res.json();
+      if (data.config) setConfig(data.config);
+      if (typeof data.geminiKeyConfigured === 'boolean') setGeminiReady(data.geminiKeyConfigured);
+      if (!res.ok || !data.ok) {
+        onShowToast(`⚠️ ${data?.message || data?.error || 'ভার্সন চেক করা যায়নি।'}`);
+        return;
+      }
+      setLastUpdateResult({
+        message: data.message,
+        updates: Array.isArray(data.updates) ? data.updates : [],
+      });
+      onShowToast(data.message || '✅ ভার্সন চেক সম্পন্ন হয়েছে!');
+      if (data.updatedCount > 0) {
+        onAppsGenerated();
+      }
+    } catch (err: any) {
+      onShowToast(`⚠️ ${err?.message || 'নেটওয়ার্ক সমস্যা হয়েছে।'}`);
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
   return (
     <div className="bg-gradient-to-br from-slate-900 via-teal-950/40 to-slate-900 border border-teal-500/30 rounded-2xl overflow-hidden">
       {/* Header Row */}
@@ -225,7 +281,7 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Android, Windows, Mac, Linux ও Web-এর জনপ্রিয় ও নতুন ফ্রি সফটওয়্যার (নো ওয়াটারমার্ক) অফিসিয়াল লিংক যাচাই করে নিজেই যোগ করবে
+              Android, Windows, Mac, Linux ও Web-এর জনপ্রিয় ফ্রি সফটওয়্যার (নো ওয়াটারমার্ক) স্থায়ীভাবে ইংলিশে যোগ করবে এবং নতুন ভার্সন এলে নিজেই আপডেট করবে
             </p>
           </div>
         </div>
@@ -260,6 +316,13 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
           <div>
             অটোমেটিক অ্যাপ পাবলিশ চালু করতে Render-এর Environment Variables-এ ফ্রি AI কী যুক্ত করুন।
           </div>
+        </div>
+      )}
+
+      {config.lastMessage && (config.lastStatus === 'error' || config.lastStatus === 'partial' || config.lastStatus === 'missing_api_key') && (
+        <div className="mx-4 sm:mx-5 mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2.5 text-xs text-rose-200">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div className="break-words min-w-0">{config.lastMessage}</div>
         </div>
       )}
 
@@ -371,7 +434,7 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
                 </div>
                 <span className="text-[11px] text-emerald-300/90 inline-flex items-center gap-1 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  শুধুমাত্র ফ্রি, অফিসিয়াল ও নো-ওয়াটারমার্ক
+                  স্থায়ী ইংলিশ · অটো-ভার্সন আপডেট · নো-ওয়াটারমার্ক
                 </span>
               </div>
 
@@ -430,6 +493,19 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={checkingUpdates || generating}
+                    onClick={handleCheckUpdates}
+                    className="px-3.5 py-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-60 text-sky-200 border border-sky-400/40 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {checkingUpdates ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{checkingUpdates ? 'চেক হচ্ছে...' : 'ভার্সন আপডেট চেক'}</span>
+                  </button>
+                  <button
+                    type="button"
                     disabled={saving}
                     onClick={() => handleSave()}
                     className="px-3.5 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
@@ -480,13 +556,53 @@ export const AiAutoAppsPanel: React.FC<AiAutoAppsPanelProps> = ({
                 </div>
               )}
 
-              {/* Last Status Note */}
-              {config.lastMessage && (
-                <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
-                  <Play className="w-3 h-3 text-teal-400 shrink-0" />
-                  <span>{config.lastMessage}</span>
+              {/* Last Version Update Check Preview */}
+              {lastUpdateResult && (
+                <div className="bg-sky-950/30 border border-sky-500/30 rounded-xl p-3.5 space-y-2">
+                  <div className="text-xs font-bold text-sky-300">{lastUpdateResult.message}</div>
+                  {lastUpdateResult.updates.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {lastUpdateResult.updates.map((u) => (
+                        <li
+                          key={u.id}
+                          className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200 bg-slate-900/70 rounded-lg px-3 py-2"
+                        >
+                          <span className="font-semibold">
+                            🔄 [{u.platform.toUpperCase()}] {u.name}:{' '}
+                            <span className="text-slate-400">v{u.oldVersion}</span> →{' '}
+                            <span className="text-emerald-300">v{u.newVersion}</span>
+                            <span className="text-slate-500 font-normal ml-1.5">
+                              ({u.source === 'github' ? 'GitHub' : 'Official'})
+                            </span>
+                          </span>
+                          <a
+                            href={u.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sky-300 hover:underline inline-flex items-center gap-1 shrink-0"
+                          >
+                            <span>লিংক</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
+
+              {/* Last Status Note */}
+              <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Play className="w-3 h-3 text-teal-400 shrink-0" />
+                  <span>{config.lastMessage || 'প্রস্তুত আছে।'}</span>
+                </div>
+                {(config.totalVersionUpdates || 0) > 0 && (
+                  <span className="text-sky-300/90 font-semibold">
+                    মোট অটো-ভার্সন আপডেট: {config.totalVersionUpdates}টি
+                  </span>
+                )}
+              </div>
             </>
           )}
         </div>

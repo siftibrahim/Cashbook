@@ -230,6 +230,26 @@ export function toPublicAppDto(raw: Record<string, any>) {
         .slice(0, 6)
     : [];
 
+  const versionHistory = Array.isArray(raw.versionHistory)
+    ? raw.versionHistory
+        .map((entry: any) => {
+          if (!entry || typeof entry !== 'object') return null;
+          const ver = String(entry.version || '').trim().slice(0, 35);
+          const safeHistUrl = validateSafeExternalUrl(entry.downloadUrl, false, { requireHttps: true });
+          if (!ver || !safeHistUrl.valid) return null;
+          return {
+            version: ver,
+            downloadUrl: normalizeDownloadUrl(safeHistUrl.url),
+            updatedAt: Number(entry.updatedAt || 0),
+            ...(entry.releaseNotes
+              ? { releaseNotes: String(entry.releaseNotes).trim().slice(0, 300) }
+              : {}),
+          };
+        })
+        .filter((e): e is NonNullable<typeof e> => Boolean(e))
+        .slice(0, 8)
+    : [];
+
   return {
     id: String(raw.id || ''),
     slug: String(raw.slug || raw.id || ''),
@@ -241,6 +261,9 @@ export function toPublicAppDto(raw: Record<string, any>) {
     fileSize: String(raw.fileSize || ''),
     shortDescription: String(raw.shortDescription || ''),
     fullDescription: String(raw.fullDescription || ''),
+    releaseNotes: String(raw.releaseNotes || '').trim().slice(0, 600),
+    versionHistory,
+    lastVersionCheckedAt: Number(raw.lastVersionCheckedAt || 0),
     iconUrl: safeIcon.valid ? safeIcon.url : '',
     screenshotUrls: screenshots,
     downloadUrl: safeDl.valid ? normalizeDownloadUrl(safeDl.url) : '',

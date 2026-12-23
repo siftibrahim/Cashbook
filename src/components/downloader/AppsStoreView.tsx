@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
+  Clock,
   ExternalLink,
   Globe,
   HardDrive,
+  History,
   Info,
   Laptop,
   Loader2,
@@ -38,16 +40,15 @@ interface AppsStoreViewProps {
 
 const PLATFORM_META: Array<{
   key: 'all' | StoreAppPlatform;
-  labelBn: string;
-  labelEn: string;
+  label: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { key: 'all', labelBn: 'সব অ্যাপ', labelEn: 'All Apps', icon: Sparkles },
-  { key: 'android', labelBn: 'Android', labelEn: 'Android', icon: Smartphone },
-  { key: 'windows', labelBn: 'Windows PC', labelEn: 'Windows', icon: Monitor },
-  { key: 'mac', labelBn: 'Mac', labelEn: 'Mac', icon: Laptop },
-  { key: 'linux', labelBn: 'Linux', labelEn: 'Linux', icon: Terminal },
-  { key: 'web', labelBn: 'Web App', labelEn: 'Web', icon: Globe },
+  { key: 'all', label: 'All Apps', icon: Sparkles },
+  { key: 'android', label: 'Android', icon: Smartphone },
+  { key: 'windows', label: 'Windows', icon: Monitor },
+  { key: 'mac', label: 'macOS', icon: Laptop },
+  { key: 'linux', label: 'Linux', icon: Terminal },
+  { key: 'web', label: 'Web Apps', icon: Globe },
 ];
 
 const PLATFORM_BADGE_STYLE: Record<StoreAppPlatform, string> = {
@@ -93,6 +94,19 @@ function formatDownloads(count: number): string {
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
   if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
   return String(count);
+}
+
+function formatUpdatedDate(ts?: number): string {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return '';
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
 }
 
 const SafeScreenshotImg: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
@@ -145,7 +159,6 @@ const AppIcon: React.FC<{ app: StoreAppItem; size?: 'sm' | 'md' | 'lg' }> = ({ a
 };
 
 export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
-  lang,
   countdownSec,
   onCountdownLoaded,
   onRequestDownload,
@@ -199,11 +212,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       })
       .catch(() => {
         if (!active) return;
-        setErrorMsg(
-          lang === 'bn'
-            ? 'অ্যাপ তালিকা লোড করা যায়নি। আবার চেষ্টা করুন।'
-            : 'Could not load apps right now. Please try again.'
-        );
+        setErrorMsg('Could not load apps right now. Please try again.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -339,7 +348,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
           <span> · {formatDownloads(app.downloadsCount)} DL</span>
         </div>
         <span className="text-xs font-bold text-teal-700 whitespace-nowrap shrink-0">
-          {lang === 'bn' ? 'বিস্তারিত →' : 'Details →'}
+          Details →
         </span>
       </div>
     </article>
@@ -369,15 +378,13 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
             <div>
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 mb-2">
                 <ShieldCheck className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'যাচাইকৃত ও নিরাপদ ডাউনলোড স্টোর' : 'Verified App & Software Store'}</span>
+                <span>Verified Free App &amp; Software Store</span>
               </div>
               <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 leading-tight">
-                {lang === 'bn' ? 'অ্যাপ ও সফটওয়্যার স্টোর' : 'Apps & Software Store'}
+                Apps &amp; Software Store
               </h1>
               <p className="text-sm sm:text-base text-slate-600 mt-1.5 max-w-xl">
-                {lang === 'bn'
-                  ? 'Android, Windows, Mac ও প্রয়োজনীয় সফটওয়্যার এক জায়গায় — সরাসরি অফিসিয়াল বা ভেরিফায়েড লিংক থেকে ডাউনলোড করুন।'
-                  : 'Browse Android APKs, Windows software, Mac tools, and web apps with direct external download links.'}
+                Browse Android APKs, Windows software, macOS tools, Linux packages, and web apps with direct official download links — always free, no watermark.
               </p>
             </div>
 
@@ -388,9 +395,9 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={lang === 'bn' ? 'অ্যাপ বা সফটওয়্যার খুঁজুন...' : 'Search apps & software...'}
+                placeholder="Search apps & software..."
                 className="w-full h-11 pl-10 pr-9 rounded-xl bg-slate-50 border border-slate-300 focus:border-teal-700 focus:bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-colors"
-                aria-label={lang === 'bn' ? 'অ্যাপ খুঁজুন' : 'Search apps'}
+                aria-label="Search apps"
               />
               {search && (
                 <button
@@ -422,7 +429,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? item.labelBn : item.labelEn}</span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -440,7 +447,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {lang === 'bn' ? 'সব ক্যাটাগরি' : 'All Categories'}
+                All Categories
               </button>
               {categories.map((cat) => (
                 <button
@@ -482,9 +489,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
             <Loader2 className="w-7 h-7 animate-spin text-teal-700" />
-            <span className="text-sm font-medium">
-              {lang === 'bn' ? 'অ্যাপ তালিকা লোড হচ্ছে...' : 'Loading apps catalog...'}
-            </span>
+            <span className="text-sm font-medium">Loading apps catalog...</span>
           </div>
         ) : errorMsg ? (
           <div className="max-w-lg mx-auto bg-white rounded-2xl border border-rose-200 p-6 text-center space-y-3">
@@ -494,7 +499,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
               onClick={() => setReloadTick((t) => t + 1)}
               className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
             >
-              {lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+              Retry
             </button>
           </div>
         ) : filteredApps.length === 0 ? (
@@ -503,21 +508,11 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
               <Smartphone className="w-7 h-7" />
             </div>
             <h2 className="text-lg font-bold text-slate-900">
-              {apps.length === 0
-                ? lang === 'bn'
-                  ? 'এখনো কোনো অ্যাপ প্রকাশিত হয়নি'
-                  : 'No apps published yet'
-                : lang === 'bn'
-                ? 'এই ফিল্টারে কোনো অ্যাপ পাওয়া যায়নি'
-                : 'No matching apps found'}
+              {apps.length === 0 ? 'No apps published yet' : 'No matching apps found'}
             </h2>
             <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
               {apps.length === 0
-                ? lang === 'bn'
-                  ? 'খুব শীঘ্রই নতুন Android ও PC সফটওয়্যার এখানে যুক্ত করা হবে।'
-                  : 'New Android and PC software releases will appear here soon.'
-                : lang === 'bn'
-                ? 'অন্য নাম লিখে সার্চ করুন অথবা ফিল্টার পরিবর্তন করুন।'
+                ? 'New Android, Windows, macOS, and Linux releases will appear here automatically.'
                 : 'Try clearing your search or switching platform filters.'}
             </p>
             {(platform !== 'all' || category !== 'all' || search) && (
@@ -530,7 +525,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 }}
                 className="mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer hover:bg-slate-800"
               >
-                {lang === 'bn' ? 'ফিল্টার রিসেট করুন' : 'Reset filters'}
+                Reset filters
               </button>
             )}
           </div>
@@ -546,7 +541,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                       <div className="flex flex-wrap items-center gap-2 mb-1.5">
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-extrabold">
                           <Sparkles className="w-3 h-3" />
-                          {lang === 'bn' ? 'ফিচার্ড' : 'Featured'}
+                          Featured
                         </span>
                         <span className="text-xs font-semibold text-teal-300 uppercase tracking-wide">
                           {featuredApp.platform} · {featuredApp.category}
@@ -566,7 +561,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                           <Star className="w-3.5 h-3.5 fill-amber-300" />
                           {featuredApp.rating.toFixed(1)}
                         </span>
-                        <span>{formatDownloads(featuredApp.downloadsCount)} {lang === 'bn' ? 'ডাউনলোড' : 'downloads'}</span>
+                        <span>{formatDownloads(featuredApp.downloadsCount)} downloads</span>
                         {featuredApp.fileSize && <span>{featuredApp.fileSize}</span>}
                         {featuredApp.version && <span>v{featuredApp.version}</span>}
                       </div>
@@ -579,7 +574,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                       onClick={() => openAppDetails(featuredApp)}
                       className="h-11 px-5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
                     >
-                      <span>{lang === 'bn' ? 'বিস্তারিত দেখুন →' : 'View Details →'}</span>
+                      <span>View Details →</span>
                     </button>
                   </div>
                 </div>
@@ -606,7 +601,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                           onClick={() => setCategory(section.label)}
                           className="text-xs sm:text-sm font-bold text-teal-700 hover:text-teal-900 whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          {lang === 'bn' ? 'সব দেখুন →' : 'See all →'}
+                          See all →
                         </button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -640,14 +635,10 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                     <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
                       {category !== 'all'
                         ? `${category} (${filteredApps.length})`
-                        : lang === 'bn'
-                        ? `পাওয়া গেছে (${filteredApps.length})`
                         : `Results (${filteredApps.length})`}
                     </h2>
                     <span className="text-xs text-slate-500">
-                      {lang === 'bn'
-                        ? `সুরক্ষিত ডাউনলোড · ${countdownSec} সেকেন্ড অ্যাড`
-                        : `Direct links · ${countdownSec}s sponsor`}
+                      Direct links · {countdownSec}s sponsor
                     </span>
                   </div>
 
@@ -680,18 +671,12 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
             <Info className="w-4 h-4" />
           </div>
           <div className="text-xs sm:text-[13px] text-slate-600 leading-relaxed space-y-1">
-            <p className="font-bold text-slate-800">
-              {lang === 'bn' ? 'কপিরাইট ও ডিসক্লেইমার নোটিশ' : 'Copyright & Disclaimer Notice'}
-            </p>
+            <p className="font-bold text-slate-800">Copyright &amp; Disclaimer Notice</p>
             <p>
-              {lang === 'bn'
-                ? 'আমাদের নিজস্ব কোনো অ্যাপ বা সফটওয়্যার নেই এবং আমরা কোনো APK বা EXE ফাইল নিজেদের সার্ভারে সংরক্ষণ করি না। এখানে তালিকাভুক্ত সব অ্যাপ বিভিন্ন ওয়েবসাইটের বাইরের লিংক থেকে দেওয়া হয়। ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি সেই ওয়েবসাইটে নিয়ে যাওয়া হবে এবং সেখান থেকেই ডাউনলোড করতে হবে।'
-                : 'We do not own, develop, or host any of the apps or software listed here, and no APK or EXE files are stored on our servers. All listings point to external third-party websites; clicking the Download button redirects you directly to that website to complete the download.'}
+              We do not own, develop, or host any of the apps or software listed here, and no APK or EXE files are stored on our servers. All listings point to external official or trusted websites; clicking the Download button redirects you directly to that website to complete the download.
             </p>
             <p className="text-[11px] sm:text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'সব অ্যাপের নাম, লোগো ও ট্রেডমার্কের সম্পূর্ণ মালিকানা ও কপিরাইট তাদের নিজ নিজ ডেভেলপার বা প্রতিষ্ঠানের। কোনো লিংক নিয়ে আপত্তি বা কপিরাইট দাবি থাকলে DMCA সেকশনের মাধ্যমে আমাদের সাথে যোগাযোগ করুন।'
-                : 'All app names, logos, and trademarks belong strictly to their respective developers and copyright owners. For removal requests, please reach out via the DMCA notice.'}
+              All app names, logos, and trademarks belong strictly to their respective developers and copyright owners. For removal requests, please reach out via the DMCA notice.
             </p>
           </div>
         </div>
@@ -744,6 +729,12 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                       <ExternalLink className="w-3 h-3" />
                       {selectedApp.linkSource}
                     </span>
+                    {selectedApp.updatedAt > 0 && (
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                        <Clock className="w-3 h-3" />
+                        Updated {formatUpdatedDate(selectedApp.updatedAt)}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -755,25 +746,25 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                     <span>{selectedApp.rating.toFixed(1)}</span>
                     <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{lang === 'bn' ? 'রেটিং' : 'Rating'}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Rating</div>
                 </div>
                 <div className="px-2">
                   <div className="text-sm font-extrabold text-slate-900 tabular-nums">
                     {formatDownloads(selectedApp.downloadsCount)}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{lang === 'bn' ? 'ডাউনলোড' : 'Downloads'}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Downloads</div>
                 </div>
                 <div className="px-2">
                   <div className="text-sm font-extrabold text-slate-900 tabular-nums truncate">
                     {selectedApp.fileSize || '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{lang === 'bn' ? 'সাইজ' : 'Size'}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Size</div>
                 </div>
                 <div className="px-2">
                   <div className="text-sm font-extrabold text-slate-900 tabular-nums truncate">
                     v{selectedApp.version || '1.0'}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{lang === 'bn' ? 'ভার্সন' : 'Version'}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Version</div>
                 </div>
               </div>
 
@@ -789,7 +780,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 ) : (
                   <ArrowDownToLine className="w-5 h-5" />
                 )}
-                <span>{lang === 'bn' ? 'ডাউনলোড করুন' : 'Download Now'}</span>
+                <span>Download Latest (v{selectedApp.version || '1.0'})</span>
               </button>
 
               {/* Non-intrusive Sponsor Banner inside App Rating/Details Modal */}
@@ -806,12 +797,23 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
                 />
               )}
 
+              {/* What's New (Release Notes) */}
+              {selectedApp.releaseNotes && (
+                <div className="rounded-2xl bg-teal-50/70 border border-teal-200/80 p-4">
+                  <h3 className="text-sm font-bold text-teal-900 mb-1 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-teal-700" />
+                    <span>What&apos;s New in v{selectedApp.version || '1.0'}</span>
+                  </h3>
+                  <p className="text-xs sm:text-sm text-teal-900/90 leading-relaxed whitespace-pre-line">
+                    {selectedApp.releaseNotes}
+                  </p>
+                </div>
+              )}
+
               {/* Screenshots Gallery */}
               {selectedApp.screenshotUrls && selectedApp.screenshotUrls.length > 0 && (
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 mb-2.5">
-                    {lang === 'bn' ? 'স্ক্রিনশট' : 'Screenshots'}
-                  </h3>
+                  <h3 className="text-sm font-bold text-slate-900 mb-2.5">Screenshots</h3>
                   <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
                     {selectedApp.screenshotUrls.filter(isSafeImageUrl).map((shot, idx) => (
                       <SafeScreenshotImg
@@ -826,21 +828,56 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
 
               {/* About section */}
               <div>
-                <h3 className="text-sm font-bold text-slate-900 mb-2">
-                  {lang === 'bn' ? 'এই অ্যাপ সম্পর্কে' : 'About this app'}
-                </h3>
+                <h3 className="text-sm font-bold text-slate-900 mb-2">About this app</h3>
                 <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                  {selectedApp.fullDescription || selectedApp.shortDescription || (lang === 'bn' ? 'বিস্তারিত তথ্য শীঘ্রই যুক্ত হবে।' : 'Details coming soon.')}
+                  {selectedApp.fullDescription || selectedApp.shortDescription || 'Details coming soon.'}
                 </p>
               </div>
+
+              {/* Previous Versions History */}
+              {selectedApp.versionHistory && selectedApp.versionHistory.length > 0 && (
+                <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
+                  <div className="px-4 py-3 bg-slate-50 border-b border-slate-200/80 flex items-center gap-2">
+                    <History className="w-4 h-4 text-slate-600" />
+                    <h3 className="text-sm font-bold text-slate-900">Previous Versions</h3>
+                    <span className="text-[11px] font-semibold text-slate-500 ml-auto">
+                      {selectedApp.versionHistory.length} archived
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {selectedApp.versionHistory.map((ver, idx) => (
+                      <div
+                        key={`${ver.version}-${idx}`}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-800">v{ver.version}</div>
+                          {ver.updatedAt > 0 && (
+                            <div className="text-[11px] text-slate-500">
+                              {formatUpdatedDate(ver.updatedAt)}
+                            </div>
+                          )}
+                        </div>
+                        <a
+                          href={ver.downloadUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
+                        >
+                          <ArrowDownToLine className="w-3.5 h-3.5" />
+                          <span>Get</span>
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Quiet Copyright & External Link Notice */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed">
                 <Info className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                 <span>
-                  {lang === 'bn'
-                    ? `আমাদের নিজস্ব কোনো অ্যাপ নেই। এই ডাউনলোডটি বাইরের ওয়েবসাইট (${getSafeHostname(selectedApp.downloadUrl) || selectedApp.linkSource}) থেকে দেওয়া হয়েছে—ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি ওই ওয়েবসাইটে নিয়ে যাবে এবং সেখান থেকেই ডাউনলোড করতে হবে। সকল কপিরাইট সংশ্লিষ্ট ডেভেলপারের।`
-                    : `We do not own or host this app. Clicking Download takes you directly to the external website (${getSafeHostname(selectedApp.downloadUrl) || selectedApp.linkSource}) to download it there. All trademarks and copyrights belong to their respective owners.`}
+                  {`We do not own or host this app. Clicking Download takes you directly to the external website (${getSafeHostname(selectedApp.downloadUrl) || selectedApp.linkSource}) to download it there. All trademarks and copyrights belong to their respective owners.`}
                 </span>
               </div>
             </div>

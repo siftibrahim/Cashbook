@@ -30,6 +30,7 @@ import { NewsPortalView } from './NewsPortalView';
 import { GlobalLanguagePicker } from './GlobalLanguagePicker';
 import type { StoreAppItem } from '../../types/adminTypes';
 import { trackPageVisit } from '../../utils/visitorTracker';
+import { getAuthToken } from '../../services/apiService';
 
 type Lang = 'bn' | 'en';
 type LegalModalType = 'privacy' | 'terms' | 'dmca' | null;
@@ -135,7 +136,7 @@ export const TwingSaveApp: React.FC = () => {
   );
   const businessHref = useMemo(() => {
     try {
-      if (typeof window !== 'undefined' && window.localStorage.getItem('twing_auth_token')) {
+      if (typeof window !== 'undefined' && getAuthToken()) {
         return '/dashboard';
       }
     } catch {
@@ -831,7 +832,7 @@ export const TwingSaveApp: React.FC = () => {
           />
         ) : viewMode === 'apps' ? (
           <AppsStoreView
-            lang={lang}
+            lang="en"
             countdownSec={appCountdownSec}
             onCountdownLoaded={(sec) => setAppCountdownOverride(sec)}
             onRequestDownload={handleAppDownloadRequest}

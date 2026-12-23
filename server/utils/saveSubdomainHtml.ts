@@ -165,21 +165,21 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
       siteName: 'TwingHisabi Apps',
       title: 'TwingHisabi Apps: Free Android & PC Software Store',
       description:
-        'Browse and download verified Android APKs, Windows software, Mac tools, and web apps with direct external download links on TwingHisabi.',
+        'Browse and download verified free Android APKs, Windows software, macOS tools, Linux packages, and web apps with direct official download links on TwingHisabi.',
       keywords:
-        'twinghisabi apps, free software download, android apk download, windows software download, mac apps, web apps, সফটওয়্যার ডাউনলোড, অ্যাপ ডাউনলোড',
+        'twinghisabi apps, free software download, android apk download, windows software download, mac apps, linux software, web apps, free no watermark apps',
       canonicalPath: '/apps',
       h1: 'TwingHisabi Apps: Free Android & PC Software Store',
-      leadEn: 'Browse Android APKs, Windows desktop software, Mac tools, Linux packages, and web apps with direct verified external download links.',
-      leadBn: 'Android, Windows, Mac ও প্রয়োজনীয় সফটওয়্যার এক জায়গায় — সরাসরি ভেরিফায়েড ও অফিসিয়াল লিংক থেকে ডাউনলোড করুন।',
+      leadEn: 'Browse Android APKs, Windows desktop software, macOS tools, Linux packages, and web apps with direct verified official download links.',
+      leadBn: 'Always free, official, and watermark-free releases with automatic version tracking and previous version history.',
       steps: [
-        { name: 'Browse or Search', text: 'Filter by Android, Windows, Mac, Linux, or Web, or search for any software by name.' },
-        { name: 'Open App Details', text: 'Review version, file size, screenshots, rating, and verified external download source.' },
-        { name: 'Download Directly', text: 'Click Download to get the app straight from its official or public cloud source.' },
+        { name: 'Browse or Search', text: 'Filter by Android, Windows, macOS, Linux, or Web, or search for any software by name.' },
+        { name: 'Open App Details', text: 'Review latest version, release notes, file size, previous versions, rating, and verified official download source.' },
+        { name: 'Download Directly', text: 'Click Download to get the app straight from its official or trusted source.' },
       ],
       faqs: [
-        { q: 'Does TwingHisabi host APK or EXE files on its servers?', a: 'No. Every app links directly to its official website or public cloud share link such as GitHub, Google Drive, or MediaFire.' },
-        { q: 'অ্যাপগুলো কি মোবাইল ও কম্পিউটার উভয়ের জন্য?', a: 'হ্যাঁ, Android, Windows, Mac, Linux এবং Web App ক্যাটাগরি অনুযায়ী প্রয়োজনীয় সফটওয়্যার খুঁজে পাওয়া যায়।' },
+        { q: 'Does TwingHisabi host APK or EXE files on its servers?', a: 'No. Every app links directly to its official website or trusted release source such as GitHub Releases, F-Droid, Google Play, or Microsoft Store.' },
+        { q: 'Are apps available for both mobile and computer?', a: 'Yes, you can browse free official apps across Android, Windows, macOS, Linux, and Web categories.' },
       ],
     };
   }
@@ -319,11 +319,11 @@ export function transformHtmlForSaveSubdomain(
       canonicalPath: `/apps/${encodeURIComponent(appDetail.slug)}`,
       h1: `${appDetail.name} (${platLabel})`,
       leadEn: appDesc,
-      leadBn: `${appDetail.name} (${platLabel}) — ${appDetail.category} ক্যাটাগরির অ্যাপটি TwingHisabi Apps থেকে ফ্রি ও নিরাপদ লিংকে ডাউনলোড করুন।`,
+      leadBn: `Download ${appDetail.name} v${appDetail.version} for ${platLabel} free in the ${appDetail.category} category from its verified official source.`,
       steps: [
-        { name: 'Open App Page', text: `Review ${appDetail.name} version ${appDetail.version} details, size, and category.` },
+        { name: 'Open App Page', text: `Review ${appDetail.name} version ${appDetail.version} details, size, release notes, and category.` },
         { name: 'Tap Download', text: 'Click the Download button on TwingHisabi Apps.' },
-        { name: 'Install Safely', text: 'Your download begins directly from the verified external source.' },
+        { name: 'Install Safely', text: 'Your download begins directly from the verified external official source.' },
       ],
       faqs: [
         { q: `Is ${appDetail.name} free to download on TwingHisabi?`, a: `Yes, ${appDetail.name} is listed free in the ${appDetail.category} category on TwingHisabi Apps.` },
@@ -652,7 +652,17 @@ export function transformHtmlForSaveSubdomain(
         </ol>
         <h2>Frequently Asked Questions</h2>
         ${meta.faqs.map((f) => `<h3>${f.q}</h3><p>${f.a}</p>`).join('')}
-        <h2>TwingHisabi Tools &amp; Business Accounting Software (টুইংহিসাবি)</h2>
+        ${
+          pathname === '/apps' || pathname.startsWith('/apps/')
+            ? `<h2>TwingHisabi Apps Store</h2>
+        <p>Browse verified free Android, Windows, macOS, Linux, and Web applications with direct official download links, release notes, and previous version archives. We do not host APK or EXE files on our servers.</p>
+        <nav>
+          <a href="/apps">TwingHisabi Apps: Free Android &amp; PC Software Store</a> |
+          <a href="/downloader">TwingHisabi Free Online Video Downloader</a> |
+          <a href="/news">TwingHisabi News</a> |
+          <a href="/features">TwingHisabi Business Platform</a>
+        </nav>`
+            : `<h2>TwingHisabi Tools &amp; Business Accounting Software (টুইংহিসাবি)</h2>
         <p>Use ${SAVE_HOST_DEFAULT} (TwingHisabi) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), Instagram video download, Bangla news, App Store, and TwingHisabi Business Accounting Software.</p>
         <p><strong>TwingHisabi (টুইংহিসাবি) ব্যবসায়িক হিসাব সফটওয়্যারের ৭টি মোড:</strong> শপিং মল ও সুপারশপ POS (মাল্টি-কাউন্টার বিলিং, বারকোড প্রাইস-ট্যাগ, VAT, লয়ালটি), বাকি খাতা ও দৈনিক ক্যাশবুক, A4 ও থার্মাল মেমো প্রিন্ট, ফার্মেসি (ব্যাচ ও মেয়াদ সতর্কতা), হার্ডওয়্যার/ডিলার পাইকারি হিসাব, মোবাইল ও ইলেকট্রনিক্স সার্ভিসিং (IMEI ও ওয়ারেন্টি), সমিতি/এনজিও ঋণ-কিস্তি ও মাঠকর্মী নিয়ন্ত্রণ, গার্মেন্টস ওভারটাইম ও বেতন হিসাব, SMS তাগাদা এবং মেসেঞ্জার লাইভ সাপোর্ট। যোগাযোগ: twinginfobd@gmail.com | +8801306908115</p>
         <nav>
@@ -664,7 +674,8 @@ export function transformHtmlForSaveSubdomain(
           <a href="/news">TwingHisabi নিউজ: সর্বশেষ বাংলা সংবাদ</a> |
           <a href="/features">TwingHisabi Business Accounting Software Features</a> |
           <a href="/login">Business Platform Login</a>
-        </nav>
+        </nav>`
+        }
       </main>
     </noscript>
   </body>

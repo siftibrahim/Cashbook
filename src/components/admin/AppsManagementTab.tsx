@@ -33,6 +33,14 @@ interface AppsManagementTabProps {
   onShowToast: (msg: string) => void;
 }
 
+function getAppsAuthHeaders(): Record<string, string> {
+  const token = getAuthToken() || '';
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
 const PLATFORMS: Array<{ value: StoreAppPlatform; label: string; icon: React.FC<{ className?: string }> }> = [
   { value: 'android', label: 'Android (APK)', icon: Smartphone },
   { value: 'windows', label: 'Windows (PC)', icon: Monitor },
@@ -211,13 +219,6 @@ const AdminAppIcon: React.FC<{ iconUrl?: string; name: string }> = ({ iconUrl, n
 };
 
 export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToast }) => {
-  const getAuthHeaders = (): Record<string, string> => {
-    const token = getAuthToken() || '';
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
   const [apps, setApps] = useState<StoreAppAdminItem[]>([]);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -789,7 +790,7 @@ export const AppsManagementTab: React.FC<AppsManagementTabProps> = ({ onShowToas
       {/* AI Automatic Free App Publisher */}
       <AiAutoAppsPanel
         availableCategories={allAvailableCategories}
-        getAuthHeaders={getAuthHeaders}
+        getAuthHeaders={getAppsAuthHeaders}
         onShowToast={onShowToast}
         onAppsGenerated={loadApps}
       />

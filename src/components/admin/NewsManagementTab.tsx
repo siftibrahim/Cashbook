@@ -24,6 +24,7 @@ import {
   Instagram,
 } from 'lucide-react';
 import { AiAutoNewsPanel } from './AiAutoNewsPanel';
+import { getAuthToken } from '../../services/apiService';
 
 interface NewsPost {
   id: string;
@@ -53,7 +54,7 @@ const CLIPSAVE_PUBLIC_ORIGIN = 'https://twinghisabi.site';
 
 function getAuthHeaders(): Record<string, string> {
   try {
-    const token = localStorage.getItem('twing_auth_token') || '';
+    const token = getAuthToken() || '';
     return {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

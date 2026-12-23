@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   AdminTab,
   AppUser,
@@ -197,12 +197,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     };
   }, [isSuperAdmin]);
 
-  const showToast = (msg: string) => {
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
+      toastTimerRef.current = null;
     }, 4000);
-  };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const clientUsers = users.filter(
     (u) =>
@@ -403,9 +412,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     <div className="fixed inset-0 z-50 bg-[#0B1120] text-slate-100 flex flex-col font-sans overflow-hidden">
       {/* Toast popup */}
       {toastMessage && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 bg-slate-900 text-white text-xs font-bold rounded-2xl shadow-2xl border border-indigo-500/40 flex items-center gap-2 animate-in fade-in slide-in-from-top-4">
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] px-3.5 py-2.5 bg-slate-900/95 text-white text-xs font-bold rounded-xl shadow-2xl border border-indigo-500/40 flex items-center gap-2 pointer-events-none">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
+          <span className="leading-snug break-words">{toastMessage}</span>
         </div>
       )}
 

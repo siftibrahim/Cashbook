@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   CheckCircle2,
@@ -121,10 +121,16 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
   } | null>(null);
   const [expanded, setExpanded] = useState(true);
 
+  const authHeadersRef = useRef(getAuthHeaders);
+  authHeadersRef.current = getAuthHeaders;
+  const hasLoadedOnceRef = useRef(false);
+
   const loadConfig = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/admin/news/ai-config', { headers: getAuthHeaders() });
+      const res = await fetch('/api/admin/news/ai-config', { headers: authHeadersRef.current() });
       const data = await res.json();
       if (res.ok && data.config) {
         setConfig(data.config);
@@ -133,9 +139,10 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
     } catch {
       // silent
     } finally {
+      hasLoadedOnceRef.current = true;
       setLoading(false);
     }
-  }, [getAuthHeaders]);
+  }, []);
 
   useEffect(() => {
     loadConfig();
@@ -281,6 +288,13 @@ export const AiAutoNewsPanel: React.FC<AiAutoNewsPanelProps> = ({
           <div>
             অটোমেটিক নিউজ চালু করতে Render-এর Environment Variables-এ ফ্রি AI কী যুক্ত করুন।
           </div>
+        </div>
+      )}
+
+      {config.lastMessage && (config.lastStatus === 'error' || config.lastStatus === 'partial' || config.lastStatus === 'missing_api_key') && (
+        <div className="mx-4 sm:mx-5 mt-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2.5 text-xs text-rose-200">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div className="break-words min-w-0">{config.lastMessage}</div>
         </div>
       )}
 
