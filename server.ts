@@ -43,6 +43,7 @@ import {
   buildSaveSitemapXml,
   buildNewsSitemapXml,
   buildNewsRssXml,
+  injectHomepageLiveSeo,
 } from './server/utils/saveSubdomainHtml';
 import { INDEXNOW_KEY } from './server/services/newsAutoSeoService';
 import { startAiNewsScheduler } from './server/services/aiNewsAutoService';
@@ -430,6 +431,21 @@ self.addEventListener('activate', (event) => {
           return next(err);
         }
       }
+      if (isHtmlNav && req.path === '/' && !isSaveDownloaderRequestHost(getCleanHost(req))) {
+        try {
+          const [latestNews, topApps, topLyrics] = await Promise.all([
+            getCachedPublishedNewsForSeo().catch(() => []),
+            getCachedPublishedAppsForSeo().catch(() => []),
+            getCachedLyricsList().catch(() => []),
+          ]);
+          const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+          const enriched = injectHomepageLiveSeo(transformed, getCleanHost(req), latestNews, topApps, topLyrics);
+          return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(enriched);
+        } catch (err) {
+          return next(err);
+        }
+      }
       return next();
     });
     app.use(vite.middlewares);
@@ -461,6 +477,17 @@ self.addEventListener('activate', (event) => {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('X-Robots-Tag', 'index, follow');
         return res.status(200).send(clean);
+      }
+      if (req.path === '/' && cachedProdHtml) {
+        const [latestNews, topApps, topLyrics] = await Promise.all([
+          getCachedPublishedNewsForSeo().catch(() => []),
+          getCachedPublishedAppsForSeo().catch(() => []),
+          getCachedLyricsList().catch(() => []),
+        ]);
+        const enriched = injectHomepageLiveSeo(cachedProdHtml, getCleanHost(req), latestNews, topApps, topLyrics);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('X-Robots-Tag', 'index, follow');
+        return res.status(200).send(enriched);
       }
       return res.sendFile(path.join(distPath, 'index.html'));
     });

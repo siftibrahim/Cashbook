@@ -1054,3 +1054,124 @@ ${entries}
 </urlset>
 `;
 }
+
+/**
+ * Injects live cached headlines (news), top free apps, and Bengali lyrics links
+ * into the root homepage HTML (/) so Googlebot & AI Overview immediately discover
+ * EVERY service and fresh headline right from https://twinghisabi.site/.
+ */
+export function injectHomepageLiveSeo(
+  html: string,
+  hostHeader: string,
+  latestNews: SeoNewsDetail[] = [],
+  topApps: SeoAppDetail[] = [],
+  topLyrics: SeoLyricDetail[] = []
+): string {
+  const host = String(hostHeader || '').split(',')[0].trim().split(':')[0].toLowerCase() || SAVE_HOST_DEFAULT;
+  const origin =
+    host.includes('localhost') || host.includes('127.0.0.1') ? `http://${host}` : `https://${SAVE_HOST_DEFAULT}`;
+
+  const topNewsItems = latestNews.filter((n) => n.slug && n.title).slice(0, 12);
+  const topAppItems = topApps.filter((a) => a.slug && a.name).slice(0, 8);
+  const topLyricItems = topLyrics.filter((s) => s.slug && s.title).slice(0, 8);
+
+  if (topNewsItems.length === 0 && topAppItems.length === 0 && topLyricItems.length === 0) {
+    return html;
+  }
+
+  const graph: any[] = [];
+  if (topNewsItems.length > 0) {
+    graph.push({
+      '@type': 'ItemList',
+      '@id': `${origin}/#latest-news`,
+      name: 'TwingHisabi নিউজ — সর্বশেষ সংবাদ হেডলাইন',
+      itemListElement: topNewsItems.map((n, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: n.title,
+        url: `${origin}/news/${encodeURIComponent(n.slug)}`,
+      })),
+    });
+  }
+  if (topAppItems.length > 0) {
+    graph.push({
+      '@type': 'ItemList',
+      '@id': `${origin}/#featured-apps`,
+      name: 'TwingHisabi Apps — Popular Free Software',
+      itemListElement: topAppItems.map((a, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: `${a.name} (${formatPlatformLabel(a.platform)})`,
+        url: `${origin}/apps/${encodeURIComponent(a.slug)}`,
+      })),
+    });
+  }
+  if (topLyricItems.length > 0) {
+    graph.push({
+      '@type': 'ItemList',
+      '@id': `${origin}/#featured-lyrics`,
+      name: 'TwingHisabi Lyrics — বাংলা গানের লিরিক',
+      itemListElement: topLyricItems.map((s, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: `${s.title} – ${s.artist}`,
+        url: `${origin}/lyrics/${encodeURIComponent(s.slug)}`,
+      })),
+    });
+  }
+
+  const liveJsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c');
+  const scriptTag = `\n    <script type="application/ld+json">${liveJsonLd}</script>\n  `;
+
+  const newsHtml =
+    topNewsItems.length > 0
+      ? `<section style="margin-top:14px;">
+          <h2 style="font-size:16px;color:#b91c1c;margin:0 0 6px 0;">সর্বশেষ বাংলা সংবাদ (TwingHisabi নিউজ)</h2>
+          <ul style="margin:0;padding-left:20px;line-height:1.8;">
+            ${topNewsItems
+              .map(
+                (n) =>
+                  `<li><a href="${escHtml(`${origin}/news/${encodeURIComponent(n.slug)}`)}" style="color:#0f172a;text-decoration:none;font-weight:600;">${escHtml(n.title)}</a></li>`
+              )
+              .join('')}
+          </ul>
+        </section>`
+      : '';
+
+  const appsHtml =
+    topAppItems.length > 0
+      ? `<section style="margin-top:14px;">
+          <h2 style="font-size:16px;color:#0f766e;margin:0 0 6px 0;">জনপ্রিয় ফ্রি সফটওয়্যার ও অ্যাপস (TwingHisabi Apps)</h2>
+          <ul style="margin:0;padding-left:20px;line-height:1.8;">
+            ${topAppItems
+              .map(
+                (a) =>
+                  `<li><a href="${escHtml(`${origin}/apps/${encodeURIComponent(a.slug)}`)}" style="color:#0f172a;text-decoration:none;">${escHtml(a.name)} — ${escHtml(formatPlatformLabel(a.platform))}</a></li>`
+              )
+              .join('')}
+          </ul>
+        </section>`
+      : '';
+
+  const lyricsHtml =
+    topLyricItems.length > 0
+      ? `<section style="margin-top:14px;">
+          <h2 style="font-size:16px;color:#3730a3;margin:0 0 6px 0;">বাংলা গানের লিরিক (TwingHisabi Lyrics)</h2>
+          <ul style="margin:0;padding-left:20px;line-height:1.8;">
+            ${topLyricItems
+              .map(
+                (s) =>
+                  `<li><a href="${escHtml(`${origin}/lyrics/${encodeURIComponent(s.slug)}`)}" style="color:#0f172a;text-decoration:none;">${escHtml(s.title)} – ${escHtml(s.artist)}</a></li>`
+              )
+              .join('')}
+          </ul>
+        </section>`
+      : '';
+
+  let out = html.replace('</head>', `${scriptTag}</head>`);
+  const liveBlock = `${newsHtml}${appsHtml}${lyricsHtml}`;
+  if (out.includes('</noscript>')) {
+    out = out.replace('</noscript>', `${liveBlock}\n    </noscript>`);
+  }
+  return out;
+}
