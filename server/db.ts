@@ -86,6 +86,7 @@ export const COLLECTIONS = {
   VISITOR_LOGS: 'visitor_logs',
   STORE_APPS: 'store_apps',
   NEWS_POSTS: 'news_posts',
+  SONG_LYRICS: 'song_lyrics',
 } as const;
 
 export const ALL_COLLECTION_NAMES: string[] = Object.values(COLLECTIONS);
@@ -124,23 +125,34 @@ export function stripSensitiveUserFields<T extends Record<string, any>>(user: T 
   return safe;
 }
 
+const SYSTEM_CONFIG_CACHE_TTL_MS = 5 * 60 * 1000;
+const systemConfigCache = new Map<string, { at: number; value: any }>();
+
 export async function getSystemConfig<T = any>(configId: string, fallback: T | null = null): Promise<T | null> {
+  const cached = systemConfigCache.get(configId);
+  if (cached && Date.now() - cached.at < SYSTEM_CONFIG_CACHE_TTL_MS) {
+    return (cached.value ?? fallback) as T | null;
+  }
   try {
     const snap = await col(COLLECTIONS.SYSTEM_CONFIG).doc(configId).get();
-    if (!snap.exists) return fallback;
+    if (!snap.exists) {
+      systemConfigCache.set(configId, { at: Date.now(), value: null });
+      return fallback;
+    }
     const raw = snap.data();
     if (!raw) return fallback;
-    if (raw.data !== undefined) {
-      return raw.data as T;
-    }
-    return raw as T;
+    const resolved = raw.data !== undefined ? raw.data : raw;
+    systemConfigCache.set(configId, { at: Date.now(), value: resolved });
+    return resolved as T;
   } catch (err) {
+    if (cached) return (cached.value ?? fallback) as T | null;
     console.warn(`⚠️ Firestore getSystemConfig(${configId}) failed:`, (err as any)?.message || err);
     return fallback;
   }
 }
 
 export async function setSystemConfig(configId: string, data: any, updatedBy = 'system'): Promise<void> {
+  systemConfigCache.set(configId, { at: Date.now(), value: data });
   await col(COLLECTIONS.SYSTEM_CONFIG).doc(configId).set(
     {
       id: configId,

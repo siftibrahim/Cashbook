@@ -11,6 +11,7 @@ import {
   Loader2,
   MessageCircle,
   Newspaper,
+  RefreshCw,
   Search,
   Send,
   Share2,
@@ -18,8 +19,42 @@ import {
   Zap,
 } from 'lucide-react';
 import { SafeAdSlot } from './SafeAdSlot';
-import { NewsPhotoCard, getBrandedNewsImageUrl } from './NewsPhotoCard';
+import { NewsPhotoCard, TwingNewsBadge, getBrandedNewsImageUrl } from './NewsPhotoCard';
 import { trackPageVisit } from '../../utils/visitorTracker';
+
+const MiniNewsThumb: React.FC<{ story: NewsPost }> = ({ story }) => {
+  const [cleanFailed, setCleanFailed] = useState(false);
+  const useClean = Boolean(
+    story.cleanImageUrl &&
+      /^https:\/\//i.test(story.cleanImageUrl) &&
+      !story.cleanImageUrl.toLowerCase().includes('/og-image/') &&
+      !cleanFailed
+  );
+  const src = useClean
+    ? story.cleanImageUrl!
+    : getBrandedNewsImageUrl(story.coverImageUrl, 'tl', 'thumb', story.category, story.title);
+
+  return (
+    <div className="relative w-24 sm:w-28 aspect-[3/2] rounded overflow-hidden bg-slate-900 shrink-0">
+      <img
+        src={src}
+        alt={story.title}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (useClean) setCleanFailed(true);
+        }}
+        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+      />
+      {useClean && (
+        <div className="absolute top-1 left-1 z-10 scale-[0.72] origin-top-left pointer-events-none">
+          <TwingNewsBadge compact />
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface NewsPost {
   id: string;
@@ -29,6 +64,7 @@ interface NewsPost {
   excerpt: string;
   content: string;
   coverImageUrl: string;
+  cleanImageUrl?: string;
   imageCaption: string;
   author: string;
   tags: string[];
@@ -93,22 +129,69 @@ function getCanonicalArticleUrl(slug: string): string {
   return `${window.location.origin}/news/${encodeURIComponent(slug)}`;
 }
 
+const NEWS_CACHE_KEY = 'twing_cache_news_v1';
+const NEWS_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+interface CachedNewsSnapshot {
+  posts: NewsPost[];
+  breakingPosts: NewsPost[];
+  trendingPosts: NewsPost[];
+  categories: string[];
+  at: number;
+}
+let memoryNewsCache: CachedNewsSnapshot | null = null;
+
+function readNewsCache(): CachedNewsSnapshot | null {
+  if (memoryNewsCache && memoryNewsCache.posts.length > 0) return memoryNewsCache;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(NEWS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.posts) || parsed.posts.length === 0) return null;
+    if (Date.now() - Number(parsed.at || 0) > NEWS_CACHE_MAX_AGE_MS) return null;
+    memoryNewsCache = parsed;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeNewsCache(snapshot: Omit<CachedNewsSnapshot, 'at'>) {
+  if (snapshot.posts.length === 0) return;
+  const full: CachedNewsSnapshot = {
+    posts: snapshot.posts.slice(0, 40),
+    breakingPosts: snapshot.breakingPosts.slice(0, 8),
+    trendingPosts: snapshot.trendingPosts.slice(0, 6),
+    categories: snapshot.categories,
+    at: Date.now(),
+  };
+  memoryNewsCache = full;
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(NEWS_CACHE_KEY, JSON.stringify(full));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
   isStandalone,
   adConfig,
   onGoDownloader,
   onGoApps,
 }) => {
-  const [posts, setPosts] = useState<NewsPost[]>([]);
-  const [breakingPosts, setBreakingPosts] = useState<NewsPost[]>([]);
-  const [trendingPosts, setTrendingPosts] = useState<NewsPost[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const initialNewsCache = useMemo(() => readNewsCache(), []);
+  const [posts, setPosts] = useState<NewsPost[]>(() => initialNewsCache?.posts || []);
+  const [breakingPosts, setBreakingPosts] = useState<NewsPost[]>(() => initialNewsCache?.breakingPosts || []);
+  const [trendingPosts, setTrendingPosts] = useState<NewsPost[]>(() => initialNewsCache?.trendingPosts || []);
+  const [categories, setCategories] = useState<string[]>(() => initialNewsCache?.categories || []);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialNewsCache);
   const [errorMsg, setErrorMsg] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [activeSlug, setActiveSlug] = useState<string | null>(() => getSlugFromPathname());
   const [article, setArticle] = useState<NewsPost | null>(null);
@@ -133,33 +216,57 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Load news feed
+  // Load news feed with stale-while-revalidate protection
   useEffect(() => {
     let alive = true;
+    const isDefaultFeed = selectedCategory === 'all' && !activeSearch;
     const params = new URLSearchParams();
     if (selectedCategory !== 'all') params.set('category', selectedCategory);
     if (activeSearch) params.set('q', activeSearch);
     params.set('limit', '60');
 
-    setLoading(true);
+    // Only block UI with spinner if we don't already have cached articles to show
+    if (!isDefaultFeed || posts.length === 0) {
+      setLoading(true);
+    }
     setErrorMsg('');
+
     fetch(`/api/news?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('খবর লোড করা যায়নি।'))))
       .then((data) => {
         if (!alive) return;
-        setPosts(Array.isArray(data.posts) ? data.posts : []);
-        setBreakingPosts(Array.isArray(data.breakingPosts) ? data.breakingPosts : []);
-        setTrendingPosts(Array.isArray(data.trendingPosts) ? data.trendingPosts : []);
-        const cats = Array.isArray(data.allCategories) && data.allCategories.length > 0
+        const nextPosts: NewsPost[] = Array.isArray(data.posts) ? data.posts : [];
+        const nextBreaking: NewsPost[] = Array.isArray(data.breakingPosts) ? data.breakingPosts : [];
+        const nextTrending: NewsPost[] = Array.isArray(data.trendingPosts) ? data.trendingPosts : [];
+        const cats: string[] = Array.isArray(data.allCategories) && data.allCategories.length > 0
           ? data.allCategories
           : Array.isArray(data.categories)
             ? data.categories
             : [];
-        setCategories(cats);
+
+        // Never overwrite valid default feed cache with an unexpectedly empty response
+        if (isDefaultFeed && nextPosts.length === 0 && posts.length > 0) {
+          return;
+        }
+        setPosts(nextPosts);
+        if (nextBreaking.length > 0 || !isDefaultFeed) setBreakingPosts(nextBreaking);
+        if (nextTrending.length > 0 || !isDefaultFeed) setTrendingPosts(nextTrending);
+        if (cats.length > 0) setCategories(cats);
+        if (isDefaultFeed && nextPosts.length > 0) {
+          writeNewsCache({
+            posts: nextPosts,
+            breakingPosts: nextBreaking,
+            trendingPosts: nextTrending,
+            categories: cats,
+          });
+        }
       })
       .catch((err) => {
         if (!alive) return;
-        setErrorMsg(err?.message || 'খবর লোড করতে সমস্যা হয়েছে।');
+        // Preserve already-rendered stories during transient network errors
+        if (posts.length === 0 || !isDefaultFeed) {
+          setErrorMsg(err?.message || 'খবর লোড করতে সমস্যা হয়েছে।');
+        }
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -168,7 +275,8 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
     return () => {
       alive = false;
     };
-  }, [selectedCategory, activeSearch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCategory, activeSearch, reloadTick]);
 
   // Load single article when activeSlug is set
   useEffect(() => {
@@ -370,10 +478,12 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
     );
   };
 
-  // Determine hero lead story + side stories
+  // Determine hero lead story + side stories (auto-rotates away from featured stories older than 8 hours)
   const leadStory = useMemo(() => {
     if (posts.length === 0) return null;
-    return posts.find((p) => p.isFeatured) || posts[0];
+    const now = Date.now();
+    const freshFeatured = posts.find((p) => p.isFeatured && now - p.publishedAt <= 8 * 60 * 60 * 1000);
+    return freshFeatured || posts[0];
   }, [posts]);
 
   const sideStories = useMemo(() => {
@@ -651,6 +761,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                     title={article.title}
                     category={article.category}
                     imageUrl={article.coverImageUrl}
+                    cleanImageUrl={article.cleanImageUrl}
                     variant="crimson"
                     size="lead"
                     headingTag="h2"
@@ -781,6 +892,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                             title={rp.title}
                             category={rp.category}
                             imageUrl={rp.coverImageUrl}
+                            cleanImageUrl={rp.cleanImageUrl}
                             variant={rpIdx % 2 === 0 ? 'crimson' : 'overlay'}
                             size="related"
                             headingTag="h3"
@@ -862,20 +974,53 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
               </div>
             )}
 
-            {loading ? (
+            {loading && posts.length === 0 ? (
               <div className="py-20 flex flex-col items-center justify-center text-slate-500 gap-2">
                 <Loader2 className="w-6 h-6 animate-spin text-[#cc0000]" />
                 <span className="text-sm font-semibold">সর্বশেষ খবর লোড হচ্ছে...</span>
               </div>
+            ) : errorMsg && posts.length === 0 ? (
+              <div className="py-16 text-center max-w-md mx-auto space-y-3">
+                <Newspaper className="w-12 h-12 text-slate-300 mx-auto" />
+                <h2 className="font-news-serif text-xl font-bold text-slate-900">
+                  খবর লোড করতে সাময়িক সমস্যা হয়েছে
+                </h2>
+                <p className="text-sm text-slate-600">{errorMsg}</p>
+                <button
+                  type="button"
+                  onClick={() => setReloadTick((t) => t + 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#cc0000] hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>আবার চেষ্টা করুন</span>
+                </button>
+              </div>
             ) : posts.length === 0 ? (
-              <div className="py-16 text-center max-w-md mx-auto">
-                <Newspaper className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h2 className="font-news-serif text-xl font-bold text-slate-900 mb-2">
-                  এখনো কোনো সংবাদ প্রকাশিত হয়নি
+              <div className="py-16 text-center max-w-md mx-auto space-y-3">
+                <Newspaper className="w-12 h-12 text-slate-300 mx-auto" />
+                <h2 className="font-news-serif text-xl font-bold text-slate-900">
+                  {activeSearch || selectedCategory !== 'all'
+                    ? 'এই বিভাগ বা সার্চে কোনো খবর পাওয়া যায়নি'
+                    : 'নতুন সংবাদ প্রস্তুত হচ্ছে'}
                 </h2>
                 <p className="text-sm text-slate-600">
-                  নতুন সংবাদ প্রকাশিত হলেই তা এখানে সুন্দরভাবে সাজানো অবস্থায় দেখাবে।
+                  {activeSearch || selectedCategory !== 'all'
+                    ? 'সব খবর দেখতে ফিল্টার মুছে ফেলুন।'
+                    : 'একটু পর আবার চেষ্টা করুন।'}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setSearchInput('');
+                    setActiveSearch('');
+                    setReloadTick((t) => t + 1);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>{activeSearch || selectedCategory !== 'all' ? 'সব খবর দেখুন' : 'রিফ্রেশ করুন'}</span>
+                </button>
               </div>
             ) : (
               <div className="space-y-8">
@@ -890,10 +1035,11 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                         title={leadStory.title}
                         category={leadStory.category}
                         imageUrl={leadStory.coverImageUrl}
+                        cleanImageUrl={leadStory.cleanImageUrl}
                         variant="crimson"
                         size="lead"
                         headingTag="h1"
-                        isBreaking={leadStory.isBreaking}
+                        isBreaking={leadStory.isBreaking && Date.now() - leadStory.publishedAt <= 6 * 60 * 60 * 1000}
                         className="mb-3"
                       />
                       <div className="flex items-center gap-2 text-xs text-slate-500 mb-1.5">
@@ -925,22 +1071,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                             {story.title}
                           </h2>
                         </div>
-                        {story.coverImageUrl && (
-                          <div className="w-24 sm:w-28 aspect-[4/3] rounded overflow-hidden bg-slate-100 shrink-0">
-                            <img
-                              src={getBrandedNewsImageUrl(story.coverImageUrl, 'tl')}
-                              alt={story.title}
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                const el = e.currentTarget;
-                                if (el.src !== story.coverImageUrl && story.coverImageUrl) {
-                                  el.src = story.coverImageUrl;
-                                }
-                              }}
-                              className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                            />
-                          </div>
-                        )}
+                        {(story.cleanImageUrl || story.coverImageUrl) && <MiniNewsThumb story={story} />}
                       </article>
                     ))}
                   </div>
@@ -980,6 +1111,7 @@ export const NewsPortalView: React.FC<NewsPortalViewProps> = ({
                                   title={story.title}
                                   category={story.category}
                                   imageUrl={story.coverImageUrl}
+                                  cleanImageUrl={story.cleanImageUrl}
                                   variant={idx % 2 === 0 ? 'overlay' : 'crimson'}
                                   size="grid"
                                   headingTag="h3"

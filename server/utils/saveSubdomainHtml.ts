@@ -20,6 +20,7 @@ const SAVE_ROUTE_PATHS = new Set([
   '/yt-downloader',
   '/youtube-shorts-downloader',
   '/news',
+  '/lyrics',
 ]);
 
 export function isSaveDownloaderRequestHost(rawHost: string): boolean {
@@ -37,7 +38,12 @@ export function isSaveDownloaderRequestHost(rawHost: string): boolean {
 
 export function isSaveDownloaderPath(pathname: string): boolean {
   const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
-  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/') || clean.startsWith('/news/');
+  return (
+    SAVE_ROUTE_PATHS.has(clean) ||
+    clean.startsWith('/apps/') ||
+    clean.startsWith('/news/') ||
+    clean.startsWith('/lyrics/')
+  );
 }
 
 export function buildClipSaveManifest() {
@@ -115,6 +121,23 @@ export interface SeoNewsDetail {
   updatedAt: number;
 }
 
+export interface SeoLyricDetail {
+  id: string;
+  slug: string;
+  title: string;
+  artist: string;
+  lyricist: string;
+  album: string;
+  genre: string;
+  releaseYear: string;
+  coverArtUrl?: string;
+  isPublicDomain: boolean;
+  summary: string;
+  lyrics: string;
+  tags?: string[];
+  updatedAt: number;
+}
+
 function escHtml(input: unknown): string {
   return String(input ?? '')
     .replace(/&/g, '&amp;')
@@ -156,6 +179,29 @@ export function getSaveSeoMetaForPath(pathname: string): SeoMeta {
       ],
       faqs: [
         { q: 'TwingHisabi নিউজ-এ কী ধরনের খবর পাওয়া যায়?', a: 'বাংলাদেশ, আন্তর্জাতিক, প্রযুক্তি, ব্যবসা ও অর্থনীতি, খেলা, বিনোদন, জীবনযাপন ও প্রয়োজনীয় টিউটোরিয়াল।' },
+      ],
+    };
+  }
+
+  if (clean === '/lyrics' || clean.startsWith('/lyrics/')) {
+    return {
+      siteName: 'TwingHisabi Lyrics',
+      title: 'বাংলা গানের লিরিক ও নতুন রিলিজ ডিরেক্টরি | TwingHisabi Lyrics',
+      description:
+        'রবীন্দ্রসঙ্গীত, নজরুলগীতি, লালনগীতি ও কালজয়ী বাংলা গানের সম্পূর্ণ লিরিক এবং নতুন বাংলাদেশি গান ও অ্যালবাম রিলিজের নিয়মিত আপডেট পড়ুন TwingHisabi-তে।',
+      keywords:
+        'bangla lyrics, বাংলা গানের লিরিক, rabindra sangeet lyrics, lalon geeti lyrics, nazrul geeti lyrics, bangla song release, রবীন্দ্রসঙ্গীত লিরিক, লালনগীতি লিরিক, বাংলা গান, twinghisabi lyrics',
+      canonicalPath: '/lyrics',
+      h1: 'বাংলা গানের লিরিক ও নতুন রিলিজ ডিরেক্টরি',
+      leadEn: 'Browse complete public-domain Bengali classic song lyrics and discover latest Bangladeshi music releases, album details, and official listen links.',
+      leadBn: 'রবীন্দ্রসঙ্গীত, নজরুলগীতি, লালনগীতি ও কালজয়ী বাংলা গানের সম্পূর্ণ লিরিক এবং বাংলাদেশের নতুন গানের নিয়মিত আপডেট।',
+      steps: [
+        { name: 'গান বা শিল্পী খুঁজুন', text: 'সার্চ বক্সে বাংলা বা ইংরেজিতে গান কিংবা শিল্পীর নাম লিখুন।' },
+        { name: 'সম্পূর্ণ লিরিক পড়ুন', text: 'কপিরাইটমুক্ত কালজয়ী বাংলা গানের পূর্ণাঙ্গ লিরিক পড়ুন ও কপি করুন।' },
+        { name: 'অফিসিয়াল প্ল্যাটফর্মে শুনুন', text: 'আধুনিক ও নতুন রিলিজ হওয়া গানগুলোর অফিসিয়াল শোনা ও লিরিক লিংক পান।' },
+      ],
+      faqs: [
+        { q: 'এখানে কী ধরনের গানের সম্পূর্ণ লিরিক পাওয়া যায়?', a: 'রবীন্দ্রসঙ্গীত, লালনগীতি, হাসন রাজার গান, দ্বিজেন্দ্রগীতি, অতুলপ্রসাদ ও রজনীকান্তের কালজয়ী বাংলা গানের সম্পূর্ণ লিরিক এবং নতুন বাংলাদেশি গানের রিলিজ তথ্য।' },
       ],
     };
   }
@@ -289,7 +335,8 @@ export function transformHtmlForSaveSubdomain(
   pathname: string,
   hostHeader: string,
   appDetail?: SeoAppDetail | null,
-  newsDetail?: SeoNewsDetail | null
+  newsDetail?: SeoNewsDetail | null,
+  lyricDetail?: SeoLyricDetail | null
 ): string {
   const host = String(hostHeader || '').split(',')[0].trim().split(':')[0].toLowerCase() || SAVE_HOST_DEFAULT;
   const origin = host.includes('localhost') || host.includes('127.0.0.1') ? `http://${host}` : `https://${SAVE_HOST_DEFAULT}`;
@@ -305,28 +352,44 @@ export function transformHtmlForSaveSubdomain(
 
   if (appDetail) {
     const platLabel = formatPlatformLabel(appDetail.platform);
-    const appTitle = `${appDetail.name} - Free ${platLabel} Download | TwingHisabi Apps`;
+    const verLabel = appDetail.version && !/^latest$/i.test(appDetail.version) ? ` v${appDetail.version}` : ' Latest Version';
+    const appTitle = `${appDetail.name} Free Download for ${platLabel} (${verLabel.trim()}) – Official Safe Link | TwingHisabi`;
     const descBase =
       appDetail.shortDescription ||
-      (appDetail.fullDescription || '').slice(0, 155) ||
-      `Download ${appDetail.name} v${appDetail.version} (${platLabel}) free in ${appDetail.category} category on TwingHisabi Apps.`;
-    const appDesc = `${descBase}${appDetail.fileSize ? ` Size: ${appDetail.fileSize}.` : ''} Free download on TwingHisabi.`.slice(0, 160);
+      (appDetail.fullDescription || '').slice(0, 140) ||
+      `Download ${appDetail.name}${verLabel} for ${platLabel} free in ${appDetail.category}.`;
+    const appDesc = `${descBase}${appDetail.fileSize && appDetail.fileSize !== 'Varies' ? ` Size: ${appDetail.fileSize}.` : ''} Official safe free download on TwingHisabi Apps.`.slice(0, 160);
     meta = {
       siteName: 'TwingHisabi Apps',
       title: appTitle,
       description: appDesc,
-      keywords: `${appDetail.name}, ${appDetail.name} download, ${appDetail.name} ${appDetail.platform}, ${appDetail.category}, ${appDetail.developer}, free software download, twinghisabi apps`,
+      keywords: [
+        `${appDetail.name} free download`,
+        `${appDetail.name} download for ${platLabel}`,
+        `${appDetail.name} latest version`,
+        `${appDetail.name} official download`,
+        `${appDetail.name} ${appDetail.platform}`,
+        appDetail.category,
+        appDetail.developer,
+        'free software download',
+        'no watermark',
+        'safe official installer',
+        'twinghisabi apps',
+      ]
+        .filter(Boolean)
+        .join(', '),
       canonicalPath: `/apps/${encodeURIComponent(appDetail.slug)}`,
-      h1: `${appDetail.name} (${platLabel})`,
+      h1: `${appDetail.name} Free Download for ${platLabel}`,
       leadEn: appDesc,
-      leadBn: `Download ${appDetail.name} v${appDetail.version} for ${platLabel} free in the ${appDetail.category} category from its verified official source.`,
+      leadBn: `Download ${appDetail.name}${verLabel} for ${platLabel} free in the ${appDetail.category} category directly from the verified official publisher link.`,
       steps: [
-        { name: 'Open App Page', text: `Review ${appDetail.name} version ${appDetail.version} details, size, release notes, and category.` },
-        { name: 'Tap Download', text: 'Click the Download button on TwingHisabi Apps.' },
-        { name: 'Install Safely', text: 'Your download begins directly from the verified external official source.' },
+        { name: 'Check App Details', text: `Review ${appDetail.name}${verLabel} compatibility, size, category, and official publisher info.` },
+        { name: 'Click Download', text: 'Press the Download button to prepare the safe official external link.' },
+        { name: 'Install Safely', text: 'Install directly from the official publisher website with zero cracked or modded files.' },
       ],
       faqs: [
-        { q: `Is ${appDetail.name} free to download on TwingHisabi?`, a: `Yes, ${appDetail.name} is listed free in the ${appDetail.category} category on TwingHisabi Apps.` },
+        { q: `How to download ${appDetail.name} free for ${platLabel}?`, a: `Click the Download button on this page to get ${appDetail.name}${verLabel} safely from its verified official source.` },
+        { q: `Is ${appDetail.name} safe on TwingHisabi?`, a: `Yes, TwingHisabi links only to verified official free versions and never hosts cracked or modified APKs.` },
       ],
     };
     canonicalUrl = `${origin}/apps/${encodeURIComponent(appDetail.slug)}`;
@@ -361,6 +424,52 @@ export function transformHtmlForSaveSubdomain(
     <meta property="article:modified_time" content="${escHtml(modIso)}" />
     <meta property="article:section" content="${escHtml(newsDetail.category)}" />
     <meta property="article:author" content="${escHtml(newsDetail.author || 'TwingHisabi ডেস্ক')}" />`;
+  } else if (lyricDetail) {
+    const hasFull = Boolean(lyricDetail.isPublicDomain && lyricDetail.lyrics.trim());
+    const lyricTitle = hasFull
+      ? `${lyricDetail.title} লিরিক – ${lyricDetail.artist} (সম্পূর্ণ) | TwingHisabi`
+      : `${lyricDetail.title} – ${lyricDetail.artist} | বাংলা গান ও রিলিজ তথ্য | TwingHisabi`;
+    const lyricDesc = (
+      lyricDetail.summary ||
+      `${lyricDetail.title} (${lyricDetail.artist}) — ${lyricDetail.genre} বাংলা গানের লিরিক ও বিস্তারিত তথ্য TwingHisabi-তে।`
+    )
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 160);
+    meta = {
+      siteName: 'TwingHisabi Lyrics',
+      title: lyricTitle,
+      description: lyricDesc,
+      keywords: [
+        `${lyricDetail.title} lyrics`,
+        `${lyricDetail.title} লিরিক`,
+        lyricDetail.artist,
+        lyricDetail.genre,
+        lyricDetail.album,
+        ...(lyricDetail.tags || []),
+        'bangla lyrics',
+        'বাংলা গানের লিরিক',
+        'twinghisabi lyrics',
+      ]
+        .filter(Boolean)
+        .join(', '),
+      canonicalPath: `/lyrics/${encodeURIComponent(lyricDetail.slug)}`,
+      h1: hasFull
+        ? `${lyricDetail.title} – সম্পূর্ণ লিরিক (${lyricDetail.artist})`
+        : `${lyricDetail.title} – ${lyricDetail.artist}`,
+      leadEn: lyricDesc,
+      leadBn: hasFull ? lyricDetail.lyrics : lyricDetail.summary,
+      steps: [],
+      faqs: [],
+    };
+    canonicalUrl = `${origin}/lyrics/${encodeURIComponent(lyricDetail.slug)}`;
+    if (lyricDetail.coverArtUrl && /^https:\/\//i.test(lyricDetail.coverArtUrl)) {
+      ogImageUrl = lyricDetail.coverArtUrl;
+      ogImgType = 'image/jpeg';
+      ogImgW = '400';
+      ogImgH = '400';
+    }
+    ogType = 'music.song';
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -433,15 +542,19 @@ export function transformHtmlForSaveSubdomain(
           '@type': 'SoftwareApplication',
           '@id': `${canonicalUrl}#software`,
           name: appDetail.name,
+          alternateName: `${appDetail.name} Free Download`,
           url: canonicalUrl,
           image: ogImageUrl,
           operatingSystem: formatPlatformLabel(appDetail.platform),
           applicationCategory: appDetail.category || 'UtilitiesApplication',
-          softwareVersion: appDetail.version || '1.0',
-          fileSize: appDetail.fileSize || undefined,
+          softwareVersion: appDetail.version || 'Latest',
+          fileSize: appDetail.fileSize && appDetail.fileSize !== 'Varies' ? appDetail.fileSize : undefined,
           description: meta.description,
+          keywords: meta.keywords,
+          isAccessibleForFree: true,
           dateModified: new Date(appDetail.updatedAt || Date.now()).toISOString().slice(0, 10),
           author: { '@type': 'Organization', name: appDetail.developer || 'Verified Publisher' },
+          publisher: { '@id': `${origin}/#organization` },
           aggregateRating: {
             '@type': 'AggregateRating',
             ratingValue: Number(appDetail.rating || 4.8).toFixed(1),
@@ -453,6 +566,7 @@ export function transformHtmlForSaveSubdomain(
             '@type': 'Offer',
             price: '0',
             priceCurrency: 'USD',
+            availability: 'https://schema.org/InStock',
           },
         }
       : {
@@ -536,6 +650,48 @@ export function transformHtmlForSaveSubdomain(
         { '@type': 'ListItem', position: 1, name: 'TwingHisabi', item: `${origin}/` },
         { '@type': 'ListItem', position: 2, name: 'Apps Store', item: `${origin}/apps` },
         { '@type': 'ListItem', position: 3, name: appDetail.name, item: canonicalUrl },
+      ],
+    });
+  } else if (lyricDetail) {
+    const hasFull = Boolean(lyricDetail.isPublicDomain && lyricDetail.lyrics.trim());
+    graph.push({
+      '@type': 'MusicComposition',
+      '@id': `${canonicalUrl}#composition`,
+      name: lyricDetail.title,
+      url: canonicalUrl,
+      inLanguage: 'bn',
+      datePublished: lyricDetail.releaseYear || undefined,
+      composer: { '@type': 'Person', name: lyricDetail.artist },
+      lyricist: { '@type': 'Person', name: lyricDetail.lyricist || lyricDetail.artist },
+      ...(hasFull
+        ? {
+            lyrics: {
+              '@type': 'CreativeWork',
+              text: lyricDetail.lyrics,
+              inLanguage: 'bn',
+            },
+          }
+        : {}),
+      publisher: { '@id': `${origin}/#organization` },
+    });
+    graph.push({
+      '@type': 'MusicRecording',
+      '@id': `${canonicalUrl}#recording`,
+      name: lyricDetail.title,
+      url: canonicalUrl,
+      image: ogImageUrl,
+      genre: lyricDetail.genre,
+      byArtist: { '@type': 'MusicGroup', name: lyricDetail.artist },
+      inAlbum: lyricDetail.album ? { '@type': 'MusicAlbum', name: lyricDetail.album } : undefined,
+      datePublished: lyricDetail.releaseYear || undefined,
+      description: meta.description,
+    });
+    graph.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'TwingHisabi', item: `${origin}/` },
+        { '@type': 'ListItem', position: 2, name: 'Bangla Lyrics', item: `${origin}/lyrics` },
+        { '@type': 'ListItem', position: 3, name: lyricDetail.title, item: canonicalUrl },
       ],
     });
   } else if (meta.canonicalPath !== '/') {
@@ -644,8 +800,8 @@ export function transformHtmlForSaveSubdomain(
     <noscript>
       <main style="padding:24px;max-width:760px;margin:24px auto;font-family:system-ui,sans-serif;line-height:1.6;">
         <h1>${meta.h1}</h1>
-        <p>${meta.leadEn}</p>
-        <p>${meta.leadBn}</p>
+        <p>${escHtml(meta.leadEn)}</p>
+        <pre style="white-space:pre-wrap;font-family:inherit;line-height:1.8;">${escHtml(meta.leadBn)}</pre>
         <h2>How to Download</h2>
         <ol>
           ${meta.steps.map((s) => `<li><strong>${s.name}:</strong> ${s.text}</li>`).join('')}
@@ -658,12 +814,13 @@ export function transformHtmlForSaveSubdomain(
         <p>Browse verified free Android, Windows, macOS, Linux, and Web applications with direct official download links, release notes, and previous version archives. We do not host APK or EXE files on our servers.</p>
         <nav>
           <a href="/apps">TwingHisabi Apps: Free Android &amp; PC Software Store</a> |
+          <a href="/lyrics">বাংলা গানের লিরিক (Bangla Lyrics)</a> |
           <a href="/downloader">TwingHisabi Free Online Video Downloader</a> |
           <a href="/news">TwingHisabi News</a> |
           <a href="/features">TwingHisabi Business Platform</a>
         </nav>`
             : `<h2>TwingHisabi Tools &amp; Business Accounting Software (টুইংহিসাবি)</h2>
-        <p>Use ${SAVE_HOST_DEFAULT} (TwingHisabi) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), Instagram video download, Bangla news, App Store, and TwingHisabi Business Accounting Software.</p>
+        <p>Use ${SAVE_HOST_DEFAULT} (TwingHisabi) for fast FB download, Facebook video download HD, Reels download, TikTok video download without watermark (MP4 &amp; MP3), Instagram video download, Bangla news, Bangla song lyrics, App Store, and TwingHisabi Business Accounting Software.</p>
         <p><strong>TwingHisabi (টুইংহিসাবি) ব্যবসায়িক হিসাব সফটওয়্যারের ৭টি মোড:</strong> শপিং মল ও সুপারশপ POS (মাল্টি-কাউন্টার বিলিং, বারকোড প্রাইস-ট্যাগ, VAT, লয়ালটি), বাকি খাতা ও দৈনিক ক্যাশবুক, A4 ও থার্মাল মেমো প্রিন্ট, ফার্মেসি (ব্যাচ ও মেয়াদ সতর্কতা), হার্ডওয়্যার/ডিলার পাইকারি হিসাব, মোবাইল ও ইলেকট্রনিক্স সার্ভিসিং (IMEI ও ওয়ারেন্টি), সমিতি/এনজিও ঋণ-কিস্তি ও মাঠকর্মী নিয়ন্ত্রণ, গার্মেন্টস ওভারটাইম ও বেতন হিসাব, SMS তাগাদা এবং মেসেঞ্জার লাইভ সাপোর্ট। যোগাযোগ: twinginfobd@gmail.com | +8801306908115</p>
         <nav>
           <a href="/downloader">TwingHisabi Free Online Video Downloader</a> |
@@ -671,6 +828,7 @@ export function transformHtmlForSaveSubdomain(
           <a href="/tiktok-video-downloader">TikTok Video Downloader Online</a> |
           <a href="/instagram-video-downloader">Instagram Video Downloader Online</a> |
           <a href="/apps">TwingHisabi Apps: Free Android &amp; PC Software Store</a> |
+          <a href="/lyrics">বাংলা গানের লিরিক ও নতুন রিলিজ (Bangla Lyrics)</a> |
           <a href="/news">TwingHisabi নিউজ: সর্বশেষ বাংলা সংবাদ</a> |
           <a href="/features">TwingHisabi Business Accounting Software Features</a> |
           <a href="/login">Business Platform Login</a>
@@ -808,7 +966,8 @@ ${items}
 
 export function buildSaveSitemapXml(
   dynamicApps: SeoAppDetail[] = [],
-  dynamicNews: SeoNewsDetail[] = []
+  dynamicNews: SeoNewsDetail[] = [],
+  dynamicLyrics: SeoLyricDetail[] = []
 ): string {
   const today = new Date().toISOString().slice(0, 10);
   const ogImg = `https://${SAVE_HOST_DEFAULT}/twingsave-og.jpg`;
@@ -816,6 +975,7 @@ export function buildSaveSitemapXml(
     { path: '/', priority: '1.0', changefreq: 'daily', title: 'TwingHisabi — News, Apps, Video Downloader & Business Platform', image: `https://${SAVE_HOST_DEFAULT}/icon-512.png` },
     { path: '/news', priority: '0.96', changefreq: 'hourly', title: 'TwingHisabi নিউজ — বাংলা ও বিশ্বের সর্বশেষ খবর' },
     { path: '/apps', priority: '0.94', changefreq: 'daily', title: 'TwingHisabi Apps: Free Android & PC Software Store' },
+    { path: '/lyrics', priority: '0.92', changefreq: 'daily', title: 'বাংলা গানের লিরিক ও নতুন রিলিজ ডিরেক্টরি | TwingHisabi Lyrics' },
     { path: '/downloader', priority: '0.95', changefreq: 'daily', title: 'TwingHisabi: Free Online Video Downloader' },
     { path: '/facebook-video-downloader', priority: '0.93', changefreq: 'weekly', title: 'Facebook Video Downloader Online - Download Facebook Videos' },
     { path: '/tiktok-video-downloader', priority: '0.93', changefreq: 'weekly', title: 'TikTok Video Downloader Online - No Watermark HD & MP3' },
@@ -850,6 +1010,18 @@ export function buildSaveSitemapXml(
       title: post.title,
       image: `https://${SAVE_HOST_DEFAULT}/api/news/${encodeURIComponent(post.slug)}/image`,
       lastmod: post.updatedAt ? new Date(post.updatedAt).toISOString().slice(0, 10) : today,
+    });
+  }
+
+  for (const song of dynamicLyrics) {
+    if (!song.slug) continue;
+    pages.push({
+      path: `/lyrics/${encodeURIComponent(song.slug)}`,
+      priority: song.isPublicDomain ? '0.87' : '0.75',
+      changefreq: song.isPublicDomain ? 'monthly' : 'weekly',
+      title: `${song.title} – ${song.artist}`,
+      image: song.coverArtUrl && /^https:\/\//i.test(song.coverArtUrl) ? song.coverArtUrl : ogImg,
+      lastmod: song.updatedAt ? new Date(song.updatedAt).toISOString().slice(0, 10) : today,
     });
   }
 

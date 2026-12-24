@@ -158,6 +158,43 @@ const AppIcon: React.FC<{ app: StoreAppItem; size?: 'sm' | 'md' | 'lg' }> = ({ a
   );
 };
 
+const APPS_CACHE_KEY = 'twing_cache_apps_v1';
+const APPS_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+interface CachedAppsSnapshot {
+  apps: StoreAppItem[];
+  categories: string[];
+  at: number;
+}
+let memoryAppsCache: CachedAppsSnapshot | null = null;
+
+function readAppsCache(): CachedAppsSnapshot | null {
+  if (memoryAppsCache && memoryAppsCache.apps.length > 0) return memoryAppsCache;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(APPS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.apps) || parsed.apps.length === 0) return null;
+    if (Date.now() - Number(parsed.at || 0) > APPS_CACHE_MAX_AGE_MS) return null;
+    memoryAppsCache = parsed;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeAppsCache(apps: StoreAppItem[], categories: string[]) {
+  if (apps.length === 0) return;
+  const payload: CachedAppsSnapshot = { apps: apps.slice(0, 80), categories, at: Date.now() };
+  memoryAppsCache = payload;
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(APPS_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
   countdownSec,
   onCountdownLoaded,
@@ -166,19 +203,20 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
   adConfig,
   isStandalone = false,
 }) => {
-  const [apps, setApps] = useState<StoreAppItem[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const initialAppsCache = useMemo(() => readAppsCache(), []);
+  const [apps, setApps] = useState<StoreAppItem[]>(() => initialAppsCache?.apps || []);
+  const [categories, setCategories] = useState<string[]>(() => initialAppsCache?.categories || []);
   const [platform, setPlatform] = useState<'all' | StoreAppPlatform>('all');
   const [category, setCategory] = useState<string>('all');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialAppsCache);
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedApp, setSelectedApp] = useState<StoreAppItem | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (apps.length === 0) setLoading(true);
     setErrorMsg('');
 
     fetch('/api/apps')
@@ -190,29 +228,38 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       .then((data) => {
         if (!active) return;
         const list: StoreAppItem[] = Array.isArray(data?.apps) ? data.apps : [];
-        setApps(list);
-        setCategories(Array.isArray(data?.categories) ? data.categories : []);
+        const cats: string[] = Array.isArray(data?.categories) ? data.categories : [];
+        if (list.length > 0) {
+          setApps(list);
+          setCategories(cats);
+          writeAppsCache(list, cats);
+        }
         if (typeof data?.countdownSec === 'number' && onCountdownLoaded) {
           onCountdownLoaded(data.countdownSec);
         }
+        const effectiveList = list.length > 0 ? list : apps;
         // Auto-open app detail modal when user lands directly on /apps/:slug from Google Search
         if (typeof window !== 'undefined') {
           const m = /^\/apps\/([^/]+)\/?$/i.exec(window.location.pathname);
           if (m && m[1]) {
             const targetKey = decodeURIComponent(m[1]).toLowerCase();
-            const found = list.find(
+            const found = effectiveList.find(
               (a) => a.slug.toLowerCase() === targetKey || a.id.toLowerCase() === targetKey
             );
             if (found) {
               setSelectedApp(found);
-              document.title = `${found.name} - Free Download | TwingHisabi Apps`;
+              const ver = found.version && !/^latest$/i.test(found.version) ? ` v${found.version}` : ' Latest';
+              document.title = `${found.name} Free Download for ${found.platform.toUpperCase()} (${ver.trim()}) – Official Link | TwingHisabi`;
             }
           }
         }
       })
       .catch(() => {
         if (!active) return;
-        setErrorMsg('Could not load apps right now. Please try again.');
+        // Preserve already-cached apps instead of showing a blank error page
+        if (apps.length === 0) {
+          setErrorMsg('Could not load apps right now. Please try again.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -221,6 +268,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadTick]);
 
   const filteredApps = useMemo(() => {
@@ -269,7 +317,12 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       if (window.location.pathname !== target) {
         window.history.pushState({}, '', target);
       }
-      document.title = `${app.name} - Free Download | TwingHisabi Apps`;
+      const ver = app.version && !/^latest$/i.test(app.version) ? ` v${app.version}` : ' Latest';
+      document.title = `${app.name} Free Download for ${app.platform.toUpperCase()} (${ver.trim()}) – Official Link | TwingHisabi`;
+      const descEl = document.querySelector('meta[name="description"]');
+      if (descEl && app.shortDescription) {
+        descEl.setAttribute('content', `${app.shortDescription} Official safe free download on TwingHisabi Apps.`.slice(0, 160));
+      }
     }
   };
 
@@ -279,7 +332,7 @@ export const AppsStoreView: React.FC<AppsStoreViewProps> = ({
       if (window.location.pathname !== '/apps') {
         window.history.pushState({}, '', '/apps');
       }
-      document.title = 'TwingHisabi Apps: Free Android & PC Software Store';
+      document.title = 'Free Apps & Software Download for Android & PC (Official Links) | TwingHisabi Apps';
     }
   };
 

@@ -276,9 +276,9 @@ export function toPublicAppDto(raw: Record<string, any>) {
   };
 }
 
-// Small in-memory cache (5 min) for SSR SEO pages & dynamic sitemap so crawlers never spike Firestore reads
+// In-memory cache (15 min) for public store, SSR SEO pages & dynamic sitemap to protect free Firestore quota
 let seoAppsCache: { at: number; list: ReturnType<typeof toPublicAppDto>[] } | null = null;
-const SEO_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEO_CACHE_TTL_MS = 15 * 60 * 1000;
 
 export function invalidateStoreAppsSeoCache() {
   seoAppsCache = null;
@@ -295,8 +295,10 @@ export async function getCachedPublishedAppsForSeo(): Promise<ReturnType<typeof 
       .filter((a): a is Record<string, any> => Boolean(a))
       .map(toPublicAppDto)
       .filter((a) => Boolean(a.downloadUrl));
-    seoAppsCache = { at: Date.now(), list };
-    return list;
+    if (list.length > 0 || !seoAppsCache) {
+      seoAppsCache = { at: Date.now(), list };
+    }
+    return seoAppsCache.list;
   } catch {
     return seoAppsCache?.list || [];
   }
@@ -319,16 +321,12 @@ router.get('/', async (req: Request, res: Response) => {
     const category = String(req.query.category || 'all').trim();
     const search = String(req.query.q || '').toLowerCase().trim().slice(0, 80);
 
-    const [appsSnap, dlSettings] = await Promise.all([
-      col(COLLECTIONS.STORE_APPS).where('isPublished', '==', true).limit(200).get(),
+    const [cachedApps, dlSettings] = await Promise.all([
+      getCachedPublishedAppsForSeo(),
       loadDownloaderSettings(),
     ]);
 
-    let apps = appsSnap.docs
-      .map((d) => docToObject<any>(d))
-      .filter((a): a is Record<string, any> => Boolean(a))
-      .map(toPublicAppDto)
-      .filter((a) => Boolean(a.downloadUrl));
+    let apps = [...cachedApps];
 
     const configuredCategories = sanitizeAppCategories(dlSettings.appCategories);
     const activeSet = new Set<string>();

@@ -5,6 +5,7 @@ import {
   DEFAULT_APP_CATEGORIES,
   VALID_APP_PLATFORMS,
   detectLinkSource,
+  getCachedPublishedAppsForSeo,
   invalidateStoreAppsSeoCache,
   sanitizeAppCategories,
   slugifyAppName,
@@ -796,7 +797,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Bytedance Pte. Ltd.',
     platform: 'android',
     category: 'Video Editing',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.lemon.lvoverseas',
+    officialUrl: 'https://www.capcut.com/',
     iconDomain: 'capcut.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -838,7 +839,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Ubiquiti Labs',
     platform: 'android',
     category: 'Video Editing',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.frontrow.vlog',
+    officialUrl: 'https://www.vlognow.me/',
     iconDomain: 'vlognow.me',
     popular: true,
     defaultVersion: 'Latest',
@@ -852,7 +853,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'InShot Video Editor',
     platform: 'android',
     category: 'Video Editing',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.camerasideas.instashot',
+    officialUrl: 'https://inshot.com/',
     iconDomain: 'inshot.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -867,7 +868,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Canva',
     platform: 'android',
     category: 'Photo & Design',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.canva.editor',
+    officialUrl: 'https://www.canva.com/download/',
     iconDomain: 'canva.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -895,7 +896,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Google LLC',
     platform: 'android',
     category: 'Photo & Design',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.niksoftware.snapseed',
+    officialUrl: 'https://snapseed.online/',
     iconDomain: 'google.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -937,7 +938,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'PicsArt, Inc.',
     platform: 'android',
     category: 'Photo & Design',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.picsart.studio',
+    officialUrl: 'https://picsart.com/apps',
     iconDomain: 'picsart.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -994,7 +995,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Discord Inc.',
     platform: 'android',
     category: 'Social & Messaging',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.discord',
+    officialUrl: 'https://discord.com/download',
     iconDomain: 'discord.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1022,7 +1023,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Meta Platforms, Inc.',
     platform: 'android',
     category: 'Social & Messaging',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.facebook.orca',
+    officialUrl: 'https://www.messenger.com/',
     iconDomain: 'messenger.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1036,7 +1037,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Meta Platforms, Inc.',
     platform: 'android',
     category: 'Social & Messaging',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.instagram.android',
+    officialUrl: 'https://www.instagram.com/',
     iconDomain: 'instagram.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1079,7 +1080,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Google LLC',
     platform: 'android',
     category: 'Browser & Internet',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.android.chrome',
+    officialUrl: 'https://www.google.com/chrome/',
     iconDomain: 'google.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1250,7 +1251,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Google LLC',
     platform: 'android',
     category: 'Tools & Utilities',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.translate',
+    officialUrl: 'https://translate.google.com/',
     iconDomain: 'translate.google.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1264,7 +1265,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Google LLC',
     platform: 'android',
     category: 'Tools & Utilities',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.maps',
+    officialUrl: 'https://maps.google.com/',
     iconDomain: 'maps.google.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1335,7 +1336,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Google LLC',
     platform: 'android',
     category: 'Business & Office',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.docs',
+    officialUrl: 'https://docs.google.com/',
     iconDomain: 'docs.google.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1364,7 +1365,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Spotify AB',
     platform: 'android',
     category: 'Music & Audio',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.spotify.music',
+    officialUrl: 'https://www.spotify.com/download/',
     iconDomain: 'spotify.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1378,7 +1379,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Apple Inc.',
     platform: 'android',
     category: 'Music & Audio',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.shazam.android',
+    officialUrl: 'https://www.shazam.com/apps',
     iconDomain: 'shazam.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1407,7 +1408,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'MX Media',
     platform: 'android',
     category: 'Video & Media',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.mxtech.videoplayer.ad',
+    officialUrl: 'https://www.mxplayer.in/',
     iconDomain: 'mxplayer.in',
     popular: true,
     defaultVersion: 'Latest',
@@ -1421,7 +1422,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Netflix, Inc.',
     platform: 'android',
     category: 'Video & Media',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.netflix.mediaclient',
+    officialUrl: 'https://www.netflix.com/',
     iconDomain: 'netflix.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1479,7 +1480,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Duolingo',
     platform: 'android',
     category: 'Education',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.duolingo',
+    officialUrl: 'https://www.duolingo.com/mobile',
     iconDomain: 'duolingo.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1493,7 +1494,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Khan Academy',
     platform: 'android',
     category: 'Education',
-    officialUrl: 'https://play.google.com/store/apps/details?id=org.khanacademy.android',
+    officialUrl: 'https://www.khanacademy.org/downloads',
     iconDomain: 'khanacademy.org',
     popular: true,
     defaultVersion: 'Latest',
@@ -1508,7 +1509,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'bKash Limited',
     platform: 'android',
     category: 'Finance',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.bKash.customerapp',
+    officialUrl: 'https://www.bkash.com/app',
     iconDomain: 'bkash.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1522,7 +1523,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Nagad Limited',
     platform: 'android',
     category: 'Finance',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.konasl.nagad',
+    officialUrl: 'https://nagad.com.bd/',
     iconDomain: 'nagad.com.bd',
     popular: true,
     defaultVersion: 'Latest',
@@ -1537,7 +1538,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Daraz',
     platform: 'android',
     category: 'Shopping',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.daraz.android',
+    officialUrl: 'https://www.daraz.com.bd/wow/i/bd/landingpage/mobile-app',
     iconDomain: 'daraz.com.bd',
     popular: true,
     defaultVersion: 'Latest',
@@ -1551,7 +1552,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Amazon Mobile LLC',
     platform: 'android',
     category: 'Shopping',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.amazon.mShop.android.shopping',
+    officialUrl: 'https://www.amazon.com/gp/mas/get/amazonapp',
     iconDomain: 'amazon.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1566,7 +1567,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'MyFitnessPal, Inc.',
     platform: 'android',
     category: 'Health & Lifestyle',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.myfitnesspal.android',
+    officialUrl: 'https://www.myfitnesspal.com/mobile',
     iconDomain: 'myfitnesspal.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1581,7 +1582,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Google LLC',
     platform: 'android',
     category: 'News & Reading',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.google.android.apps.magazines',
+    officialUrl: 'https://news.google.com/',
     iconDomain: 'news.google.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1595,7 +1596,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Amazon Mobile LLC',
     platform: 'android',
     category: 'News & Reading',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.amazon.kindle',
+    officialUrl: 'https://www.amazon.com/kindle-dbs/fd/kcp',
     iconDomain: 'amazon.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1638,7 +1639,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Roblox Corporation',
     platform: 'android',
     category: 'Games',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.roblox.client',
+    officialUrl: 'https://www.roblox.com/download',
     iconDomain: 'roblox.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1652,7 +1653,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     developer: 'Garena International',
     platform: 'android',
     category: 'Games',
-    officialUrl: 'https://play.google.com/store/apps/details?id=com.dts.freefireth',
+    officialUrl: 'https://ff.garena.com/',
     iconDomain: 'ff.garena.com',
     popular: true,
     defaultVersion: 'Latest',
@@ -1667,7 +1668,7 @@ const CURATED_FREE_APPS: CuratedFreeApp[] = [
     platform: 'android',
     category: 'Games',
     githubRepo: 'lichess-org/mobile',
-    officialUrl: 'https://play.google.com/store/apps/details?id=org.lichess.mobileapp',
+    officialUrl: 'https://lichess.org/mobile',
     iconDomain: 'lichess.org',
     popular: true,
     defaultVersion: 'Latest',
@@ -3325,11 +3326,18 @@ export async function repairGenericAppIcons(limit = 30): Promise<number> {
 }
 
 let lastIconRepairAt = 0;
+let appsQuotaBackoffUntil = 0;
+
+function isFirestoreQuotaError(err: any): boolean {
+  const msg = String(err?.message || err || '');
+  return err?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg);
+}
 
 /**
  * Automatic background scheduler for AI App Store curation & version release tracking.
- * Runs every 2 minutes:
- * - Self-heals any generic/wrong app logos automatically.
+ * Runs gently every 15 minutes (protecting Firebase Spark free tier quota!):
+ * - Reuses cached published apps list instead of scanning Firestore on every tick.
+ * - Self-heals any generic/wrong app logos once per 24h only if detected.
  * - Discovers new free, official, English-only apps up to daily quota.
  * - Automatically checks oldest-checked apps for newer official releases & archives previous versions.
  */
@@ -3338,30 +3346,34 @@ export function startAiAppsScheduler(): void {
   appsSchedulerStarted = true;
 
   const tick = async () => {
+    if (Date.now() < appsQuotaBackoffUntil) return;
     try {
       const cfg = await loadAiAppsConfig();
-
-      // Periodically repair any missing or generic Play Store triangle / company icons
-      if (!lastIconRepairAt || Date.now() - lastIconRepairAt >= 6 * 60 * 60 * 1000) {
-        lastIconRepairAt = Date.now();
-        await repairGenericAppIcons(25);
-      }
-
       if (!cfg.enabled) return;
 
-      // Check how many published apps & categories currently exist so all 16 categories populate fast!
-      const snap = await col(COLLECTIONS.STORE_APPS).where('isPublished', '==', true).limit(120).get();
-      const totalPublished = snap.size;
+      // Reuse the 15-min in-memory cache instead of scanning 120 Firestore docs every tick!
+      const cachedApps = await getCachedPublishedAppsForSeo();
+      const totalPublished = cachedApps.length;
       const coveredCats = new Set<string>();
-      for (const d of snap.docs) {
-        const cat = String(d.data()?.category || '').toLowerCase().trim();
+      let hasGenericIcons = false;
+      for (const a of cachedApps) {
+        const cat = String(a.category || '').toLowerCase().trim();
         if (cat) coveredCats.add(cat);
+        if (!a.iconUrl || isGenericOrWrongIcon(a.iconUrl)) {
+          hasGenericIcons = true;
+        }
       }
+
+      // Only hit Firestore for icon repair at most once every 24h AND only when bad icons actually exist
+      if (hasGenericIcons && (!lastIconRepairAt || Date.now() - lastIconRepairAt >= 24 * 60 * 60 * 1000)) {
+        lastIconRepairAt = Date.now();
+        await repairGenericAppIcons(20);
+      }
+
       const needsCategoryBackfill = totalPublished < 64 || coveredCats.size < Math.min(16, DEFAULT_APP_CATEGORIES.length);
 
       if (needsCategoryBackfill) {
-        // Fill empty categories quickly (4 diverse apps every 2 minutes, no permission needed!)
-        const backfillGapMs = 90 * 1000;
+        const backfillGapMs = 15 * 60 * 1000;
         if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < backfillGapMs) return;
         await discoverAndPublishFreeApps({
           count: 4,
@@ -3374,10 +3386,10 @@ export function startAiAppsScheduler(): void {
       }
 
       const remaining = cfg.dailyCount - cfg.todayGeneratedCount;
-      const versionGapMs = 60 * 60 * 1000;
+      const versionGapMs = 4 * 60 * 60 * 1000;
       const needsVersionCheck = !cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= versionGapMs;
 
-      // Daily quota filled: keep checking GitHub Releases automatically for version updates
+      // Daily quota filled: keep checking GitHub Releases gently every 4 hours
       if (remaining <= 0) {
         if (needsVersionCheck) {
           await checkAndUpdateAppVersions({ limit: 5 });
@@ -3385,17 +3397,17 @@ export function startAiAppsScheduler(): void {
         return;
       }
 
-      // Periodically check versions once today's first new app has been published (every 2 hours)
+      // Periodically check versions once today's first new app has been published (every 4 hours)
       const periodicVersionDue =
         cfg.todayGeneratedCount > 0 &&
-        (!cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= 2 * 60 * 60 * 1000);
+        (!cfg.lastVersionCheckAt || Date.now() - cfg.lastVersionCheckAt >= 4 * 60 * 60 * 1000);
       if (periodicVersionDue) {
         await checkAndUpdateAppVersions({ limit: 5 });
         return;
       }
 
       // Spread unattended daily publishing smoothly with zero paid API keys required
-      const minGapMs = cfg.scheduleMode === 'batch' ? 15 * 60 * 1000 : 30 * 60 * 1000;
+      const minGapMs = cfg.scheduleMode === 'batch' ? 20 * 60 * 1000 : 35 * 60 * 1000;
       if (cfg.lastRunAt && Date.now() - cfg.lastRunAt < minGapMs) return;
 
       const nextPlatform = pickNextPlatform(cfg);
@@ -3409,14 +3421,19 @@ export function startAiAppsScheduler(): void {
         isScheduled: true,
       });
     } catch (err: any) {
+      if (isFirestoreQuotaError(err)) {
+        appsQuotaBackoffUntil = Date.now() + 30 * 60 * 1000;
+        console.warn('⚠️ Free Apps scheduler paused 30 min due to Firestore quota limit.');
+        return;
+      }
       console.warn('⚠️ Free Apps scheduler tick warning:', err?.message || err);
     }
   };
 
   setTimeout(() => {
     tick().catch(() => {});
-  }, 25 * 1000).unref?.();
+  }, 60 * 1000).unref?.();
   setInterval(() => {
     tick().catch(() => {});
-  }, 2 * 60 * 1000).unref?.();
+  }, 15 * 60 * 1000).unref?.();
 }

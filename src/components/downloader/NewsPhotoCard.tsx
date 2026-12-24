@@ -6,6 +6,7 @@ interface NewsPhotoCardProps {
   title: string;
   category: string;
   imageUrl?: string;
+  cleanImageUrl?: string;
   variant?: NewsPhotoCardVariant;
   size?: 'lead' | 'grid' | 'related';
   headingTag?: 'h1' | 'h2' | 'h3';
@@ -13,12 +14,24 @@ interface NewsPhotoCardProps {
   className?: string;
 }
 
-export function getBrandedNewsImageUrl(rawUrl?: string, pos: 'tl' | 'bl' | 'tr' = 'tl'): string {
+export function getBrandedNewsImageUrl(
+  rawUrl?: string,
+  pos: 'tl' | 'bl' | 'tr' = 'tl',
+  size: 'thumb' | 'full' = 'thumb',
+  category?: string,
+  seed?: string
+): string {
   const clean = String(rawUrl || '').trim();
-  if (!clean) return '';
+  if (!clean) {
+    return `/api/news/branded-image?pos=${pos}&size=${size}&cat=${encodeURIComponent(category || 'বাংলাদেশ')}&seed=${encodeURIComponent(seed || category || 'twing')}`;
+  }
+  if (/^\/api\/news\/[^/]+\/image/i.test(clean)) {
+    const sep = clean.includes('?') ? '&' : '?';
+    return `${clean}${sep}pos=${pos}&size=${size}`;
+  }
   if (clean.startsWith('/api/news/')) return clean;
   if (/^https:\/\//i.test(clean)) {
-    return `/api/news/branded-image?url=${encodeURIComponent(clean)}&pos=${pos}`;
+    return `/api/news/branded-image?url=${encodeURIComponent(clean)}&pos=${pos}&size=${size}&cat=${encodeURIComponent(category || 'বাংলাদেশ')}&seed=${encodeURIComponent(seed || clean)}`;
   }
   return clean;
 }
@@ -48,12 +61,12 @@ function splitHeadlineForOverlay(raw: string): { highlight: string; rest: string
 export const TwingNewsBadge: React.FC<{ compact?: boolean }> = ({ compact }) => (
   <span
     aria-label="TWING NEWS"
-    className={`relative inline-flex items-stretch select-none overflow-hidden rounded-[3px] -skew-x-[10deg] border border-[#facc15]/55 shadow-[0_3px_12px_rgba(0,0,0,0.65)] ${
+    className={`relative inline-flex items-stretch select-none overflow-hidden rounded-[3px] -skew-x-[10deg] border border-[#facc15]/65 shadow-[0_3px_12px_rgba(0,0,0,0.65)] ${
       compact ? 'text-[8.5px]' : 'text-[9.5px] sm:text-[10.5px]'
     }`}
   >
-    {/* Dark metallic broadcast base for TWING */}
-    <span className="relative flex items-center gap-1 bg-gradient-to-b from-[#1f2937]/95 via-[#0f172a]/95 to-[#020617]/95 px-2 py-[2.5px] backdrop-blur-[3px]">
+    {/* Solid dark metallic broadcast base for TWING */}
+    <span className="relative flex items-center gap-1 bg-gradient-to-b from-[#1e293b] via-[#0f172a] to-[#020617] px-2 py-[2.5px]">
       <span
         className={`inline-block rounded-full bg-[#facc15] shadow-[0_0_6px_rgba(250,204,21,0.95)] skew-x-[10deg] ${
           compact ? 'w-1 h-1' : 'w-1.5 h-1.5'
@@ -64,13 +77,13 @@ export const TwingNewsBadge: React.FC<{ compact?: boolean }> = ({ compact }) => 
       </span>
     </span>
     {/* Vibrant crimson broadcast tag for NEWS */}
-    <span className="relative flex items-center bg-gradient-to-r from-[#e11d48] via-[#cc0000] to-[#991b1b] px-1.5 py-[2.5px] border-l border-[#facc15]/60">
+    <span className="relative flex items-center bg-gradient-to-r from-[#e11d48] via-[#cc0000] to-[#991b1b] px-1.5 py-[2.5px] border-l border-[#facc15]/70">
       <span className="skew-x-[10deg] font-black uppercase tracking-[0.14em] text-[#fef08a] leading-none">
         NEWS
       </span>
     </span>
     {/* Subtle top specular highlight */}
-    <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/55 to-transparent" />
+    <span className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/60 to-transparent" />
   </span>
 );
 
@@ -78,28 +91,50 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
   title,
   category,
   imageUrl,
+  cleanImageUrl,
   variant = 'crimson',
   size = 'grid',
   headingTag = 'h3',
   isBreaking = false,
   className = '',
 }) => {
+  const [cleanFailed, setCleanFailed] = useState(false);
   const [proxyFailed, setProxyFailed] = useState(false);
   const [rawFailed, setRawFailed] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
 
   const badgePos: 'tl' | 'bl' = variant === 'overlay' ? 'bl' : 'tl';
-  const brandedSrc = useMemo(() => getBrandedNewsImageUrl(imageUrl, badgePos), [imageUrl, badgePos]);
-  const isUsingBranded = Boolean(brandedSrc && brandedSrc.startsWith('/api/news/')) && !proxyFailed;
-  const activeSrc = isUsingBranded ? brandedSrc : imageUrl || '';
+  const imgSize: 'thumb' | 'full' = size === 'lead' ? 'full' : 'thumb';
+  const hasCleanDirect = Boolean(
+    cleanImageUrl &&
+      /^https:\/\//i.test(cleanImageUrl) &&
+      !cleanImageUrl.toLowerCase().includes('/og-image/') &&
+      !cleanFailed
+  );
+  const brandedSrc = useMemo(
+    () => getBrandedNewsImageUrl(imageUrl, badgePos, imgSize, category, title),
+    [imageUrl, badgePos, imgSize, category, title]
+  );
+  const isUsingCleanDirect = hasCleanDirect;
+  const isUsingBranded = !isUsingCleanDirect && Boolean(brandedSrc && brandedSrc.startsWith('/api/news/')) && !proxyFailed;
+  const activeSrc = isUsingCleanDirect ? cleanImageUrl! : isUsingBranded ? brandedSrc : imageUrl || '';
   const hasImage = Boolean(activeSrc && activeSrc.trim()) && !rawFailed;
 
   const handleImgError = () => {
-    if (isUsingBranded) {
+    if (isUsingCleanDirect) {
+      setCleanFailed(true);
+      setImgLoaded(false);
+    } else if (isUsingBranded) {
       setProxyFailed(true);
+      setImgLoaded(false);
     } else {
       setRawFailed(true);
     }
   };
+
+  // Show crisp HTML TWING NEWS badge whenever using clean direct photo, loading, or fallback
+  // (hides only once a server-baked pixel badge finishes loading so there's never a double logo)
+  const showHtmlBadge = isUsingCleanDirect || !hasImage || !isUsingBranded || !imgLoaded;
 
   const { highlight, rest } = useMemo(() => splitHeadlineForOverlay(title), [title]);
   const Heading = headingTag;
@@ -125,9 +160,15 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
           <img
             src={activeSrc}
             alt={title}
+            loading={size === 'lead' ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={size === 'lead' ? 'high' : 'auto'}
             referrerPolicy="no-referrer"
+            onLoad={() => setImgLoaded(true)}
             onError={handleImgError}
-            className="absolute inset-0 w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
+            className={`absolute inset-0 w-full h-full object-cover object-left-top group-hover:scale-[1.03] transition-all duration-300 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
         )}
 
@@ -168,8 +209,7 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
             </Heading>
           </div>
 
-          {/* Show HTML badge only if image is missing or branded proxy fell back */}
-          {(!hasImage || !isUsingBranded) && (
+          {showHtmlBadge && (
             <div className="flex items-center justify-between pt-2">
               <TwingNewsBadge compact={size === 'related'} />
             </div>
@@ -189,15 +229,21 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
     <div
       className={`relative w-full rounded-lg overflow-hidden bg-[#4d0303] border border-slate-200/80 shadow-xs flex flex-col ${className}`}
     >
-      {/* Photo Area — logo is permanently baked into the JPEG via /api/news/branded-image */}
-      <div className={`relative w-full ${photoRatioClass} overflow-hidden bg-[#1e0a0a]`}>
+      {/* Photo Area — logo is permanently baked into JPEG and outer 6.5% borders are cropped */}
+      <div className={`relative w-full ${photoRatioClass} overflow-hidden bg-gradient-to-br from-[#3c0707] via-[#1e0a0a] to-[#0f172a]`}>
         {hasImage ? (
           <img
             src={activeSrc}
             alt={title}
+            loading={size === 'lead' ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={size === 'lead' ? 'high' : 'auto'}
             referrerPolicy="no-referrer"
+            onLoad={() => setImgLoaded(true)}
             onError={handleImgError}
-            className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
+            className={`w-full h-full object-cover object-left-top group-hover:scale-[1.03] transition-all duration-300 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-[#6e0606] via-[#4a0303] to-[#230101] flex items-center justify-center">
@@ -207,8 +253,8 @@ export const NewsPhotoCard: React.FC<NewsPhotoCardProps> = ({
           </div>
         )}
 
-        {/* Show HTML badge only if image is missing or branded proxy fell back */}
-        {(!hasImage || !isUsingBranded) && (
+        {/* Always show TWING NEWS badge while loading or if falling back to raw URL */}
+        {showHtmlBadge && (
           <div className="absolute top-2.5 left-2.5 z-10">
             <TwingNewsBadge compact={size === 'related'} />
           </div>

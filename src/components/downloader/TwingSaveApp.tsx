@@ -27,6 +27,7 @@ import {
 import { SafeAdSlot } from './SafeAdSlot';
 import { AppsStoreView } from './AppsStoreView';
 import { NewsPortalView } from './NewsPortalView';
+import { LyricsHubView } from './LyricsHubView';
 import { GlobalLanguagePicker } from './GlobalLanguagePicker';
 import type { StoreAppItem } from '../../types/adminTypes';
 import { trackPageVisit } from '../../utils/visitorTracker';
@@ -156,11 +157,12 @@ export const TwingSaveApp: React.FC = () => {
       return 'en';
     }
   });
-  const [viewMode, setViewMode] = useState<'downloader' | 'apps' | 'news' | 'business'>(() => {
+  const [viewMode, setViewMode] = useState<'downloader' | 'apps' | 'news' | 'lyrics' | 'business'>(() => {
     if (typeof window === 'undefined') return 'downloader';
     const p = window.location.pathname.toLowerCase();
     if (p.startsWith('/apps')) return 'apps';
     if (p.startsWith('/news')) return 'news';
+    if (p.startsWith('/lyrics')) return 'lyrics';
     if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
       return 'business';
     }
@@ -221,7 +223,8 @@ export const TwingSaveApp: React.FC = () => {
       (viewMode === 'apps' &&
         typeof window !== 'undefined' &&
         /^\/apps\/[^/]+/i.test(window.location.pathname)) ||
-      viewMode === 'news'
+      viewMode === 'news' ||
+      viewMode === 'lyrics'
     ) {
       return;
     }
@@ -303,6 +306,18 @@ export const TwingSaveApp: React.FC = () => {
     scrollPageToTop();
   };
 
+  const handleOpenLyricsHub = () => {
+    setViewMode('lyrics');
+    setErrorMsg('');
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      if (!window.location.pathname.toLowerCase().startsWith('/lyrics')) {
+        window.history.pushState({}, '', '/lyrics');
+      }
+    }
+    trackPageVisit('twingsave', '/lyrics');
+    scrollPageToTop();
+  };
+
   const handleSelectPlatform = (next: DownloaderPlatform) => {
     setViewMode('downloader');
     setPlatform(next);
@@ -336,6 +351,8 @@ export const TwingSaveApp: React.FC = () => {
         setViewMode('apps');
       } else if (p.startsWith('/news')) {
         setViewMode('news');
+      } else if (p.startsWith('/lyrics')) {
+        setViewMode('lyrics');
       } else if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
         setViewMode('business');
       } else {
@@ -761,6 +778,22 @@ export const TwingSaveApp: React.FC = () => {
             </a>
 
             <a
+              href="/lyrics"
+              onClick={(e) => {
+                e.preventDefault();
+                handleOpenLyricsHub();
+              }}
+              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                viewMode === 'lyrics'
+                  ? 'border-indigo-400 text-white bg-white/5'
+                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Music className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-300 shrink-0" />
+              <span>{lang === 'bn' ? 'লিরিক' : 'Lyrics'}</span>
+            </a>
+
+            <a
               href="/downloader"
               onClick={(e) => {
                 e.preventDefault();
@@ -829,6 +862,22 @@ export const TwingSaveApp: React.FC = () => {
             }
             onGoDownloader={() => handleSelectPlatform('all')}
             onGoApps={handleOpenAppsStore}
+          />
+        ) : viewMode === 'lyrics' ? (
+          <LyricsHubView
+            isStandalone={isSubdomain}
+            adConfig={
+              config
+                ? {
+                    adsEnabled: config.adsEnabled,
+                    adNetwork: config.adNetwork,
+                    topBannerHtml: config.topBannerHtml,
+                    nativeBannerHtml: config.nativeBannerHtml,
+                    wideBannerHtml: config.wideBannerHtml,
+                    bottomBannerHtml: config.bottomBannerHtml,
+                  }
+                : null
+            }
           />
         ) : viewMode === 'apps' ? (
           <AppsStoreView

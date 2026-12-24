@@ -28,6 +28,11 @@ import downloaderRoutes from './server/routes/downloaderRoutes';
 import visitorRoutes from './server/routes/visitorRoutes';
 import appsRoutes, { findPublishedAppBySlug, getCachedPublishedAppsForSeo } from './server/routes/appsRoutes';
 import newsRoutes, { findPublishedNewsBySlug, getCachedPublishedNewsForSeo } from './server/routes/newsRoutes';
+import lyricsRoutes, {
+  findPublishedLyricBySlug,
+  getCachedLyricsList,
+  startLyricsAutoDiscovery,
+} from './server/routes/lyricsRoutes';
 import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
@@ -120,17 +125,18 @@ async function startServer() {
   app.get('/sitemap.xml', async (_req, res) => {
     res.setHeader('X-Robots-Tag', 'noindex, follow');
     try {
-      const [dynamicApps, dynamicNews] = await Promise.all([
+      const [dynamicApps, dynamicNews, dynamicLyrics] = await Promise.all([
         getCachedPublishedAppsForSeo(),
         getCachedPublishedNewsForSeo(),
+        getCachedLyricsList(),
       ]);
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=600');
-      return res.status(200).send(buildSaveSitemapXml(dynamicApps, dynamicNews));
+      return res.status(200).send(buildSaveSitemapXml(dynamicApps, dynamicNews, dynamicLyrics));
     } catch {
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).send(buildSaveSitemapXml([], []));
+      return res.status(200).send(buildSaveSitemapXml([], [], []));
     }
   });
 
@@ -296,6 +302,7 @@ self.addEventListener('activate', (event) => {
       SubscriptionEngine.start();
       startAiNewsScheduler();
       startAiAppsScheduler();
+      startLyricsAutoDiscovery();
       // Rolling 3-month visitor analytics retention cleanup (drops oldest month automatically)
       setTimeout(() => {
         cleanupOldVisitorData().catch((err) =>
@@ -370,6 +377,7 @@ self.addEventListener('activate', (event) => {
   app.use('/api/analytics', visitorRoutes);
   app.use('/api/apps', appsRoutes);
   app.use('/api/news', newsRoutes);
+  app.use('/api/lyrics', lyricsRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {
@@ -401,13 +409,22 @@ self.addEventListener('activate', (event) => {
         try {
           const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
           const newsMatch = /^\/news\/([^/]+)\/?$/i.exec(req.path);
-          const [appDetail, newsDetail] = await Promise.all([
+          const lyricMatch = /^\/lyrics\/([^/]+)\/?$/i.exec(req.path);
+          const [appDetail, newsDetail, lyricDetail] = await Promise.all([
             slugMatch ? findPublishedAppBySlug(decodeURIComponent(slugMatch[1])) : Promise.resolve(null),
             newsMatch ? findPublishedNewsBySlug(decodeURIComponent(newsMatch[1])) : Promise.resolve(null),
+            lyricMatch ? findPublishedLyricBySlug(decodeURIComponent(lyricMatch[1])) : Promise.resolve(null),
           ]);
           const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
           const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req), appDetail, newsDetail);
+          const clean = transformHtmlForSaveSubdomain(
+            transformed,
+            req.path,
+            getCleanHost(req),
+            appDetail,
+            newsDetail,
+            lyricDetail
+          );
           return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(clean);
         } catch (err) {
           return next(err);
@@ -427,11 +444,20 @@ self.addEventListener('activate', (event) => {
       if (isClipSaveReq && cachedProdHtml) {
         const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
         const newsMatch = /^\/news\/([^/]+)\/?$/i.exec(req.path);
-        const [appDetail, newsDetail] = await Promise.all([
+        const lyricMatch = /^\/lyrics\/([^/]+)\/?$/i.exec(req.path);
+        const [appDetail, newsDetail, lyricDetail] = await Promise.all([
           slugMatch ? findPublishedAppBySlug(decodeURIComponent(slugMatch[1])).catch(() => null) : Promise.resolve(null),
           newsMatch ? findPublishedNewsBySlug(decodeURIComponent(newsMatch[1])).catch(() => null) : Promise.resolve(null),
+          lyricMatch ? findPublishedLyricBySlug(decodeURIComponent(lyricMatch[1])).catch(() => null) : Promise.resolve(null),
         ]);
-        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req), appDetail, newsDetail);
+        const clean = transformHtmlForSaveSubdomain(
+          cachedProdHtml,
+          req.path,
+          getCleanHost(req),
+          appDetail,
+          newsDetail,
+          lyricDetail
+        );
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('X-Robots-Tag', 'index, follow');
         return res.status(200).send(clean);

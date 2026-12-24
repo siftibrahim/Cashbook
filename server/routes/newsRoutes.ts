@@ -4,8 +4,12 @@ import { loadDownloaderSettings } from './downloaderRoutes';
 import { validateSafeExternalUrl, validateSafeImageUrl } from './appsRoutes';
 import {
   BrandCorner,
+  BrandSize,
   brandNewsImageBuffer,
-  fetchSafeImageBuffer,
+  cleanPublisherOgImageUrl,
+  fetchAndBrandRemoteNewsImage,
+  generateOriginalTwingNewsImage,
+  getCachedBrandedImage,
   isPublicRemoteImageUrl,
 } from '../utils/brandNewsImage';
 
@@ -81,6 +85,7 @@ export interface PublicNewsDto {
   excerpt: string;
   content: string;
   coverImageUrl: string;
+  cleanImageUrl?: string;
   coverMediaId?: string;
   imageCaption: string;
   author: string;
@@ -108,26 +113,38 @@ export function toPublicNewsDto(raw: Record<string, any>): PublicNewsDto {
   const safeImg = validateNewsCoverImage(raw.coverImageUrl);
   const coverMediaId = String(raw.coverMediaId || '').trim();
   const slug = String(raw.slug || raw.id || '');
-  const resolvedCover = coverMediaId
-    ? `/api/news/${encodeURIComponent(slug)}/image`
-    : safeImg.valid
-    ? safeImg.url
-    : '';
+  // Always serve via our own /api/news/:slug/image endpoint so browsers & downloads
+  // ALWAYS receive the clean, banner-free 3:2 image stamped with TWING NEWS.
+  const resolvedCover =
+    !coverMediaId && safeImg.valid && safeImg.url.startsWith('/api/news/')
+      ? safeImg.url
+      : `/api/news/${encodeURIComponent(slug)}/image`;
+  const rawClean =
+    !coverMediaId && safeImg.valid && /^https:\/\//i.test(safeImg.url)
+      ? cleanPublisherOgImageUrl(safeImg.url)
+      : '';
+  const cleanImageUrl = rawClean && !rawClean.toLowerCase().includes('/og-image/') ? rawClean : '';
   const ts = Number(raw.publishedAt || raw.createdAt || raw.updatedAt || Date.now());
+  const rawTitle = String(raw.title || '')
+    .replace(/\s*[-–|—:]\s*(প্রথম আলো|Prothom Alo|ঢাকা পোস্ট|Dhaka Post|বিবিসি বাংলা|BBC Bangla|ইত্তেফাক|দৈনিক ইত্তেফাক|কালের কণ্ঠ|সমকাল|যুগান্তর|জাগো নিউজ|Jago News|বাংলা ট্রিবিউন|Bangla Tribune|সময় নিউজ|Somoy News|ডেইলি স্টার|Daily Star|কালবেলা|দেশ রূপান্তর|আজকের পত্রিকা|bdnews24|বিডিনিউজ২৪)\s*$/gi, '')
+    .replace(/,?\s*জানাল\s*(বিবিসি বাংলা|প্রথম আলো|ঢাকা পোস্ট|ইত্তেফাক|সমকাল|যুগান্তর|কালের কণ্ঠ|জাগো নিউজ|ডেইলি স্টার|বাংলা ট্রিবিউন)\s*/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return {
     id: String(raw.id || ''),
     slug,
-    title: String(raw.title || ''),
+    title: rawTitle || String(raw.title || ''),
     category: String(raw.category || DEFAULT_NEWS_CATEGORIES[0]),
     excerpt: String(raw.excerpt || ''),
     content: String(raw.content || ''),
     coverImageUrl: resolvedCover,
+    ...(cleanImageUrl ? { cleanImageUrl } : {}),
     ...(coverMediaId ? { coverMediaId } : {}),
     imageCaption: String(raw.imageCaption || ''),
     author: String(raw.author || 'TwingHisabi ডেস্ক'),
     tags: sanitizeTags(raw.tags),
-    isFeatured: Boolean(raw.isFeatured),
-    isBreaking: Boolean(raw.isBreaking),
+    isFeatured: Boolean(raw.isFeatured) && Date.now() - ts <= 8 * 60 * 60 * 1000,
+    isBreaking: Boolean(raw.isBreaking) && Date.now() - ts <= 6 * 60 * 60 * 1000,
     ...(raw.isAiGenerated ? { isAiGenerated: true } : {}),
     ...(Array.isArray(raw.sourceCitations)
       ? {
@@ -173,12 +190,14 @@ function allowViewHit(req: Request): boolean {
   return true;
 }
 
-// Small in-memory cache (5 min) for SSR SEO article pages & dynamic sitemap
+// In-memory cache (15 min) for public news feed, SSR SEO pages & sitemap to protect free Firestore quota
 let seoNewsCache: { at: number; list: PublicNewsDto[] } | null = null;
-const SEO_CACHE_TTL_MS = 5 * 60 * 1000;
+const rawCoverUrlMap = new Map<string, string>();
+const SEO_CACHE_TTL_MS = 15 * 60 * 1000;
 
 export function invalidateNewsSeoCache() {
   seoNewsCache = null;
+  rawCoverUrlMap.clear();
 }
 
 export async function getCachedPublishedNewsForSeo(): Promise<PublicNewsDto[]> {
@@ -187,14 +206,23 @@ export async function getCachedPublishedNewsForSeo(): Promise<PublicNewsDto[]> {
   }
   try {
     const snap = await col(COLLECTIONS.NEWS_POSTS).where('isPublished', '==', true).limit(200).get();
+    const nextRawMap = new Map<string, string>();
     const list = snap.docs
       .map((d) => docToObject<any>(d))
       .filter((a): a is Record<string, any> => Boolean(a))
-      .map(toPublicNewsDto)
+      .map((raw) => {
+        const rawUrl = String(raw.coverImageUrl || '').trim();
+        if (raw.id && rawUrl) nextRawMap.set(String(raw.id), rawUrl);
+        return toPublicNewsDto(raw);
+      })
       .filter((a) => Boolean(a.title))
       .sort((a, b) => b.publishedAt - a.publishedAt);
-    seoNewsCache = { at: Date.now(), list };
-    return list;
+    if (list.length > 0 || !seoNewsCache) {
+      rawCoverUrlMap.clear();
+      for (const [k, v] of nextRawMap.entries()) rawCoverUrlMap.set(k, v);
+      seoNewsCache = { at: Date.now(), list };
+    }
+    return seoNewsCache.list;
   } catch {
     return seoNewsCache?.list || [];
   }
@@ -217,17 +245,10 @@ router.get('/', async (req: Request, res: Response) => {
     const search = String(req.query.q || '').toLowerCase().trim().slice(0, 80);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 60));
 
-    const [newsSnap, dlSettings] = await Promise.all([
-      col(COLLECTIONS.NEWS_POSTS).where('isPublished', '==', true).limit(200).get(),
+    const [allPosts, dlSettings] = await Promise.all([
+      getCachedPublishedNewsForSeo(),
       loadDownloaderSettings(),
     ]);
-
-    const allPosts = newsSnap.docs
-      .map((d) => docToObject<any>(d))
-      .filter((a): a is Record<string, any> => Boolean(a))
-      .map(toPublicNewsDto)
-      .filter((a) => Boolean(a.title))
-      .sort((a, b) => b.publishedAt - a.publishedAt);
 
     const configuredCategories = sanitizeNewsCategories(dlSettings.newsCategories);
     const activeSet = new Set<string>();
@@ -260,10 +281,42 @@ router.get('/', async (req: Request, res: Response) => {
       );
     }
 
-    const breakingPosts = allPosts.filter((p) => p.isBreaking).slice(0, 8);
+    const BREAKING_WINDOW_MS = 6 * 60 * 60 * 1000;
+    const FEATURED_WINDOW_MS = 8 * 60 * 60 * 1000;
+    const nowTs = Date.now();
+
+    // Dynamically expire stale breaking/featured flags even on cached items (zero Firestore writes!)
+    const freshPosts = posts.map((p) => ({
+      ...p,
+      isBreaking: Boolean(p.isBreaking) && nowTs - p.publishedAt <= BREAKING_WINDOW_MS,
+      isFeatured: Boolean(p.isFeatured) && nowTs - p.publishedAt <= FEATURED_WINDOW_MS,
+    }));
+
+    // Auto-promote the newest published story if none are currently featured
+    if (freshPosts.length > 0 && !freshPosts.some((p) => p.isFeatured)) {
+      freshPosts[0] = { ...freshPosts[0], isFeatured: true };
+    }
+
+    const explicitBreaking = allPosts.filter(
+      (p) => p.isBreaking && nowTs - p.publishedAt <= BREAKING_WINDOW_MS
+    );
+    const seenBreak = new Set(explicitBreaking.map((p) => p.id));
+    const breakingPosts = [...explicitBreaking];
+    // Keep breaking ticker fresh by automatically rotating in the newest stories
+    for (const latest of allPosts) {
+      if (breakingPosts.length >= 6) break;
+      if (seenBreak.has(latest.id)) continue;
+      if (nowTs - latest.publishedAt <= 24 * 60 * 60 * 1000 || breakingPosts.length < 3) {
+        breakingPosts.push({ ...latest, isBreaking: nowTs - latest.publishedAt <= BREAKING_WINDOW_MS });
+        seenBreak.add(latest.id);
+      }
+    }
+
     const trendingPosts = [...allPosts]
       .sort((a, b) => b.viewsCount - a.viewsCount || b.publishedAt - a.publishedAt)
       .slice(0, 6);
+
+    posts = freshPosts;
 
     return res.json({
       posts: posts.slice(0, limit),
@@ -288,42 +341,50 @@ router.get('/', async (req: Request, res: Response) => {
 router.get('/branded-image', async (req: Request, res: Response) => {
   try {
     const rawUrl = String(req.query.url || '').trim();
+    const rawCat = String(req.query.cat || 'বাংলাদেশ').trim();
+    const rawSeed = String(req.query.seed || rawUrl || rawCat).trim();
     const rawPos = String(req.query.pos || 'tl').toLowerCase();
     const pos: BrandCorner = rawPos === 'bl' ? 'bl' : rawPos === 'tr' ? 'tr' : 'tl';
+    const rawSize = String(req.query.size || 'thumb').toLowerCase();
+    const size: BrandSize = rawSize === 'full' ? 'full' : 'thumb';
     const wantDownload = req.query.download === '1';
 
+    let brandedBuf: Buffer;
+    let isFallback = false;
     if (!rawUrl || !isPublicRemoteImageUrl(rawUrl)) {
-      return res.status(400).json({ error: 'অবৈধ ছবির লিংক।' });
-    }
-    const safeCheck = validateSafeExternalUrl(rawUrl, false, { requireHttps: true });
-    if (!safeCheck.valid) {
-      return res.status(400).json({ error: 'অনুমোদিত নয় এমন ছবির লিংক।' });
+      isFallback = true;
+      brandedBuf = await generateOriginalTwingNewsImage({
+        category: rawCat,
+        seed: rawSeed,
+        pos,
+        size: wantDownload ? 'full' : size,
+      });
+    } else {
+      const safeCheck = validateSafeExternalUrl(rawUrl, false, { requireHttps: true });
+      if (safeCheck.valid) {
+        brandedBuf = await fetchAndBrandRemoteNewsImage(safeCheck.url, pos, wantDownload ? 'full' : size, rawCat, rawSeed);
+      } else {
+        isFallback = true;
+        brandedBuf = await generateOriginalTwingNewsImage({ category: rawCat, seed: rawSeed, pos, size: wantDownload ? 'full' : size });
+      }
     }
 
-    const cacheKey = `${pos}:${safeCheck.url}`;
-    const rawBuf = await fetchSafeImageBuffer(safeCheck.url);
-    if (!rawBuf) {
-      return res.redirect(302, safeCheck.url);
-    }
-
-    const brandedBuf = await brandNewsImageBuffer(rawBuf, pos, cacheKey);
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Twing-Image-Source', isFallback ? 'fallback' : 'story');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'none'");
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
     if (wantDownload) {
       res.setHeader('Content-Disposition', 'attachment; filename="twing-news-photo.jpg"');
     }
     res.setHeader('Content-Length', brandedBuf.length);
     return res.status(200).send(brandedBuf);
-  } catch (err: any) {
-    console.warn('Branded image error:', err?.message || err);
-    const fallback = String(req.query.url || '').trim();
-    if (fallback && isPublicRemoteImageUrl(fallback)) {
-      return res.redirect(302, fallback);
-    }
-    return res.redirect(302, '/twingsave-og.jpg');
+  } catch {
+    const fallbackBuf = await generateOriginalTwingNewsImage({ category: 'বাংলাদেশ', seed: 'fallback', pos: 'tl', size: 'thumb' });
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(fallbackBuf);
   }
 });
 
@@ -335,12 +396,36 @@ router.get('/branded-image', async (req: Request, res: Response) => {
 router.get('/:slugOrId/image', async (req: Request, res: Response) => {
   try {
     const slugOrId = String(req.params.slugOrId || '').trim();
+    const rawPos = String(req.query.pos || 'tl').toLowerCase();
+    const pos: BrandCorner = rawPos === 'bl' ? 'bl' : rawPos === 'tr' ? 'tr' : 'tl';
+    const rawSize = String(req.query.size || 'thumb').toLowerCase();
+    const size: BrandSize = rawSize === 'full' ? 'full' : 'thumb';
+    const wantDownload = req.query.download === '1';
+    const effectiveSize: BrandSize = wantDownload ? 'full' : size;
+
     const post = await findPublishedNewsBySlug(slugOrId);
     if (!post) {
-      return res.redirect(302, '/twingsave-og.jpg');
+      const buf = await generateOriginalTwingNewsImage({ category: 'বাংলাদেশ', seed: slugOrId, pos, size: effectiveSize });
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.status(200).send(buf);
     }
 
-    let sourceBuf: Buffer | null = null;
+    const ogCacheKey = `post:${post.id || slugOrId}:${pos}:${effectiveSize}`;
+    const cachedOg = getCachedBrandedImage(ogCacheKey);
+    if (cachedOg) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'");
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      if (wantDownload) {
+        res.setHeader('Content-Disposition', 'attachment; filename="twing-news-photo.jpg"');
+      }
+      res.setHeader('Content-Length', cachedOg.length);
+      return res.status(200).send(cachedOg);
+    }
+
+    let outBuf: Buffer | null = null;
     if (post.coverMediaId) {
       const mediaSnap = await col(COLLECTIONS.MEDIA_STORAGE).doc(post.coverMediaId).get();
       if (mediaSnap.exists) {
@@ -348,39 +433,52 @@ router.get('/:slugOrId/image', async (req: Request, res: Response) => {
         const b64 = String(media.dataBase64 || '');
         const mime = String(media.mimeType || 'image/png');
         if (b64 && /^image\/(png|jpeg|jpg|webp)$/i.test(mime)) {
-          sourceBuf = Buffer.from(b64, 'base64');
+          outBuf = await brandNewsImageBuffer(Buffer.from(b64, 'base64'), pos, ogCacheKey, effectiveSize, false);
         }
       }
     }
-    if (!sourceBuf && post.coverImageUrl) {
-      const m = SAFE_RASTER_DATA_URL_RE.exec(post.coverImageUrl);
-      if (m) {
-        sourceBuf = Buffer.from(m[2], 'base64');
-      } else {
-        const ext = validateSafeExternalUrl(post.coverImageUrl, false, { requireHttps: true });
+
+    // Fetch clean story photo URL from in-memory map (zero extra Firestore read!)
+    if (!outBuf) {
+      const rawDocUrl = rawCoverUrlMap.get(post.id) || '';
+      const candidateUrl = rawDocUrl && !rawDocUrl.startsWith('/api/news/') ? rawDocUrl : post.coverImageUrl;
+
+      if (candidateUrl && candidateUrl.startsWith('data:image/')) {
+        const m = SAFE_RASTER_DATA_URL_RE.exec(candidateUrl);
+        if (m) {
+          outBuf = await brandNewsImageBuffer(Buffer.from(m[2], 'base64'), pos, ogCacheKey, effectiveSize, false);
+        }
+      } else if (candidateUrl && isPublicRemoteImageUrl(candidateUrl)) {
+        const ext = validateSafeExternalUrl(candidateUrl, false, { requireHttps: true });
         if (ext.valid) {
-          sourceBuf = await fetchSafeImageBuffer(ext.url);
+          outBuf = await fetchAndBrandRemoteNewsImage(ext.url, pos, effectiveSize, post.category, post.slug || post.id);
         }
       }
     }
 
-    if (sourceBuf) {
-      const brandedBuf = await brandNewsImageBuffer(sourceBuf, 'bl', `og:${post.id || slugOrId}`);
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'");
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('Content-Length', brandedBuf.length);
-      return res.status(200).send(brandedBuf);
+    if (!outBuf) {
+      outBuf = await generateOriginalTwingNewsImage({
+        category: post.category,
+        seed: post.slug || post.id,
+        pos,
+        size: effectiveSize,
+      });
     }
 
-    if (post.coverImageUrl) {
-      const ext = validateSafeExternalUrl(post.coverImageUrl, false, { requireHttps: true });
-      if (ext.valid) return res.redirect(302, ext.url);
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    if (wantDownload) {
+      res.setHeader('Content-Disposition', 'attachment; filename="twing-news-photo.jpg"');
     }
-    return res.redirect(302, '/twingsave-og.jpg');
+    res.setHeader('Content-Length', outBuf.length);
+    return res.status(200).send(outBuf);
   } catch {
-    return res.redirect(302, '/twingsave-og.jpg');
+    const fallbackBuf = await generateOriginalTwingNewsImage({ category: 'বাংলাদেশ', seed: 'fallback', pos: 'tl', size: 'thumb' });
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(fallbackBuf);
   }
 });
 
