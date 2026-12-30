@@ -47,29 +47,32 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
 
   const effectiveFrameBaseUrl = useMemo(() => {
     if (frameBaseUrl) return frameBaseUrl.replace(/\/+$/, '');
-    if (typeof window === 'undefined') return '';
-    const h = window.location.hostname.toLowerCase();
-    if (h === 'twinghisabi.site' || h === 'www.twinghisabi.site') {
-      return 'https://clipsave.twinghisabi.site';
-    }
     return '';
   }, [frameBaseUrl]);
 
   const useCrossOriginAdHost = Boolean(effectiveFrameBaseUrl);
   const useInlineNative = !useCrossOriginAdHost && isStandalone && renderMode === 'inline-native';
-  const useSameOriginFrame = !useCrossOriginAdHost && !useInlineNative;
-  const useOpaqueUrlFrame = !useCrossOriginAdHost && !isStandalone && !useInlineNative && !useSameOriginFrame && useUrlFrameOpaque;
+  const useOpaqueUrlFrame = !useCrossOriginAdHost && !isStandalone && !useInlineNative && useUrlFrameOpaque;
+  const useSameOriginFrame = !useCrossOriginAdHost && !useInlineNative && !useOpaqueUrlFrame;
   const frameSrc = `${effectiveFrameBaseUrl}/api/downloader/ad-frame?slot=${encodeURIComponent(slotKey)}`;
 
   // Listen for live visibility & height messages from /api/downloader/ad-frame
   useEffect(() => {
     if (!trimmed || useInlineNative) return;
-    const expectedOrigin = effectiveFrameBaseUrl;
+    const expectedOrigin =
+      effectiveFrameBaseUrl ||
+      (useOpaqueUrlFrame
+        ? 'null'
+        : typeof window !== 'undefined'
+        ? window.location.origin
+        : '');
     const handleMessage = (event: MessageEvent) => {
-      if (expectedOrigin && event.origin !== expectedOrigin) return;
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return;
+      if (expectedOrigin && event.origin !== expectedOrigin && !(useOpaqueUrlFrame && event.origin === 'null')) {
+        return;
+      }
       const data = event.data;
       if (!data || data.type !== 'twingsave-ad-state' || data.slot !== slotKey) return;
-      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return;
       if (data.ready && typeof data.height === 'number' && data.height >= 36) {
         setAdReady(true);
         setAdHeight(Math.min(Math.max(Math.ceil(data.height), minHeight), 640));
@@ -79,7 +82,7 @@ export const SafeAdSlot: React.FC<SafeAdSlotProps> = ({
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [trimmed, useInlineNative, slotKey, minHeight, effectiveFrameBaseUrl]);
+  }, [trimmed, useInlineNative, useOpaqueUrlFrame, slotKey, minHeight, effectiveFrameBaseUrl]);
 
   // Mount Adsterra Native Banner directly on standalone save.twinghisabi.site (zero auth/cookies)
   // and reveal the wrapper card ONLY once visible ad content appears.

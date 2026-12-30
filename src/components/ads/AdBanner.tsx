@@ -79,15 +79,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   const isTvBlocked = isTvBrowserDevice();
   const isPlayApp = !isTvBlocked && isPlayStoreAndroidAppRuntime();
 
-  // Production main domain embeds the separate ad-safe clipsave origin for real Adsterra fills + strict isolation
-  const adFrameBaseUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '';
-    const h = window.location.hostname.toLowerCase();
-    if (h === 'twinghisabi.site' || h === 'www.twinghisabi.site') {
-      return 'https://clipsave.twinghisabi.site';
-    }
-    return '';
-  }, []);
+  const adFrameBaseUrl = useMemo(() => '', []);
 
   useEffect(() => {
     if (isTvBlocked) return;

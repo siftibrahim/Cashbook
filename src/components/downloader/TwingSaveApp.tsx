@@ -513,14 +513,7 @@ export const TwingSaveApp: React.FC = () => {
       config.bottomBannerHtml
   );
 
-  const adFrameBaseUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '';
-    const h = window.location.hostname.toLowerCase();
-    if (h === 'twinghisabi.site' || h === 'www.twinghisabi.site') {
-      return 'https://clipsave.twinghisabi.site';
-    }
-    return '';
-  }, []);
+  const adFrameBaseUrl = useMemo(() => '', []);
 
   // Listen for live readiness of the pre-loaded 300x250 download popup ad
   useEffect(() => {
@@ -529,7 +522,8 @@ export const TwingSaveApp: React.FC = () => {
       return;
     }
     const onMsg = (event: MessageEvent) => {
-      if (adFrameBaseUrl && event.origin !== adFrameBaseUrl) return;
+      const expectedOrigin = adFrameBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
+      if (expectedOrigin && event.origin !== expectedOrigin) return;
       const data = event.data;
       if (!data || data.type !== 'twingsave-ad-state' || data.slot !== 'popup') return;
       if (data.ready && typeof data.height === 'number' && data.height >= 40) {
