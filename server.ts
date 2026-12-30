@@ -81,13 +81,18 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
-  // Canonical single-domain consolidation: redirect all non-API page traffic from subdomains
-  // (clipsave., vendor., save., dl., www.) onto https://twinghisabi.site with permanent 301.
-  // Keep /api/* passing through on clipsave.twinghisabi.site so cross-origin ad-frame isolation
-  // continues filling real Adsterra banners without exposing main-domain auth tokens.
+  // Canonical single-domain consolidation: redirect deprecated subdomains
+  // (clipsave., vendor., save., dl.) onto https://twinghisabi.site with permanent 301.
+  // Allow www.twinghisabi.site to serve directly so it NEVER conflicts with Render's
+  // root -> www redirect (prevents ERR_TOO_MANY_REDIRECTS); <link rel="canonical"> handles SEO.
+  // Keep /api/* passing through on clipsave.twinghisabi.site for ad-frame isolation.
   app.use((req, res, next) => {
     const cleanHost = getCleanHost(req);
-    if (!cleanHost.endsWith('.twinghisabi.site') || req.path.startsWith('/api/')) {
+    if (
+      !cleanHost.endsWith('.twinghisabi.site') ||
+      cleanHost === 'www.twinghisabi.site' ||
+      req.path.startsWith('/api/')
+    ) {
       return next();
     }
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -101,9 +106,6 @@ async function startServer() {
     ) {
       const targetPath = rawUrl === '/' || rawUrl === '' ? '/downloader' : rawUrl;
       return res.redirect(301, `https://twinghisabi.site${targetPath}`);
-    }
-    if (cleanHost === 'www.twinghisabi.site') {
-      return res.redirect(301, `https://twinghisabi.site${rawUrl}`);
     }
     return res
       .status(410)
