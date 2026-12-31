@@ -534,10 +534,9 @@
           var h = (window.location.hostname || '').toLowerCase();
           var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
           var hasAuth = false;
-          try { hasAuth = Boolean(window.localStorage.getItem('twing_auth_token')); } catch (e) {}
+          try { hasAuth = Boolean(window.localStorage.getItem('twing_jwt_token')); } catch (e) {}
           var isClipSave =
             h.indexOf('clipsave.') === 0 ||
-            (p === '/' && !hasAuth) ||
             p === '/save' ||
             p === '/downloader' ||
             p === '/apps' ||

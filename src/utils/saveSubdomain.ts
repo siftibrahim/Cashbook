@@ -14,6 +14,7 @@ const SAVE_ROUTE_PATHS = new Set([
   '/yt-downloader',
   '/youtube-shorts-downloader',
   '/news',
+  '/lyrics',
 ]);
 
 export function isSaveDownloaderHostname(rawHostname: string): boolean {
@@ -30,7 +31,12 @@ export function isSaveDownloaderHostname(rawHostname: string): boolean {
 
 export function isSaveDownloaderPath(pathname: string): boolean {
   const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
-  return SAVE_ROUTE_PATHS.has(clean) || clean.startsWith('/apps/') || clean.startsWith('/news/');
+  return (
+    SAVE_ROUTE_PATHS.has(clean) ||
+    clean.startsWith('/apps/') ||
+    clean.startsWith('/news/') ||
+    clean.startsWith('/lyrics/')
+  );
 }
 
 const BUSINESS_ROUTE_PATHS = new Set([
