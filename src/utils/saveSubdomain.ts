@@ -3,7 +3,6 @@ export type DownloaderPlatform = 'all' | 'facebook' | 'tiktok' | 'instagram' | '
 const SAVE_ROUTE_PATHS = new Set([
   '/save',
   '/downloader',
-  '/apps',
   '/facebook-video-downloader',
   '/tiktok-video-downloader',
   '/instagram-video-downloader',
@@ -13,8 +12,6 @@ const SAVE_ROUTE_PATHS = new Set([
   '/ig-downloader',
   '/yt-downloader',
   '/youtube-shorts-downloader',
-  '/news',
-  '/lyrics',
 ]);
 
 export function isSaveDownloaderHostname(rawHostname: string): boolean {
@@ -31,12 +28,7 @@ export function isSaveDownloaderHostname(rawHostname: string): boolean {
 
 export function isSaveDownloaderPath(pathname: string): boolean {
   const clean = (String(pathname || '/').replace(/\/+$/, '') || '/').toLowerCase();
-  return (
-    SAVE_ROUTE_PATHS.has(clean) ||
-    clean.startsWith('/apps/') ||
-    clean.startsWith('/news/') ||
-    clean.startsWith('/lyrics/')
-  );
+  return SAVE_ROUTE_PATHS.has(clean);
 }
 
 const BUSINESS_ROUTE_PATHS = new Set([
@@ -72,8 +64,8 @@ export function isSaveDownloaderRuntime(): boolean {
   try {
     const params = new URLSearchParams(window.location.search || '');
     if (params.get('site') === 'save') return true;
-    // On root "/", logged-in business users go directly to their untouched TwingHisabi Dashboard;
-    // public unauthenticated visitors see News / Apps / Video Downloader with a Login button to /login.
+    // On root "/", logged-in business users go directly to their TwingHisabi Dashboard;
+    // unauthenticated visitors see the Business Platform login/home inside the unified shell.
     if (path === '/') {
       const hasToken = Boolean(window.localStorage.getItem('twing_jwt_token'));
       return !hasToken;

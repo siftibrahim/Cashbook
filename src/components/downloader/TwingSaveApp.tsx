@@ -10,10 +10,8 @@ import {
   Link2,
   Loader2,
   Music,
-  Newspaper,
   Play,
   ShieldCheck,
-  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,11 +24,7 @@ import {
   isSaveDownloaderPath,
 } from '../../utils/saveSubdomain';
 import { SafeAdSlot } from './SafeAdSlot';
-import { AppsStoreView } from './AppsStoreView';
-import { NewsPortalView } from './NewsPortalView';
-import { LyricsHubView } from './LyricsHubView';
 import { GlobalLanguagePicker } from './GlobalLanguagePicker';
-import type { StoreAppItem } from '../../types/adminTypes';
 import { trackPageVisit } from '../../utils/visitorTracker';
 import { getAuthToken } from '../../services/apiService';
 
@@ -45,7 +39,6 @@ interface PublicDownloaderConfig {
   taglineBn: string;
   adsEnabled: boolean;
   downloadInterstitialEnabled?: boolean;
-  appDownloadCountdownSec?: number;
   adNetwork: 'adsterra' | 'monetag' | 'custom' | 'none';
   topBannerHtml: string;
   bottomBannerHtml: string;
@@ -158,12 +151,9 @@ export const TwingSaveApp: React.FC = () => {
       return 'en';
     }
   });
-  const [viewMode, setViewMode] = useState<'downloader' | 'apps' | 'news' | 'lyrics' | 'business'>(() => {
+  const [viewMode, setViewMode] = useState<'downloader' | 'business'>(() => {
     if (typeof window === 'undefined') return 'business';
     const p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
-    if (p.startsWith('/apps')) return 'apps';
-    if (p.startsWith('/news')) return 'news';
-    if (p.startsWith('/lyrics')) return 'lyrics';
     if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
       return 'business';
     }
@@ -179,7 +169,6 @@ export const TwingSaveApp: React.FC = () => {
     typeof window !== 'undefined' ? getInitialPlatformFromPath(window.location.pathname) : 'all'
   );
   const [config, setConfig] = useState<PublicDownloaderConfig | null>(null);
-  const [appCountdownOverride, setAppCountdownOverride] = useState<number | null>(null);
   const [urlInput, setUrlInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -191,9 +180,8 @@ export const TwingSaveApp: React.FC = () => {
   const [popupAdReady, setPopupAdReady] = useState(false);
   const [popupAdHeight, setPopupAdHeight] = useState(254);
   const [popupNonce, setPopupNonce] = useState(0);
-  const [downloadingAppId, setDownloadingAppId] = useState<string | null>(null);
   const [pendingDownload, setPendingDownload] = useState<{
-    kind: 'video' | 'app';
+    kind: 'video';
     label: string;
     downloadUrl: string;
     durationSec: number;
@@ -220,30 +208,18 @@ export const TwingSaveApp: React.FC = () => {
       instagram: 'Instagram Video Downloader Online - Download IG Reels HD | TwingHisabi',
     };
     const descriptions: Record<DownloaderPlatform, string> = {
-      all: 'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus news, apps & business accounting software.',
-      youtube: 'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus news, apps & business accounting software.',
+      all: 'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus business accounting software.',
+      youtube: 'TwingHisabi offers a free online video downloader for Facebook, TikTok (no watermark & MP3), and Instagram Reels, plus business accounting software.',
       facebook: 'Facebook Video Downloader Online – Fast FB download & Facebook video download in HD/SD MP4. Save Reels, Watch & fb.watch clips free on TwingHisabi.',
       tiktok: 'Free TikTok download & TikTok video download without watermark in HD MP4 or MP3 audio. Fast online saver on mobile & PC at TwingHisabi.',
       instagram: 'Free Instagram video download & IG Reels downloader online in HD MP4. Save public Instagram videos with no app or login on TwingHisabi.',
     };
-    if (
-      (viewMode === 'apps' &&
-        typeof window !== 'undefined' &&
-        /^\/apps\/[^/]+/i.test(window.location.pathname)) ||
-      viewMode === 'news' ||
-      viewMode === 'lyrics'
-    ) {
-      return;
-    }
-
     const currentPath =
       typeof window !== 'undefined'
         ? (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/'
         : '/';
     const targetPath =
-      viewMode === 'apps'
-        ? '/apps'
-        : viewMode === 'business'
+      viewMode === 'business'
         ? currentPath === '/'
           ? '/'
           : businessHref
@@ -251,15 +227,11 @@ export const TwingSaveApp: React.FC = () => {
     const fullUrl =
       typeof window !== 'undefined' ? `${window.location.origin}${targetPath}` : `https://twinghisabi.site${targetPath}`;
     const nextTitle =
-      viewMode === 'apps'
-        ? 'TwingHisabi Apps: Free Android & PC Software Store'
-        : viewMode === 'business'
+      viewMode === 'business'
         ? 'TwingHisabi – টুইংহিসাবি | বাকি খাতা, POS, সমিতি ও গার্মেন্টস ওভারটাইম সফটওয়্যার'
         : titles[platform];
     const nextDesc =
-      viewMode === 'apps'
-        ? 'Browse and download verified Android APKs, Windows software, Mac tools, and web apps via direct external links on TwingHisabi.'
-        : viewMode === 'business'
+      viewMode === 'business'
         ? 'TwingHisabi (টুইংহিসাবি): শপিং মল ও সুপারশপ POS, বাকি খাতা, থার্মাল/A4 মেমো, সমিতি ঋণ-কিস্তি, ফার্মেসি, সার্ভিস সেন্টার ও গার্মেন্টস ওভারটাইম হিসাবের পূর্ণাঙ্গ ডিজিটাল সফটওয়্যার।'
         : descriptions[platform];
 
@@ -295,42 +267,6 @@ export const TwingSaveApp: React.FC = () => {
     scrollPageToTop();
   }, [viewMode]);
 
-  const handleOpenAppsStore = () => {
-    setViewMode('apps');
-    setErrorMsg('');
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      if (window.location.pathname !== '/apps') {
-        window.history.pushState({}, '', '/apps');
-      }
-    }
-    trackPageVisit('twingsave', '/apps');
-    scrollPageToTop();
-  };
-
-  const handleOpenNewsPortal = () => {
-    setViewMode('news');
-    setErrorMsg('');
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      if (!window.location.pathname.toLowerCase().startsWith('/news')) {
-        window.history.pushState({}, '', '/news');
-      }
-    }
-    trackPageVisit('twingsave', '/news');
-    scrollPageToTop();
-  };
-
-  const handleOpenLyricsHub = () => {
-    setViewMode('lyrics');
-    setErrorMsg('');
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      if (!window.location.pathname.toLowerCase().startsWith('/lyrics')) {
-        window.history.pushState({}, '', '/lyrics');
-      }
-    }
-    trackPageVisit('twingsave', '/lyrics');
-    scrollPageToTop();
-  };
-
   const handleSelectPlatform = (next: DownloaderPlatform) => {
     setViewMode('downloader');
     setPlatform(next);
@@ -360,13 +296,7 @@ export const TwingSaveApp: React.FC = () => {
   useEffect(() => {
     const onPop = () => {
       const p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
-      if (p.startsWith('/apps')) {
-        setViewMode('apps');
-      } else if (p.startsWith('/news')) {
-        setViewMode('news');
-      } else if (p.startsWith('/lyrics')) {
-        setViewMode('lyrics');
-      } else if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
+      if (p === '/login' || p === '/register' || p.startsWith('/dashboard') || p.startsWith('/app') || p.startsWith('/admin')) {
         setViewMode('business');
       } else if ((isSaveDownloaderHostname(window.location.hostname) && p === '/') || isSaveDownloaderPath(p)) {
         setViewMode('downloader');
@@ -515,13 +445,8 @@ export const TwingSaveApp: React.FC = () => {
     }
   };
 
-  const appCountdownSec = Math.min(
-    15,
-    Math.max(5, Number(appCountdownOverride ?? config?.appDownloadCountdownSec) || 10)
-  );
-
   const canUsePopupAd = Boolean(
-    (result || viewMode === 'apps') &&
+    result &&
       config?.adsEnabled &&
       config.adNetwork !== 'none' &&
       config.downloadInterstitialEnabled !== false &&
@@ -556,20 +481,18 @@ export const TwingSaveApp: React.FC = () => {
   useEffect(() => {
     setPopupAdReady(false);
     setPendingDownload(null);
-    if (result || viewMode === 'apps') {
+    if (result) {
       setPopupNonce((n) => n + 1);
     }
   }, [result?.sourceUrl, viewMode]);
 
-  const triggerUrlDownload = (targetUrl: string, kind: 'video' | 'app' = 'video') => {
+  const triggerUrlDownload = (targetUrl: string) => {
     try {
       const a = document.createElement('a');
       a.href = targetUrl;
-      if (kind === 'video') {
-        a.setAttribute('download', '');
-      }
+      a.setAttribute('download', '');
       a.target = '_blank';
-      a.rel = kind === 'app' ? 'noopener noreferrer nofollow' : 'noopener noreferrer';
+      a.rel = 'noopener noreferrer';
       a.referrerPolicy = 'no-referrer';
       document.body.appendChild(a);
       a.click();
@@ -579,11 +502,11 @@ export const TwingSaveApp: React.FC = () => {
     }
   };
 
-  // Countdown inside the download popup (5s for video, configurable 10s default for Apps)
+  // Countdown inside the download popup (5s for video)
   useEffect(() => {
     if (!pendingDownload || pendingDownload.started) return;
     if (countdown <= 0) {
-      triggerUrlDownload(pendingDownload.downloadUrl, pendingDownload.kind);
+      triggerUrlDownload(pendingDownload.downloadUrl);
       setPendingDownload((prev) => (prev ? { ...prev, started: true } : null));
       return;
     }
@@ -608,48 +531,8 @@ export const TwingSaveApp: React.FC = () => {
     }
   };
 
-  const handleAppDownloadRequest = async (app: StoreAppItem) => {
-    let finalUrl = app.downloadUrl;
-    setDownloadingAppId(app.id);
-    try {
-      const res = await fetch(`/api/apps/${encodeURIComponent(app.id)}/download`, {
-        method: 'POST',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.downloadUrl) {
-        finalUrl = String(data.downloadUrl);
-      }
-    } catch {
-      // Fallback to already-validated public URL
-    } finally {
-      setDownloadingAppId(null);
-    }
-
-    if (!finalUrl || (!finalUrl.startsWith('https://') && !finalUrl.startsWith('http://'))) {
-      return;
-    }
-
-    // If ad is loaded & ready, show the 10-second ad countdown popup before downloading.
-    // If ad is unfilled/blocked, start the download immediately with zero wait!
-    if (canUsePopupAd && popupAdReady) {
-      setCountdown(appCountdownSec);
-      setPendingDownload({
-        kind: 'app',
-        label: app.name,
-        downloadUrl: finalUrl,
-        durationSec: appCountdownSec,
-        started: false,
-      });
-    } else {
-      triggerUrlDownload(finalUrl);
-    }
-  };
-
   const handleSkipPopupAndDownload = () => {
     if (!pendingDownload) return;
-    if (pendingDownload.kind === 'app' && !pendingDownload.started && countdown > 0) {
-      return;
-    }
     const targetUrl = pendingDownload.downloadUrl;
     setPendingDownload(null);
     setPopupAdReady(false);
@@ -750,7 +633,7 @@ export const TwingSaveApp: React.FC = () => {
           </div>
         </div>
 
-        {/* Lower Navigation Bar: Business Platform | News | Apps | Lyrics | Downloader */}
+        {/* Lower Navigation Bar: Business Platform | Downloader */}
         <nav
           aria-label="Main menu"
           className="bg-[#1e293b] border-t border-slate-700/80"
@@ -773,54 +656,6 @@ export const TwingSaveApp: React.FC = () => {
               <Briefcase className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
               <span className="hidden min-[430px]:inline">Business Platform</span>
               <span className="min-[430px]:hidden">Business</span>
-            </a>
-
-            <a
-              href="/news"
-              onClick={(e) => {
-                e.preventDefault();
-                handleOpenNewsPortal();
-              }}
-              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-                viewMode === 'news'
-                  ? 'border-[#ef4444] text-white bg-white/5'
-                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Newspaper className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
-              <span>{lang === 'bn' ? 'নিউজ' : 'News'}</span>
-            </a>
-
-            <a
-              href="/apps"
-              onClick={(e) => {
-                e.preventDefault();
-                handleOpenAppsStore();
-              }}
-              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-                viewMode === 'apps'
-                  ? 'border-amber-400 text-white bg-white/5'
-                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-              <span>{lang === 'bn' ? 'অ্যাপস' : 'Apps'}</span>
-            </a>
-
-            <a
-              href="/lyrics"
-              onClick={(e) => {
-                e.preventDefault();
-                handleOpenLyricsHub();
-              }}
-              className={`h-full px-2 sm:px-4 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-                viewMode === 'lyrics'
-                  ? 'border-indigo-400 text-white bg-white/5'
-                  : 'border-transparent text-slate-300 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Music className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-300 shrink-0" />
-              <span>{lang === 'bn' ? 'লিরিক' : 'Lyrics'}</span>
             </a>
 
             <a
@@ -856,59 +691,6 @@ export const TwingSaveApp: React.FC = () => {
               <BusinessPlatformApp embeddedInUnifiedShell />
             </Suspense>
           </div>
-        ) : viewMode === 'news' ? (
-          <NewsPortalView
-            isStandalone={isSubdomain}
-            adConfig={
-              config
-                ? {
-                    adsEnabled: config.adsEnabled,
-                    adNetwork: config.adNetwork,
-                    topBannerHtml: config.topBannerHtml,
-                    nativeBannerHtml: config.nativeBannerHtml,
-                    wideBannerHtml: config.wideBannerHtml,
-                    bottomBannerHtml: config.bottomBannerHtml,
-                  }
-                : null
-            }
-            onGoDownloader={() => handleSelectPlatform('all')}
-            onGoApps={handleOpenAppsStore}
-          />
-        ) : viewMode === 'lyrics' ? (
-          <LyricsHubView
-            isStandalone={isSubdomain}
-            adConfig={
-              config
-                ? {
-                    adsEnabled: config.adsEnabled,
-                    adNetwork: config.adNetwork,
-                    topBannerHtml: config.topBannerHtml,
-                    nativeBannerHtml: config.nativeBannerHtml,
-                    wideBannerHtml: config.wideBannerHtml,
-                    bottomBannerHtml: config.bottomBannerHtml,
-                  }
-                : null
-            }
-          />
-        ) : viewMode === 'apps' ? (
-          <AppsStoreView
-            lang="en"
-            countdownSec={appCountdownSec}
-            onCountdownLoaded={(sec) => setAppCountdownOverride(sec)}
-            onRequestDownload={handleAppDownloadRequest}
-            downloadingAppId={downloadingAppId}
-            isStandalone={isSubdomain}
-            adConfig={
-              config
-                ? {
-                    adsEnabled: config.adsEnabled,
-                    adNetwork: config.adNetwork,
-                    topBannerHtml: config.topBannerHtml,
-                    nativeBannerHtml: config.nativeBannerHtml,
-                  }
-                : null
-            }
-          />
         ) : (
           <>
         {/* Hero Downloader Section — clean FDown-style focal anchor */}
@@ -1375,7 +1157,7 @@ export const TwingSaveApp: React.FC = () => {
         )}
       </main>
 
-      {/* Unified SEO Footer — helps Google discover all tools, news, apps & Business Platform */}
+      {/* Unified SEO Footer — helps Google discover all tools & Business Platform */}
       {viewMode !== 'business' && (
       <footer className="bg-[#0f172a] text-slate-300 py-8 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
@@ -1384,8 +1166,8 @@ export const TwingSaveApp: React.FC = () => {
             <span className="mx-2 text-slate-600">·</span>
             <span className="text-slate-400">
               {lang === 'bn'
-                ? 'নিউজ, অ্যাপ স্টোর, ফ্রি ভিডিও ডাউনলোডার ও ব্যবসায়িক হিসাবি প্ল্যাটফর্ম।'
-                : 'News, app store, free video downloader & business accounting platform.'}
+                ? 'ফ্রি ভিডিও ডাউনলোডার ও ব্যবসায়িক হিসাবি প্ল্যাটফর্ম।'
+                : 'Free video downloader & business accounting platform.'}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4 text-slate-400">
@@ -1461,10 +1243,6 @@ export const TwingSaveApp: React.FC = () => {
                       ? lang === 'bn'
                         ? 'ডাউনলোড শুরু হয়েছে!'
                         : 'Download Started!'
-                      : pendingDownload.kind === 'app'
-                      ? lang === 'bn'
-                        ? `অ্যাপ প্রস্তুত হচ্ছে (${countdown}s)`
-                        : `Preparing App (${countdown}s)`
                       : lang === 'bn'
                       ? `ভিডিও প্রস্তুত হচ্ছে (${countdown}s)`
                       : `Preparing Video (${countdown}s)`}
@@ -1472,20 +1250,14 @@ export const TwingSaveApp: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={
-                    pendingDownload.started || pendingDownload.kind === 'app'
-                      ? handleClosePopup
-                      : handleSkipPopupAndDownload
-                  }
+                  onClick={pendingDownload.started ? handleClosePopup : handleSkipPopupAndDownload}
                   className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>
-                    {pendingDownload.started || pendingDownload.kind === 'app'
+                    {pendingDownload.started
                       ? lang === 'bn'
                         ? 'বন্ধ করুন'
                         : 'Close'
-                      : lang === 'bn'
-                      ? 'Skip'
                       : 'Skip'}
                   </span>
                   <X className="w-3.5 h-3.5" />
@@ -1534,9 +1306,9 @@ export const TwingSaveApp: React.FC = () => {
                     <>
                       <a
                         href={pendingDownload.downloadUrl}
-                        {...(pendingDownload.kind === 'video' ? { download: true } : {})}
+                        download
                         target="_blank"
-                        rel={pendingDownload.kind === 'app' ? 'noopener noreferrer nofollow' : 'noopener noreferrer'}
+                        rel="noopener noreferrer"
                         referrerPolicy="no-referrer"
                         className="flex-1 h-10 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                       >
@@ -1554,19 +1326,12 @@ export const TwingSaveApp: React.FC = () => {
                   ) : (
                     <button
                       type="button"
-                      disabled={pendingDownload.kind === 'app' && countdown > 0}
                       onClick={handleSkipPopupAndDownload}
-                      className="w-full h-10 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="w-full h-10 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <ArrowDownToLine className="w-4 h-4" />
                       <span>
-                        {pendingDownload.kind === 'app' && countdown > 0
-                          ? lang === 'bn'
-                            ? `${countdown} সেকেন্ড অপেক্ষা করুন...`
-                            : `Please wait ${countdown}s...`
-                          : lang === 'bn'
-                          ? 'Skip ও এখনই ডাউনলোড করুন'
-                          : 'Skip & Download Now'}
+                        {lang === 'bn' ? 'Skip ও এখনই ডাউনলোড করুন' : 'Skip & Download Now'}
                       </span>
                     </button>
                   )}
@@ -1621,15 +1386,15 @@ export const TwingSaveApp: React.FC = () => {
                 <>
                   {lang === 'bn' ? (
                     <>
-                      <p>TwingHisabi কোনো কপিরাইটযুক্ত ভিডিও, বাইরের APK বা EXE ফাইল নিজেদের সার্ভারে সংরক্ষণ করে না।</p>
-                      <p>অ্যাপ স্টোরের সব ডাউনলোড লিংক বিভিন্ন বাইরের ওয়েবসাইট থেকে দেওয়া হয়। ডাউনলোড বাটনে ক্লিক করার সাথে সাথে আপনাকে সরাসরি সেই ওয়েবসাইটে নিয়ে যাওয়া হবে এবং সেখান থেকেই ডাউনলোড করতে হবে।</p>
-                      <p>সকল অ্যাপের নাম, লোগো ও ট্রেডমার্কের কপিরাইট তাদের নিজ নিজ মালিকের। কোনো লিংক সরাতে চাইলে মালিকানার প্রমাণসহ সাইট অ্যাডমিনের সাথে যোগাযোগ করুন।</p>
+                      <p>TwingHisabi কোনো কপিরাইটযুক্ত ভিডিও বা অডিও ফাইল নিজেদের সার্ভারে সংরক্ষণ করে না।</p>
+                      <p>ভিডিও ডাউনলোডার শুধুমাত্র পাবলিক ভিডিওর সরাসরি লিংক প্রসেস করে ব্যবহারকারীর নিজস্ব ডিভাইসে সেভ করতে সহায়তা করে।</p>
+                      <p>সকল ভিডিও, লোগো ও ট্রেডমার্কের কপিরাইট তাদের নিজ নিজ মালিকের। কোনো অভিযোগ থাকলে মালিকানার প্রমাণসহ সাইট অ্যাডমিনের সাথে যোগাযোগ করুন।</p>
                     </>
                   ) : (
                     <>
-                      <p>TwingHisabi does not own, develop, host, or archive any copyrighted video, audio, APK, or executable files on its servers.</p>
-                      <p>All app listings point directly to external third-party websites. Clicking the Download button redirects you straight to the respective website where the file is hosted.</p>
-                      <p>All trademarks, logos, and copyrights belong to their respective owners. If you wish to request removal of a link reference, please contact the site administrator with proof of ownership.</p>
+                      <p>TwingHisabi does not own, host, or archive any copyrighted video or audio files on its servers.</p>
+                      <p>Our video downloader only processes publicly accessible links to help users save authorized content directly to their devices.</p>
+                      <p>All trademarks, logos, and copyrights belong to their respective owners. If you wish to request removal of a reference, please contact the site administrator with proof of ownership.</p>
                     </>
                   )}
                 </>

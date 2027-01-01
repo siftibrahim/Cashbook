@@ -551,9 +551,7 @@ export type AdminTab =
   | 'live_db_viewer'
   | 'data_management'
   | 'activity_logs'
-  | 'visitor_analytics'
-  | 'apps_management'
-  | 'news_management';
+  | 'visitor_analytics';
 
 export interface AdminHistoryTransactionItem {
   id: string;

@@ -84,9 +84,6 @@ export const COLLECTIONS = {
   FIELD_OFFICERS: 'field_officers',
   VISITOR_DAILY_STATS: 'visitor_daily_stats',
   VISITOR_LOGS: 'visitor_logs',
-  STORE_APPS: 'store_apps',
-  NEWS_POSTS: 'news_posts',
-  SONG_LYRICS: 'song_lyrics',
 } as const;
 
 export const ALL_COLLECTION_NAMES: string[] = Object.values(COLLECTIONS);
@@ -125,30 +122,81 @@ export function stripSensitiveUserFields<T extends Record<string, any>>(user: T 
   return safe;
 }
 
-const SYSTEM_CONFIG_CACHE_TTL_MS = 5 * 60 * 1000;
+const SYSTEM_CONFIG_CACHE_TTL_MS = 15 * 60 * 1000;
+const QUOTA_BACKOFF_MS = 10 * 60 * 1000;
 const systemConfigCache = new Map<string, { at: number; value: any }>();
+const inFlightConfigRequests = new Map<string, Promise<any>>();
+let firestoreQuotaBackoffUntil = 0;
+let lastQuotaLogAt = 0;
+
+export function isQuotaExhaustedError(err: any): boolean {
+  if (!err) return false;
+  if (err.code === 8 || err.code === 'resource-exhausted' || err.code === 'RESOURCE_EXHAUSTED') {
+    return true;
+  }
+  const msg = String(err.message || err || '');
+  return /RESOURCE_EXHAUSTED|Quota exceeded|quota_exceeded/i.test(msg);
+}
+
+export function isFirestoreQuotaBackoffActive(): boolean {
+  return Date.now() < firestoreQuotaBackoffUntil;
+}
+
+function noteFirestoreQuotaError(context: string, err: any): void {
+  const now = Date.now();
+  firestoreQuotaBackoffUntil = now + QUOTA_BACKOFF_MS;
+  if (now - lastQuotaLogAt >= QUOTA_BACKOFF_MS) {
+    lastQuotaLogAt = now;
+    console.warn(
+      `⚠️ Firestore daily quota exhausted during ${context} — backing off config reads for 10 minutes and serving cached/default values. (${err?.message || err})`
+    );
+  }
+}
 
 export async function getSystemConfig<T = any>(configId: string, fallback: T | null = null): Promise<T | null> {
+  const now = Date.now();
   const cached = systemConfigCache.get(configId);
-  if (cached && Date.now() - cached.at < SYSTEM_CONFIG_CACHE_TTL_MS) {
+  if (cached && now - cached.at < SYSTEM_CONFIG_CACHE_TTL_MS) {
     return (cached.value ?? fallback) as T | null;
   }
-  try {
-    const snap = await col(COLLECTIONS.SYSTEM_CONFIG).doc(configId).get();
-    if (!snap.exists) {
-      systemConfigCache.set(configId, { at: Date.now(), value: null });
-      return fallback;
-    }
-    const raw = snap.data();
-    if (!raw) return fallback;
-    const resolved = raw.data !== undefined ? raw.data : raw;
-    systemConfigCache.set(configId, { at: Date.now(), value: resolved });
-    return resolved as T;
-  } catch (err) {
-    if (cached) return (cached.value ?? fallback) as T | null;
-    console.warn(`⚠️ Firestore getSystemConfig(${configId}) failed:`, (err as any)?.message || err);
-    return fallback;
+  if (now < firestoreQuotaBackoffUntil) {
+    return (cached?.value ?? fallback) as T | null;
   }
+
+  const existingFlight = inFlightConfigRequests.get(configId);
+  if (existingFlight) {
+    const resolved = await existingFlight;
+    return (resolved ?? cached?.value ?? fallback) as T | null;
+  }
+
+  const fetchPromise = (async () => {
+    try {
+      const snap = await col(COLLECTIONS.SYSTEM_CONFIG).doc(configId).get();
+      if (!snap.exists) {
+        systemConfigCache.set(configId, { at: Date.now(), value: null });
+        return null;
+      }
+      const raw = snap.data();
+      if (!raw) return null;
+      const resolved = raw.data !== undefined ? raw.data : raw;
+      systemConfigCache.set(configId, { at: Date.now(), value: resolved });
+      return resolved;
+    } catch (err: any) {
+      if (isQuotaExhaustedError(err)) {
+        noteFirestoreQuotaError(`getSystemConfig(${configId})`, err);
+        return cached?.value ?? null;
+      }
+      if (cached) return cached.value ?? null;
+      console.warn(`⚠️ Firestore getSystemConfig(${configId}) failed:`, err?.message || err);
+      return null;
+    } finally {
+      inFlightConfigRequests.delete(configId);
+    }
+  })();
+
+  inFlightConfigRequests.set(configId, fetchPromise);
+  const result = await fetchPromise;
+  return (result ?? cached?.value ?? fallback) as T | null;
 }
 
 export async function setSystemConfig(configId: string, data: any, updatedBy = 'system'): Promise<void> {
@@ -162,6 +210,7 @@ export async function setSystemConfig(configId: string, data: any, updatedBy = '
     },
     { merge: true }
   );
+  firestoreQuotaBackoffUntil = 0;
 }
 
 export async function ensureUserDoc(userId: string, defaults?: Partial<Record<string, any>>): Promise<Record<string, any>> {
@@ -267,6 +316,15 @@ export async function checkFirestoreHealth(): Promise<{
   error?: string;
 }> {
   const startedAt = Date.now();
+  if (startedAt < firestoreQuotaBackoffUntil) {
+    return {
+      connected: false,
+      latencyMs: 0,
+      projectId: firebaseProjectId,
+      databaseId: firestoreDatabaseId,
+      error: '8 RESOURCE_EXHAUSTED: Quota exceeded. (backoff active)',
+    };
+  }
   try {
     await col(COLLECTIONS.SYSTEM_CONFIG).limit(1).get();
     return {
@@ -276,6 +334,9 @@ export async function checkFirestoreHealth(): Promise<{
       databaseId: firestoreDatabaseId,
     };
   } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      noteFirestoreQuotaError('checkFirestoreHealth', err);
+    }
     return {
       connected: false,
       latencyMs: Date.now() - startedAt,
@@ -477,6 +538,10 @@ export async function initializeFirebaseDatabase(): Promise<void> {
 
     console.log(`🔥 Firebase Firestore initialized (Project: ${firebaseProjectId}, Database: ${firestoreDatabaseId})`);
   } catch (err: any) {
+    if (isQuotaExhaustedError(err)) {
+      noteFirestoreQuotaError('initializeFirebaseDatabase', err);
+      return;
+    }
     console.warn(
       `⚠️ Firestore startup initialization skipped (${err?.code || err?.message || err}). Ensure IAM role roles/datastore.user is granted for project ${firebaseProjectId}.`
     );

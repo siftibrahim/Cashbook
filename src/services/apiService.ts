@@ -175,14 +175,19 @@ async function apiRequest<T = any>(
     }
 
     const rawMsg = data.error || data.message;
-    const errorMsg =
+    const rawStr =
       rawMsg && typeof rawMsg === 'string' && rawMsg.trim()
         ? rawMsg.trim()
         : typeof rawMsg === 'object'
         ? JSON.stringify(rawMsg)
         : `সার্ভার অনুরোধ ব্যর্থ হয়েছে (${response.status})`;
+    const isQuotaError = /RESOURCE_EXHAUSTED|Quota exceeded|quota_exceeded/i.test(rawStr);
+    const errorMsg = isQuotaError
+      ? 'ডাটাবেস সার্ভিসের দৈনিক ফ্রি লিমিট শেষ হয়ে গেছে। অনুগ্রহ করে কিছুক্ষণ পর বা আগামীকাল (বাংলাদেশ সময় দুপুর ২টার পর) আবার চেষ্টা করুন।'
+      : rawStr;
     const err = new Error(errorMsg);
     (err as any).status = response.status;
+    (err as any).isQuotaExceeded = isQuotaError;
     (err as any).data = data;
     throw err;
   }

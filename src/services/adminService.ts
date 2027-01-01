@@ -363,7 +363,10 @@ export function subscribeToAdminUsers(
   };
 
   fetchUsers();
-  const interval = setInterval(fetchUsers, 10000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchUsers();
+  }, 60000);
   return () => {
     isSubscribed = false;
     clearInterval(interval);
@@ -550,7 +553,10 @@ export function subscribeToPayments(
   };
 
   fetchPayments();
-  const interval = setInterval(fetchPayments, 6000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchPayments();
+  }, 60000);
   return () => {
     isSubscribed = false;
     paymentSubscribers.delete(onUpdate);
@@ -709,7 +715,10 @@ export function subscribeToPaymentSettings(
   }
 
   fetchSettings();
-  const interval = setInterval(fetchSettings, 10000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchSettings();
+  }, 60000);
   return () => {
     isSubscribed = false;
     paymentSettingsSubscribers.delete(onUpdate);
@@ -769,7 +778,10 @@ export function subscribeToAdminNotifications(
   };
 
   fetchNotifs();
-  const interval = setInterval(fetchNotifs, 10000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchNotifs();
+  }, 60000);
   return () => {
     isSubscribed = false;
     clearInterval(interval);
@@ -853,7 +865,10 @@ export function subscribeToAnnouncements(
   };
 
   fetchAnn();
-  const interval = setInterval(fetchAnn, 20000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchAnn();
+  }, 60000);
   return () => {
     isSubscribed = false;
     clearInterval(interval);
@@ -919,7 +934,10 @@ export function subscribeToAppUpdateConfig(
   };
 
   fetchCfg();
-  const interval = setInterval(fetchCfg, 30000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchCfg();
+  }, 120000);
   return () => {
     isSubscribed = false;
     clearInterval(interval);
@@ -988,7 +1006,10 @@ export function subscribeToDashboardBanners(
   };
 
   fetchBanners();
-  const interval = setInterval(fetchBanners, 25000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchBanners();
+  }, 60000);
 
   return () => {
     isSubscribed = false;
@@ -1058,7 +1079,10 @@ export function subscribeToAdminLogs(
   };
 
   fetchLogs();
-  const interval = setInterval(fetchLogs, 10000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchLogs();
+  }, 60000);
   return () => {
     isSubscribed = false;
     logListeners.delete(onUpdate);
@@ -1241,7 +1265,7 @@ export function subscribeToSupportThreads(
   const interval = setInterval(() => {
     if (typeof document !== 'undefined' && document.hidden) return;
     fetchThreads();
-  }, 5000);
+  }, 25000);
 
   return () => {
     isSubscribed = false;
@@ -1317,7 +1341,7 @@ export function subscribeToSupportMessages(
   const interval = setInterval(() => {
     if (typeof document !== 'undefined' && document.hidden) return;
     fetchMsgs();
-  }, 3000);
+  }, 20000);
 
   return () => {
     isSubscribed = false;
@@ -1423,7 +1447,7 @@ export function subscribeToUserSupportMessages(
   const interval = setInterval(() => {
     if (typeof document !== 'undefined' && document.hidden) return;
     fetchMsgs();
-  }, 3500);
+  }, 20000);
 
   return () => {
     isSubscribed = false;
@@ -1491,7 +1515,10 @@ export function subscribeToStaff(
   };
 
   fetchStaff();
-  const interval = setInterval(fetchStaff, 15000);
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchStaff();
+  }, 60000);
   return () => {
     isSubscribed = false;
     staffListeners.delete(onUpdate);
@@ -1627,7 +1654,10 @@ export function subscribeToSmsPurchases(
   };
 
   fetchPurchases();
-  const interval = setInterval(fetchPurchases, 8000); // 8s polling
+  const interval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchPurchases();
+  }, 60000);
 
   return () => {
     isSubscribed = false;

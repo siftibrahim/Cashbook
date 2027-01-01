@@ -8,6 +8,7 @@ import {
   initializeFirebaseDatabase,
   checkFirestoreHealth,
   getSystemConfig,
+  isFirestoreQuotaBackoffActive,
   firebaseProjectId,
   firestoreDatabaseId,
 } from './server/db';
@@ -26,13 +27,6 @@ import mediaRoutes from './server/routes/mediaRoutes';
 import fieldOfficerRoutes from './server/routes/fieldOfficerRoutes';
 import downloaderRoutes from './server/routes/downloaderRoutes';
 import visitorRoutes from './server/routes/visitorRoutes';
-import appsRoutes, { findPublishedAppBySlug, getCachedPublishedAppsForSeo } from './server/routes/appsRoutes';
-import newsRoutes, { findPublishedNewsBySlug, getCachedPublishedNewsForSeo } from './server/routes/newsRoutes';
-import lyricsRoutes, {
-  findPublishedLyricBySlug,
-  getCachedLyricsList,
-  startLyricsAutoDiscovery,
-} from './server/routes/lyricsRoutes';
 import { cleanupOldVisitorData } from './server/services/visitorAnalyticsService';
 import {
   isSaveDownloaderRequestHost,
@@ -41,13 +35,7 @@ import {
   transformHtmlForSaveSubdomain,
   buildSaveRobotsTxt,
   buildSaveSitemapXml,
-  buildNewsSitemapXml,
-  buildNewsRssXml,
-  injectHomepageLiveSeo,
 } from './server/utils/saveSubdomainHtml';
-import { INDEXNOW_KEY } from './server/services/newsAutoSeoService';
-import { startAiNewsScheduler } from './server/services/aiNewsAutoService';
-import { startAiAppsScheduler } from './server/services/aiAppsAutoService';
 import { SubscriptionEngine } from './server/services/subscriptionEngine';
 import { realtimeEvents } from './server/services/realtimeEvents';
 import { verifyToken, getEffectiveTenantUserId, isUserSuperAdmin } from './server/authMiddleware';
@@ -125,54 +113,11 @@ async function startServer() {
     return res.status(200).send(buildSaveRobotsTxt());
   });
 
-  app.get('/sitemap.xml', async (_req, res) => {
-    res.setHeader('X-Robots-Tag', 'noindex, follow');
-    try {
-      const [dynamicApps, dynamicNews, dynamicLyrics] = await Promise.all([
-        getCachedPublishedAppsForSeo(),
-        getCachedPublishedNewsForSeo(),
-        getCachedLyricsList(),
-      ]);
-      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=600');
-      return res.status(200).send(buildSaveSitemapXml(dynamicApps, dynamicNews, dynamicLyrics));
-    } catch {
-      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      return res.status(200).send(buildSaveSitemapXml([], [], []));
-    }
-  });
-
-  // Google News Sitemap (auto-updated whenever news is published/edited)
-  app.get('/news-sitemap.xml', async (_req, res) => {
+  app.get('/sitemap.xml', (_req, res) => {
     res.setHeader('X-Robots-Tag', 'noindex, follow');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    try {
-      const dynamicNews = await getCachedPublishedNewsForSeo();
-      return res.status(200).send(buildNewsSitemapXml(dynamicNews));
-    } catch {
-      return res.status(200).send(buildNewsSitemapXml([]));
-    }
-  });
-
-  // Real-time RSS 2.0 feed with WebSub (PubSubHubbub) hub for Google & feed readers
-  app.get('/news/rss.xml', async (_req, res) => {
-    res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    try {
-      const dynamicNews = await getCachedPublishedNewsForSeo();
-      return res.status(200).send(buildNewsRssXml(dynamicNews));
-    } catch {
-      return res.status(200).send(buildNewsRssXml([]));
-    }
-  });
-
-  // IndexNow ownership verification file for instant indexing pings (Bing/Yandex/Naver/etc.)
-  app.get(`/${INDEXNOW_KEY}.txt`, (_req, res) => {
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    return res.status(200).send(INDEXNOW_KEY);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(buildSaveSitemapXml());
   });
 
   // Serve standalone ClipSave manifest.json so browsers never show TwingHisabi's PWA splash screen or logo
@@ -296,6 +241,7 @@ self.addEventListener('activate', (event) => {
   // Initialize Firebase Firestore and background services
   initializeFirebaseDatabase()
     .then(() => {
+      if (isFirestoreQuotaBackoffActive()) return;
       ensureCategorySandboxAccounts().catch((err) =>
         console.warn('⚠️ Category sandbox auto-seed warning:', err?.message || err)
       );
@@ -303,16 +249,15 @@ self.addEventListener('activate', (event) => {
     .catch((err) => console.error('⚠️ Firestore bootstrap warning:', err))
     .finally(() => {
       SubscriptionEngine.start();
-      startAiNewsScheduler();
-      startAiAppsScheduler();
-      startLyricsAutoDiscovery();
       // Rolling 3-month visitor analytics retention cleanup (drops oldest month automatically)
       setTimeout(() => {
+        if (isFirestoreQuotaBackoffActive()) return;
         cleanupOldVisitorData().catch((err) =>
           console.warn('⚠️ Initial visitor cleanup warning:', err?.message || err)
         );
       }, 15000).unref?.();
       setInterval(() => {
+        if (isFirestoreQuotaBackoffActive()) return;
         cleanupOldVisitorData().catch((err) =>
           console.warn('⚠️ Scheduled visitor cleanup warning:', err?.message || err)
         );
@@ -378,9 +323,6 @@ self.addEventListener('activate', (event) => {
   app.use('/api/field-officers', fieldOfficerRoutes);
   app.use('/api/downloader', downloaderRoutes);
   app.use('/api/analytics', visitorRoutes);
-  app.use('/api/apps', appsRoutes);
-  app.use('/api/news', newsRoutes);
-  app.use('/api/lyrics', lyricsRoutes);
 
   // Health Check
   app.get('/api/health', async (_req, res) => {
@@ -397,53 +339,28 @@ self.addEventListener('activate', (event) => {
     });
   });
 
+  // Catch-all 404 for unknown API routes (never return SPA HTML for /api/*)
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
   // Vite integration for dev and static serving for prod
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    // Intercept HTML requests on ClipSave host or downloader/apps paths before Vite SPA fallback
+    // Intercept HTML requests on ClipSave host or downloader paths before Vite SPA fallback
     app.use(async (req, res, next) => {
       const accept = String(req.headers.accept || '');
       const isHtmlNav = req.method === 'GET' && !req.path.startsWith('/api/') && accept.includes('text/html');
       const isClipSaveReq = isSaveDownloaderRequestHost(getCleanHost(req)) || isSaveDownloaderPath(req.path);
       if (isHtmlNav && isClipSaveReq) {
         try {
-          const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
-          const newsMatch = /^\/news\/([^/]+)\/?$/i.exec(req.path);
-          const lyricMatch = /^\/lyrics\/([^/]+)\/?$/i.exec(req.path);
-          const [appDetail, newsDetail, lyricDetail] = await Promise.all([
-            slugMatch ? findPublishedAppBySlug(decodeURIComponent(slugMatch[1])) : Promise.resolve(null),
-            newsMatch ? findPublishedNewsBySlug(decodeURIComponent(newsMatch[1])) : Promise.resolve(null),
-            lyricMatch ? findPublishedLyricBySlug(decodeURIComponent(lyricMatch[1])) : Promise.resolve(null),
-          ]);
           const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
           const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-          const clean = transformHtmlForSaveSubdomain(
-            transformed,
-            req.path,
-            getCleanHost(req),
-            appDetail,
-            newsDetail,
-            lyricDetail
-          );
+          const clean = transformHtmlForSaveSubdomain(transformed, req.path, getCleanHost(req));
           return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(clean);
-        } catch (err) {
-          return next(err);
-        }
-      }
-      if (isHtmlNav && req.path === '/' && !isSaveDownloaderRequestHost(getCleanHost(req))) {
-        try {
-          const [latestNews, topApps, topLyrics] = await Promise.all([
-            getCachedPublishedNewsForSeo().catch(() => []),
-            getCachedPublishedAppsForSeo().catch(() => []),
-            getCachedLyricsList().catch(() => []),
-          ]);
-          const rawHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
-          const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
-          const enriched = injectHomepageLiveSeo(transformed, getCleanHost(req), latestNews, topApps, topLyrics);
-          return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(enriched);
         } catch (err) {
           return next(err);
         }
@@ -457,39 +374,13 @@ self.addEventListener('activate', (event) => {
       ? fs.readFileSync(path.join(distPath, 'index.html'), 'utf-8')
       : '';
     app.use(express.static(distPath, { index: false }));
-    app.get('*', async (req, res) => {
+    app.get('*', (req, res) => {
       const isClipSaveReq = isSaveDownloaderRequestHost(getCleanHost(req)) || isSaveDownloaderPath(req.path);
       if (isClipSaveReq && cachedProdHtml) {
-        const slugMatch = /^\/apps\/([^/]+)\/?$/i.exec(req.path);
-        const newsMatch = /^\/news\/([^/]+)\/?$/i.exec(req.path);
-        const lyricMatch = /^\/lyrics\/([^/]+)\/?$/i.exec(req.path);
-        const [appDetail, newsDetail, lyricDetail] = await Promise.all([
-          slugMatch ? findPublishedAppBySlug(decodeURIComponent(slugMatch[1])).catch(() => null) : Promise.resolve(null),
-          newsMatch ? findPublishedNewsBySlug(decodeURIComponent(newsMatch[1])).catch(() => null) : Promise.resolve(null),
-          lyricMatch ? findPublishedLyricBySlug(decodeURIComponent(lyricMatch[1])).catch(() => null) : Promise.resolve(null),
-        ]);
-        const clean = transformHtmlForSaveSubdomain(
-          cachedProdHtml,
-          req.path,
-          getCleanHost(req),
-          appDetail,
-          newsDetail,
-          lyricDetail
-        );
+        const clean = transformHtmlForSaveSubdomain(cachedProdHtml, req.path, getCleanHost(req));
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('X-Robots-Tag', 'index, follow');
         return res.status(200).send(clean);
-      }
-      if (req.path === '/' && cachedProdHtml) {
-        const [latestNews, topApps, topLyrics] = await Promise.all([
-          getCachedPublishedNewsForSeo().catch(() => []),
-          getCachedPublishedAppsForSeo().catch(() => []),
-          getCachedLyricsList().catch(() => []),
-        ]);
-        const enriched = injectHomepageLiveSeo(cachedProdHtml, getCleanHost(req), latestNews, topApps, topLyrics);
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('X-Robots-Tag', 'index, follow');
-        return res.status(200).send(enriched);
       }
       return res.sendFile(path.join(distPath, 'index.html'));
     });
